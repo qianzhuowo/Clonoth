@@ -706,16 +706,27 @@ def test_intermediate_startup_recovery_uses_captured_route_and_acks(tmp_path: Pa
     trigger.conversation_key = "discord:intermediate"
     first = _recovery_router(path, state, _IntermediateCallbacks(failures=1), 0.05)
     asyncio.run(first._dispatch(_intermediate_event()))
-    recovered = _IntermediateCallbacks()
+
+    class SignalingCallbacks(_IntermediateCallbacks):
+        delivered: asyncio.Event
+
+        async def send_to_channel(self, *args: Any, **kwargs: Any) -> None:
+            await super().send_to_channel(*args, **kwargs)
+            self.delivered.set()
+
+    recovered = SignalingCallbacks()
     second = _recovery_router(path, SessionState(), recovered, 0.05)
 
     async def recover() -> None:
+        # 等投递完成这一事件，而不是给重试循环固定的真实时长：满载机器上
+        # 0.05s 退避到期后的那次扫描可能晚于任何固定窗口。超时只是失败上限。
+        recovered.delivered = asyncio.Event()
         second._running = True
         task = asyncio.create_task(second._run_outbound_retry_loop())
-        await asyncio.sleep(0.15)
+        await asyncio.wait_for(recovered.delivered.wait(), timeout=10)
         second._running = False
         second._outbound_retry_wakeup.set()
-        await asyncio.wait_for(task, timeout=1)
+        await asyncio.wait_for(task, timeout=10)
 
     asyncio.run(recover())
     assert len(recovered.channel_sends) == 1

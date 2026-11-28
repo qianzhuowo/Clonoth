@@ -388,7 +388,7 @@ def main() -> None:
         access_log=access_log,
         log_config=_uvi_log_cfg,
         # [2026-07-17] Disable protocol-level WebSocket ping. Supervisor already
-        # sends app-level heartbeat every 30s (_WS_HEARTBEAT_SEC in api.py).
+        # sends app-level heartbeat every 30s (WS_HEARTBEAT_SEC in routes/_ws.py).
         # Uvicorn default (20s/20s) causes spurious disconnects under CPU load.
         ws_ping_interval=None,
         ws_ping_timeout=None,

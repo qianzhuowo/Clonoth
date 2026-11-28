@@ -44,7 +44,7 @@ SDK 的 `ws_connect` 生成器内部会把 ping 帧 `continue` 掉，所以**拿
 ws://127.0.0.1:8765/v1/ws
 ```
 
-系统空闲时，等满 30 秒心跳周期（`_WS_HEARTBEAT_SEC=30.0`），收到 `{"type": "ping"}` 才证明链路正常。
+系统空闲时，等满 30 秒心跳周期（`WS_HEARTBEAT_SEC=30.0`，`supervisor/routes/_ws.py`），收到 `{"type": "ping"}` 才证明链路正常。
 
 ## 重启手段的选择
 

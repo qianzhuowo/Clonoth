@@ -82,13 +82,11 @@ from engine.node import load_node
 from clonoth_runtime import load_runtime_config
 from .local_onnx_tts import LocalOnnxTts, config_from_mapping
 from .panel_auth import PanelAuth
+from ._helpers import _now
+from .routes._ws import WS_HEARTBEAT_SEC, WS_INITIAL_MESSAGE_TIMEOUT_SEC, send_worker_ws_json, send_ws_json
 
 
 logger = logging.getLogger(__name__)
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
-
 
 def _resolve_session_active_node_effective(
     *,
@@ -181,54 +179,6 @@ def _conversation_message_to_compact_dict(message: Any) -> dict[str, Any]:
     return compact_message
 
 
-# [WS events 2026-05-17] Why: WebSocket clients should keep long-lived event
-# streams through proxies. How: send an application-level ping at this cadence
-# when no EventLog row is available. Purpose: avoid idle timeout without changing
-# the EventLog schema.
-_WS_HEARTBEAT_SEC = 30.0
-
-# [2026-06-03] Why: clients may send an optional initial message for backward
-# compat; the server consumes and ignores it. How: brief timeout, then proceed.
-_WS_INITIAL_MESSAGE_TIMEOUT_SEC = 0.5
-
-_WS_MAX_EVENT_BYTES = 65_536  # 64 KiB soft cap for individual WS events
-_WORKER_WS_MAX_FRAME_BYTES = 2 * 1024 * 1024
-
-
-async def _send_worker_ws_json(websocket: WebSocket, payload: dict[str, Any]) -> None:
-    """Send one remote-worker protocol JSON frame without changing payload fields."""
-    # [AutoC 2026-08-01] Keep worker protocol frames separate from UI event frames.
-    # Why: _send_ws_json intentionally truncates large event payloads for browsers,
-    # but workers must receive exact tool_call and cancel messages. How: serialize
-    # with a hard frame-size guard and no field rewriting. Purpose: remote tool calls
-    # stay protocol-correct while still limiting accidental oversized frames.
-    text = json.dumps(payload, ensure_ascii=False, default=str)
-    if len(text.encode("utf-8")) > _WORKER_WS_MAX_FRAME_BYTES:
-        raise ValueError("worker websocket frame too large")
-    await websocket.send_text(text)
-
-
-async def _send_ws_json(websocket: WebSocket, payload: dict[str, Any]) -> None:
-    """Send one JSON object over a WebSocket as UTF-8 text.
-
-    [2026-06-03] Why: tool_call_end events from read_file can exceed 100 KiB,
-    causing browsers to close the socket with code 1009 (Message Too Big).
-    How: pre-serialize, check size, and truncate large result payloads before
-    sending. Purpose: keep the WS stream alive for all clients."""
-    # [WS events 2026-05-17] Why: EventLog payloads are plain dicts but may later
-    # contain values FastAPI's send_json cannot serialize by default. How: use the
-    # same explicit json.dumps path for events and ping frames. Purpose: make the
-    # wire shape predictable and resilient to harmless non-string values.
-    text = json.dumps(payload, ensure_ascii=False, default=str)
-    if len(text) > _WS_MAX_EVENT_BYTES:
-        # Truncate the result field in tool_call_end events to stay under the cap.
-        inner = payload.get("payload")
-        if isinstance(inner, dict) and "result" in inner:
-            inner["result"] = str(inner["result"])[:2000] + "... [truncated for WS]"
-            text = json.dumps(payload, ensure_ascii=False, default=str)
-    await websocket.send_text(text)
-
-
 def create_app(
     *,
     state: SupervisorState,
@@ -249,7 +199,7 @@ def create_app(
     app.state.remote_workers = RemoteWorkerManager(
         workspace_root=state.workspace_root,
         eventlog=state.eventlog,
-        send_json=_send_worker_ws_json,
+        send_json=send_worker_ws_json,
         on_tools_changed=state.bump_tools_reload,
     )
 
@@ -1326,7 +1276,7 @@ def create_app(
         try:
             await asyncio.wait_for(
                 websocket.receive_text(),
-                timeout=_WS_INITIAL_MESSAGE_TIMEOUT_SEC,
+                timeout=WS_INITIAL_MESSAGE_TIMEOUT_SEC,
             )
         except asyncio.TimeoutError:
             pass
@@ -1344,7 +1294,7 @@ def create_app(
                 event_task = asyncio.create_task(queue.get())
                 done, _pending = await asyncio.wait(
                     {event_task, receive_task},
-                    timeout=_WS_HEARTBEAT_SEC,
+                    timeout=WS_HEARTBEAT_SEC,
                     return_when=asyncio.FIRST_COMPLETED,
                 )
 
@@ -1352,7 +1302,7 @@ def create_app(
                     event_task.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
                         await event_task
-                    await _send_ws_json(websocket, {"type": "ping"})
+                    await send_ws_json(websocket, {"type": "ping"})
                     continue
 
                 if event_task in done:
@@ -1362,7 +1312,7 @@ def create_app(
                     except Exception:
                         evt_seq = 0
                     if evt_seq > sent_seq:
-                        await _send_ws_json(websocket, evt)
+                        await send_ws_json(websocket, evt)
                         sent_seq = evt_seq
                 else:
                     event_task.cancel()
@@ -1412,12 +1362,12 @@ def create_app(
             if not isinstance(hello, dict):
                 hello = {}
         except Exception:
-            await _send_worker_ws_json(websocket, {"type": "hello_ack", "accepted": False, "error": "invalid hello"})
+            await send_worker_ws_json(websocket, {"type": "hello_ack", "accepted": False, "error": "invalid hello"})
             await websocket.close(code=4003, reason="invalid hello")
             return
 
         ack = await mgr.register_worker(websocket=websocket, token=token, hello=hello)
-        await _send_worker_ws_json(websocket, ack)
+        await send_worker_ws_json(websocket, ack)
         if not ack.get("accepted"):
             await websocket.close(code=4003, reason=str(ack.get("error") or "worker rejected")[:120])
             return
@@ -1517,7 +1467,7 @@ def create_app(
         try:
             await asyncio.wait_for(
                 websocket.receive_text(),
-                timeout=_WS_INITIAL_MESSAGE_TIMEOUT_SEC,
+                timeout=WS_INITIAL_MESSAGE_TIMEOUT_SEC,
             )
         except asyncio.TimeoutError:
             pass
@@ -1535,7 +1485,7 @@ def create_app(
                 event_task = asyncio.create_task(queue.get())
                 done, _pending = await asyncio.wait(
                     {event_task, receive_task},
-                    timeout=_WS_HEARTBEAT_SEC,
+                    timeout=WS_HEARTBEAT_SEC,
                     return_when=asyncio.FIRST_COMPLETED,
                 )
 
@@ -1543,7 +1493,7 @@ def create_app(
                     event_task.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
                         await event_task
-                    await _send_ws_json(websocket, {"type": "ping"})
+                    await send_ws_json(websocket, {"type": "ping"})
                     continue
 
                 if event_task in done:
@@ -1553,7 +1503,7 @@ def create_app(
                     except Exception:
                         evt_seq = 0
                     if evt_seq > sent_seq:
-                        await _send_ws_json(websocket, evt)
+                        await send_ws_json(websocket, evt)
                         sent_seq = evt_seq
                 else:
                     event_task.cancel()

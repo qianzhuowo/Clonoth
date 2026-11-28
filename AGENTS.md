@@ -33,17 +33,21 @@ Production deployments use systemd (unit templates in `deploy/systemd/`, replace
 ## Testing
 
 ```bash
-# Run all tests
-pytest
+# Pre-push gate: backend tests + node/config self-check against the tracked
+# config.example.yaml; results in test-results/check-<timestamp>/ (latest 5 kept)
+python scripts/check.py --skip-frontend
 
-# Run a specific test
-pytest tests/test_hooks.py -v
+# Run specific tests
+python scripts/check.py --suite backend tests/test_hooks.py
+
+# After deploying / editing config: offline self-check of data/config.yaml, nodes, delegates, channels
+python scripts/doctor.py
 
 # Syntax-check a file before committing
 python3.11 -c "import py_compile; py_compile.compile('path/to/file.py', doraise=True)"
 ```
 
-Always run `py_compile` on modified files before committing.
+Always run `py_compile` on modified files before committing. Tests must stay offline: `tests/conftest.py` blocks non-loopback connections and service ports (8765, 18080) in the test process and its Python subprocesses; tests that truly need the network are marked `@pytest.mark.allow_network` and only run with `CLONOTH_TEST_NETWORK=1`. Dev dependencies: `requirements-dev.txt`.
 
 ## Code Style
 
@@ -121,7 +125,7 @@ Examples:
 All changes MUST be made in the development repo first; production instances only receive committed code:
 
 1. Edit files in the development repo
-2. `py_compile` check and the relevant `pytest` run
+2. `py_compile` check and `python scripts/check.py --skip-frontend` (or `--suite backend <tests>` for the relevant subset)
 3. `git add -A && git commit -m 'type(scope): ...'`, then push
 4. On the server: `git pull` in the install dir (the server has no node toolchain; build the web frontend on a build machine and copy `adapters/web/frontend/dist/`, see `adapters/web/README.md`)
 5. Restart affected services (`systemctl restart clonoth` / `clonoth-onebot`)

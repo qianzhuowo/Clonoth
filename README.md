@@ -172,11 +172,23 @@ mkdir -p data && \
 echo "编辑 .env 填入 API Key，然后运行 python main.py"
 ```
 
-### 7. 运行测试
+### 7. 运行测试与自检
 
 ```bash
-pytest
+python -m pip install -r requirements-dev.txt
+
+# 推送前门禁：后端测试 + 节点/配置自检（以入库的 config.example.yaml 为配置）
+# 结果写到 test-results/check-<时间戳>/，只保留最近 5 次；改了前端时在开发机加 --with-frontend
+python scripts/check.py
+
+# 只跑部分测试
+python scripts/check.py --suite backend tests/test_hooks.py
+
+# 部署或改完配置后离线自检（查本机 data/config.yaml、节点、委派目标与渠道引用）
+python scripts/doctor.py
 ```
+
+测试离线运行：`tests/conftest.py` 清理 `CLONOTH_*`、`OPENAI_*` 等环境变量，禁止测试进程及其 Python 子进程连接本机以外地址和服务端口（8765、18080，可用 `CLONOTH_TEST_FORBIDDEN_PORTS` 追加）。确需外网的测试标 `@pytest.mark.allow_network`，只在 `CLONOTH_TEST_NETWORK=1` 时运行。
 
 ### 环境变量参考
 

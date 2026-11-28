@@ -21,7 +21,7 @@ def test_client_error_page_skips_same_model_retry_but_falls_back():
     assert (resp.ok, resp.text, resp.status_code) == (False, "", 200)
     assert resp.error == "gateway error page (HTTP 400): Requests ending with a model turn are not supported."
     failure = classify(resp)
-    assert failure.retry_same is False and failure.try_next is True
+    assert (failure.kind, failure.retry_same, failure.try_next) == ("bad_response", False, True)
 
 
 def test_transient_error_page_is_retried():

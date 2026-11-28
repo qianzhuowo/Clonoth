@@ -22,13 +22,14 @@ UPSTREAM = "upstream"
 AUTH = "auth"
 NOT_FOUND = "not_found"
 CONTENT_POLICY = "content_policy"
+BAD_RESPONSE = "bad_response"
 TOO_LONG = "too_long"
 INVALID_REQUEST = "invalid_request"
 EMPTY = "empty"
 
 KINDS = frozenset({
     CONNECTION, TIMEOUT, DEADLINE, RATE_LIMIT, DAILY_QUOTA, BILLING, COOLDOWN,
-    UPSTREAM, AUTH, NOT_FOUND, CONTENT_POLICY, TOO_LONG, INVALID_REQUEST, EMPTY,
+    UPSTREAM, AUTH, NOT_FOUND, CONTENT_POLICY, BAD_RESPONSE, TOO_LONG, INVALID_REQUEST, EMPTY,
 })
 _RETRY_SAME = frozenset({CONNECTION, TIMEOUT, DEADLINE, RATE_LIMIT, UPSTREAM, EMPTY})
 _STAY = frozenset({TOO_LONG, INVALID_REQUEST})
@@ -137,11 +138,12 @@ def classify(resp: Any) -> Failure | None:
         return _failure(UPSTREAM, retry_after)
     if status == 200:
         # The upstream answered 200 and reported an error in the body or stream.
-        # Transient server errors are retried; anything else (refusals, gateway
-        # error pages, unparseable replies) is a rejection of this channel.
+        # Transient server errors are retried; anything else (gateway error pages,
+        # unparseable replies, abnormal finish_reason) is a bad response from
+        # this channel: not retried here, handed to the fallback chain.
         if any(m in err for m in _STREAM_UPSTREAM_MARKERS):
             return _failure(UPSTREAM, retry_after)
-        return _failure(CONTENT_POLICY, retry_after)
+        return _failure(BAD_RESPONSE, retry_after)
     if 400 <= status < 500:
         return _failure(INVALID_REQUEST, retry_after)
     if status <= 0:

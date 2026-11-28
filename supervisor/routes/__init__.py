@@ -14,7 +14,9 @@ from . import (
     auth,
     channels,
     config,
+    engine_protocol,
     health,
+    inbound,
     plugins,
     usage,
     workspace,
@@ -31,4 +33,6 @@ CORE_ROUTERS = (
     approvals.router,
     admin.router,
     attachments.router,
+    inbound.router,
+    engine_protocol.router,
 )

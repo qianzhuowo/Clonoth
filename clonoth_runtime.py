@@ -54,6 +54,14 @@ DEFAULT_RUNTIME_CONFIG: dict[str, Any] = {
             # Longest same-channel wait (backoff or retry-after); beyond it the fallback chain takes over.
             "max_wait_sec": 60.0,
         },
+        # Daily-quota / billing failures cool the channel (channel id + model) down
+        # for every worker; retry-after wins, bounded by min_sec / max_sec.
+        "cooldown": {
+            "enabled": True,
+            "default_sec": 900.0,
+            "min_sec": 60.0,
+            "max_sec": 86400.0,
+        },
         "model": "",
     },
     "providers": {

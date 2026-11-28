@@ -15,7 +15,8 @@ from .stream_buffer import _StreamBuffer
 # 正文 token 流，必须在 flush 给前端之前就吞掉，否则用户会看到
 # <｜DSML｜tool_calls> 之类的协议文本。
 from providers.dsml import StreamFilter as _DSMLStreamFilter
-from providers.failure import EMPTY, TOO_LONG, classify, retry_delay
+from providers.failure import COOLDOWN, EMPTY, QUOTA_KINDS, TOO_LONG, classify, retry_delay
+from providers.base import ProviderResponse
 from ..attachments import prepare_messages_for_llm
 from ..vision import images_allowed, strip_and_describe_images
 from ..thinking_leak import move_leaked_thinking
@@ -186,8 +187,25 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
     _sig_payload = {"model": getattr(ls.provider, 'model', 'unknown'), "provider": type(ls.provider).__name__}
     _sig_t0 = time.monotonic()
     _bus.emit(Signal(name="llm.call.start", payload=_sig_payload, span_id=_span_id))
+    # engine.channel_cooldown: checked here only, before every attempt (fallback
+    # replacement calls come through call_provider_once into this same loop).
+    _cooldowns = ls.cooldowns
+    _scope = str(getattr(ls.provider, "cooldown_scope", "") or "") if _cooldowns is not None else ""
 
     while True:
+        _cooling = _cooldowns.remaining(_scope) if _scope else 0.0
+        if _cooling > 0:
+            _bus.emit(Signal(name="llm.cooldown.skip", payload={
+                **_sig_payload, "scope": _scope, "remaining_sec": round(_cooling, 1),
+            }, span_id=_span_id))
+            resp = ProviderResponse(
+                ok=False, status_code=429,
+                error=f"channel {_scope} is cooling down ({_cooling:.0f}s left)",
+                provider_meta={"failure_kind": COOLDOWN},
+            )
+            failure = classify(resp)
+            break
+
         # [AutoC 2026-06-04] Why: retries and multi-step tasks can issue several
         # provider requests under one task id. How: create a fresh request id at the
         # start of each actual provider call attempt, before any stream delta can be
@@ -381,6 +399,16 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
 
         # ---- 重试判定（providers.failure 是唯一的分类入口） ----
         failure = classify(resp)
+        if _scope:
+            if failure is None:
+                _cooldowns.clear(_scope)
+            elif failure.kind in QUOTA_KINDS:
+                _cool_sec = _cooldowns.record(_scope, failure.kind, failure.retry_after_sec)
+                if _cool_sec:
+                    _bus.emit(Signal(name="llm.cooldown.set", payload={
+                        **_sig_payload, "scope": _scope, "failure_kind": failure.kind,
+                        "cooldown_sec": round(_cool_sec, 1), "retry_after_sec": failure.retry_after_sec,
+                    }, span_id=_span_id))
         _retry_reason = ""
         _delay = None
         if failure is not None and _retry_attempt < ls.retry_max:

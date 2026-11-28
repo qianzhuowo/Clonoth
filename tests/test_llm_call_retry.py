@@ -128,3 +128,93 @@ def test_empty_reply_retried_then_marked_failed(tmp_path, sleeps, signals):
     resp = run(make_state(tmp_path, provider, retry_max=1))
     assert provider.calls == 2 and not resp.ok
     assert resp.error == "empty response from provider" and resp.provider_meta["failure_kind"] == "empty"
+
+# ---------------------------------------------------------------------------
+#  Channel cooldown (engine.channel_cooldown), checked before every attempt
+# ---------------------------------------------------------------------------
+
+from engine.channel_cooldown import DB_NAME, ChannelCooldowns  # noqa: E402
+
+
+class Clock:
+    def __init__(self, t=1_000_000.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+def _cooldowns(tmp_path, clock):
+    return ChannelCooldowns(tmp_path / "data" / DB_NAME, clock=clock)
+
+
+def _scoped(responses, scope="ch/m", **kw):
+    provider = FakeProvider(responses, **kw)
+    provider.cooldown_scope = scope
+    return provider
+
+
+def test_quota_failure_starts_cooldown_and_next_call_sends_nothing(tmp_path, sleeps, signals):
+    store = _cooldowns(tmp_path, Clock())
+    quota = _fail(429, "daily limit exceeded", http={"retry_after": 120.0})
+    provider = _scoped([quota, _ok()])
+    resp = run(make_state(tmp_path, provider, cooldowns=store))
+    assert not resp.ok and provider.calls == 1 and store.remaining("ch/m") == 120
+    cool = [s for s in signals if s.name == "llm.cooldown.set"][0]
+    assert cool.payload["scope"] == "ch/m" and cool.payload["failure_kind"] == "daily_quota"
+    assert cool.payload["cooldown_sec"] == 120
+
+    resp = run(make_state(tmp_path, provider, cooldowns=store))
+    assert provider.calls == 1  # cooling down: no request at all
+    assert not resp.ok and resp.status_code == 429 and resp.provider_meta["failure_kind"] == "cooldown"
+    assert [s.payload["scope"] for s in signals if s.name == "llm.cooldown.skip"] == ["ch/m"]
+    assert "sk-" not in repr([s.payload for s in signals])
+
+
+def test_cooldown_expires_and_success_clears(tmp_path, sleeps, signals):
+    clock = Clock()
+    store = _cooldowns(tmp_path, clock)
+    store.record("ch/m", "billing", 60)
+    provider = _scoped([_ok()])
+    assert run(make_state(tmp_path, provider, cooldowns=store)).provider_meta["failure_kind"] == "cooldown"
+    assert provider.calls == 0
+    clock.t += 61
+    assert run(make_state(tmp_path, provider, cooldowns=store)).ok and provider.calls == 1
+    with __import__("sqlite3").connect(store.path) as db:
+        assert db.execute("SELECT COUNT(*) FROM cooldowns").fetchone()[0] == 0
+
+
+def test_provider_without_scope_never_cools_down(tmp_path, sleeps, signals):
+    store = _cooldowns(tmp_path, Clock())
+    provider = _scoped([_fail(402, "Payment Required")], scope="")
+    run(make_state(tmp_path, provider, cooldowns=store))
+    assert not store.path.exists()
+
+
+def test_fallback_moves_past_a_cooling_channel(tmp_path, sleeps, signals, monkeypatch):
+    import clonoth_channels as chn
+    from engine.builtin import fallback_provider as fp
+
+    store = _cooldowns(tmp_path, Clock())
+    store.record("fb-a/a-model", "daily_quota", 600)
+    chain = [chn.Channel(id="fb-a", name="", type="fake", base_url="http://a", api_key="ka", model="a-model"),
+             chn.Channel(id="fb-b", name="", type="fake", base_url="http://b", api_key="kb", model="b-model")]
+    created = {"http://a": FakeProvider([_ok("from a")], model="a-model"),
+               "http://b": FakeProvider([_ok("from b")], model="b-model")}
+    monkeypatch.setattr(fp.chn, "load_config", lambda root: {})
+    monkeypatch.setattr(fp.chn, "fallback_channels", lambda cfg, root=None: chain)
+    monkeypatch.setattr(fp, "_create_fallback_provider", lambda **kw: created[kw["base_url"]])
+
+    primary = _scoped([], scope="main/m")
+    ls = make_state(tmp_path, primary, cooldowns=store)
+    ls.rctx.llm_http = None
+
+    async def call_provider(candidate, *, messages=None):
+        return await llm_call.call_provider_once(ls, 0, candidate, messages=messages)
+
+    ctx = SimpleNamespace(response=_fail(402, "Payment Required"), rctx=ls.rctx, messages=ls.messages,
+                          provider=primary, node=ls.node, extra={"call_provider": call_provider})
+    result = asyncio.run(fp.FallbackProviderHandler().handle(ctx))
+    assert result is not None and ctx.response.ok and ctx.response.text == "from b"
+    assert created["http://a"].calls == 0 and created["http://b"].calls == 1
+    assert created["http://b"].cooldown_scope == "fb-b/b-model"

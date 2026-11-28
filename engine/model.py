@@ -8,6 +8,7 @@ from typing import Any
 
 import clonoth_channels as chn
 
+from .channel_cooldown import cooldown_scope
 from .node import Node
 
 _current_sticky_sid_var: ContextVar[str] = ContextVar("_current_sticky_sid_var", default="")
@@ -142,6 +143,9 @@ class ResolvedProvider:
     base_url: str = ""
     provider_options: dict[str, Any] = field(default_factory=dict)
     channel_id: str = ""
+    # engine.channel_cooldown scope; empty when a session override replaced the
+    # address or key (no longer the configured channel, so it never cools down).
+    cooldown_scope: str = ""
 
 
 def resolve_provider(
@@ -177,5 +181,7 @@ def resolve_provider(
     if cur_sid and getattr(node, "persistent", False) and not cur_sid.endswith(f":{node.id}"):
         po.setdefault("_sticky_session_id", f"{cur_sid}:{node.id}")
 
+    replaced = any(str(override.get(k) or "").strip() for k in ("base_url", "api_key"))
     return ResolvedProvider(model=ch.model, provider_type=ch.type, api_key=ch.api_key,
-                            base_url=ch.base_url, provider_options=po, channel_id=ch.id)
+                            base_url=ch.base_url, provider_options=po, channel_id=ch.id,
+                            cooldown_scope="" if replaced else cooldown_scope(ch.id, ch.model))

@@ -1211,6 +1211,7 @@ async def _run_node_task(
         except clonoth_channels.ChannelError as exc:
             return {"action": "fail", "node_id": node_id, "error": str(exc)}
         provider.channel_id = rp.channel_id
+        provider.cooldown_scope = rp.cooldown_scope
         # [AutoC 2026-08-01] 在 provider 构造之后检查实际解析出的 key。
         # key 只来自渠道方案（或会话覆盖）。
         _actual_key = getattr(provider, '_api_key', None) or ''

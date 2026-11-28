@@ -16,6 +16,7 @@ from typing import Any
 
 from .result import hook_result
 import clonoth_channels as chn
+from engine.channel_cooldown import cooldown_scope
 from engine.protocol import TaskAction
 from engine.vision import model_has_vision
 from providers.failure import classify
@@ -186,6 +187,7 @@ class FallbackProviderHandler:
                 )
                 if fb_provider is not None:
                     fb_provider.channel_id = fb_ch.id
+                    fb_provider.cooldown_scope = cooldown_scope(fb_ch.id, fb_model)
                 if fb_provider is None:
                     logger.warning(
                         "fallback_provider: skipping fallback[%d] — unsupported provider type '%s'",

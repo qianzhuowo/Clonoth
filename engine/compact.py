@@ -49,7 +49,7 @@ def _save_breaker(state: dict[str, dict[str, float]]) -> None:
         _BREAKER_PATH.parent.mkdir(parents=True, exist_ok=True)
         tmp = _BREAKER_PATH.with_name(f"{_BREAKER_PATH.name}.{os.getpid()}.tmp")
         tmp.write_text(json.dumps(state), encoding="utf-8")
-        os.replace(tmp, _BREAKER_PATH)
+        tmp.replace(_BREAKER_PATH)
     except OSError as exc:
         logger.warning("compact breaker state not saved: %s", exc)
 

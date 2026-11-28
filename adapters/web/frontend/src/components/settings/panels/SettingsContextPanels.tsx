@@ -4,7 +4,7 @@
 // tool schemas, and MCP connection data. How: read snapshots from the settings
 // selection store and render small Chinese summaries. Purpose: each tab can keep its
 // main workflow focused while the right rail provides reference details.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
 // [2026-06-02] Add raw MCP and schedule endpoints for the right-panel form editors.
 // Why: the second editable Settings batch saves selected MCP clients and schedules
@@ -18,6 +18,7 @@ import { getChannels, getNodeRaw, getSchedulesRaw, updateNodeModel, type Channel
 // parser/serializer functions from settingsStructuredConfig. Purpose: the new forms
 // can edit structured fields while writing valid raw YAML back to Supervisor.
 import { parseNodeConfig, parseSchedules, serializeNodeConfig, serializeSchedules, type NodeConfigFormState, type NodeConfigType, type ScheduleFormState, type ToolAccessMode } from '../settingsStructuredConfig';
+import { useUnsavedChanges } from '../../../hooks/useUnsavedChanges';
 import { useSettingsSelectionStore } from '../../../store/settingsSelectionStore';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { errorText, notify } from '../../../store/toastStore';
@@ -105,12 +106,19 @@ export const AgentsSettingsRightPanel = () => {
   const [channelData, setChannelData] = useState<ChannelsResponse | null>(null);
   const node = useSettingsSelectionStore(state => state.selectedNode);
   const [nodeYaml, setNodeYaml] = useState('');
+  // 最近一次加载/保存成功的 YAML；表单与原始 YAML 都与它比较判断是否有未保存修改。
+  const [savedNodeYaml, setSavedNodeYaml] = useState('');
   const [nodeConfigForm, setNodeConfigForm] = useState<NodeConfigFormState>(EMPTY_NODE_CONFIG_FORM);
   const [nodeYamlEditable, setNodeYamlEditable] = useState(false);
   const [nodeYamlLoading, setNodeYamlLoading] = useState(false);
   const [nodeYamlSaving, setNodeYamlSaving] = useState(false);
   // Persistent load-state text (missing token / load failure); action feedback uses notify.
   const [nodeLoadError, setNodeLoadError] = useState('');
+  const savedNodeForm = useMemo(
+    () => (nodeYamlEditable && node ? JSON.stringify(parseNodeConfig(savedNodeYaml, node.id)) : ''),
+    [nodeYamlEditable, node, savedNodeYaml],
+  );
+  useUnsavedChanges(nodeYamlEditable && (nodeYaml !== savedNodeYaml || JSON.stringify(nodeConfigForm) !== savedNodeForm));
 
   const updateNodeConfigForm = (patch: Partial<NodeConfigFormState>) => {
     // [2026-06-02] Apply small form patches instead of editing raw YAML directly.
@@ -152,6 +160,7 @@ export const AgentsSettingsRightPanel = () => {
       .then((raw) => {
         if (cancelled) return;
         setNodeYaml(raw);
+        setSavedNodeYaml(raw);
         setNodeConfigForm(parseNodeConfig(raw, node.id));
         setNodeYamlEditable(true);
       })
@@ -180,6 +189,7 @@ export const AgentsSettingsRightPanel = () => {
       const nextYaml = serializeNodeConfig(nodeYaml, nodeConfigForm);
       await updateNodeRaw(adminToken, node.id, nextYaml);
       setNodeYaml(nextYaml);
+      setSavedNodeYaml(nextYaml);
       setNodeConfigForm(parseNodeConfig(nextYaml, node.id));
       window.dispatchEvent(new Event('settings:nodes-updated'));
       notify.success('节点配置已保存。变更将在下次任务创建时生效，或重载配置后立即生效。');
@@ -200,6 +210,7 @@ export const AgentsSettingsRightPanel = () => {
       // successful write. Purpose: advanced edits remain possible without making raw
       // YAML the default editing surface.
       await updateNodeRaw(adminToken, node.id, nodeYaml);
+      setSavedNodeYaml(nodeYaml);
       setNodeConfigForm(parseNodeConfig(nodeYaml, node.id));
       window.dispatchEvent(new Event('settings:nodes-updated'));
       notify.success('节点 YAML 已保存。');
@@ -316,12 +327,14 @@ export const ToolsSettingsRightPanel = () => {
   const adminToken = useSettingsStore(state => state.adminToken);
   const tool = useSettingsSelectionStore(state => state.selectedTool);
   const [toolScript, setToolScript] = useState('');
+  const [savedToolScript, setSavedToolScript] = useState('');
   const [toolScriptLoaded, setToolScriptLoaded] = useState(false);
   const [toolScriptLoading, setToolScriptLoading] = useState(false);
   const [toolScriptSaving, setToolScriptSaving] = useState(false);
   const [toolReloading, setToolReloading] = useState(false);
   // Persistent load-state text (missing token / load failure); action feedback uses notify.
   const [toolLoadError, setToolLoadError] = useState('');
+  useUnsavedChanges(toolScriptLoaded && toolScript !== savedToolScript);
 
   useEffect(() => {
     let cancelled = false;
@@ -343,6 +356,7 @@ export const ToolsSettingsRightPanel = () => {
       .then((raw) => {
         if (cancelled) return;
         setToolScript(raw);
+        setSavedToolScript(raw);
         setToolScriptLoaded(true);
       })
       .catch((error) => {
@@ -368,6 +382,7 @@ export const ToolsSettingsRightPanel = () => {
       // script and dispatch settings:tools-updated after success. Purpose: the tool
       // list can refresh after a raw script save without requiring an engine restart.
       await updateToolRaw(adminToken, tool.name, toolScript);
+      setSavedToolScript(toolScript);
       window.dispatchEvent(new Event('settings:tools-updated'));
       notify.success('工具脚本已保存。');
     } catch (error) {

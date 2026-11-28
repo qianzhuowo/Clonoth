@@ -22,7 +22,7 @@ import { useChatStore } from './store/chatStore';
 import { usePluginsStore } from './store/pluginsStore';
 import { installPluginEditorBus } from './store/pluginRuntime';
 import { useSettingsStore } from './store/settingsStore';
-import { useViewStore } from './store/viewStore';
+import { installConsoleRouteSync, useViewStore } from './store/viewStore';
 import type { Attachment } from './types';
 import { viewRegistry, type AppViewContext } from './views/viewRegistry';
 
@@ -59,6 +59,8 @@ const MainApp = () => {
   useEffect(() => {
     installPluginEditorBus();
   }, []);
+  // 视图/页签与地址栏双向同步；只在登录后的主应用里装，登录页不改写地址，登录后仍落到链接指向的页签。
+  useEffect(() => installConsoleRouteSync(), []);
   const viewingChildNode = viewingChildSessionId ? childNodes[viewingChildSessionId] : undefined;
   const activeSessionId = viewingChildSessionId || activeConversation?.sessionId || '';
   // [2026-06-03] Why: child-session navigation renders a different chat stream while

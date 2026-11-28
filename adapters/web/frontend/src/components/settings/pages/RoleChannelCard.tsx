@@ -11,6 +11,7 @@ import {
   setModelVision,
   upsertChannel,
 } from '../../../api/supervisorClient';
+import { useUnsavedChanges } from '../../../hooks/useUnsavedChanges';
 import { errorText, notify } from '../../../store/toastStore';
 import { Button } from '../../common';
 
@@ -133,6 +134,11 @@ export const RoleChannelCard = (props: RoleChannelCardProps) => {
     || draft.base_url !== channel.base_url || draft.model !== channel.model || (!!nameEditable && draft.name !== channel.name);
   const types = registered.includes(draft.type) || !draft.type ? registered : [...registered, draft.type];
   const set = (patch: Partial<Draft>) => setDraft(d => ({ ...d, ...patch }));
+  // 离开提示只看“用户改过没有”：与初始草稿比较。上面的 dirty 在渠道尚未创建时恒为真
+  // （用来允许保存），不能直接用，否则未配置的角色卡会让每次切页签都弹确认。
+  const initial = draftFor(props);
+  const edited = (Object.keys(initial) as Array<keyof Draft>).some(key => draft[key] !== initial[key]);
+  useUnsavedChanges(on && edited);
 
   const run = async (what: string, fn: () => Promise<void>) => {
     setBusy(what);

@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { getPolicyRaw, getRuntimeRaw, updatePolicyRaw, updateRuntimeRaw } from '../../../api/supervisorClient';
 import { useSettingsSelectionStore } from '../../../store/settingsSelectionStore';
 import { useSettingsStore } from '../../../store/settingsStore';
+import { useUnsavedChanges } from '../../../hooks/useUnsavedChanges';
 import { errorText, notify } from '../../../store/toastStore';
 import { Button, YamlEditor } from '../../common';
 import { AuthRequired, Card, PageHeader, PageShell, hasLikelyYamlSyntaxIssue } from './settingsPagePrimitives';
@@ -14,6 +15,8 @@ type FileKey = 'runtime' | 'policy';
 
 interface RawFileState {
   value: string;
+  /** 最近一次加载或保存成功的内容，用来判断是否有未保存修改。 */
+  saved: string;
   loading: boolean;
 }
 
@@ -26,9 +29,10 @@ export const AdvancedSettingsPage = () => {
   const { adminToken, isAuthenticated } = useSettingsStore();
   const { setAdvancedFile } = useSettingsSelectionStore();
   const [files, setFiles] = useState<Record<FileKey, RawFileState>>({
-    runtime: { value: '', loading: false },
-    policy: { value: '', loading: false },
+    runtime: { value: '', saved: '', loading: false },
+    policy: { value: '', saved: '', loading: false },
   });
+  useUnsavedChanges(FILES.some(file => files[file.key].value !== files[file.key].saved));
 
   const setFileState = (key: FileKey, patch: Partial<RawFileState>) => {
     setFiles((current) => ({ ...current, [key]: { ...current[key], ...patch } }));
@@ -50,7 +54,7 @@ export const AdvancedSettingsPage = () => {
     setFileState(key, { loading: true });
     try {
       const raw = await fetchRaw(key);
-      setFileState(key, { value: raw });
+      setFileState(key, { value: raw, saved: raw });
     } catch (error) {
       notify.error(`${key}.yaml：${errorText(error, '加载失败')}`);
     } finally {
@@ -70,6 +74,7 @@ export const AdvancedSettingsPage = () => {
     setFileState(key, { loading: true });
     try {
       await saveRaw(key, value);
+      setFileState(key, { saved: value });
       notify.success(`${key}.yaml 已保存`);
     } catch (error) {
       notify.error(`${key}.yaml：${errorText(error, '保存失败')}`);

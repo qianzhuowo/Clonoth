@@ -3,16 +3,32 @@
 // keeping the right panel independent. How: render tabs from settingsTabs and route
 // all selection through viewStore. Purpose: new settings pages only need registry
 // entries and do not require Sidebar or App changes.
+import { useMemo, useState } from 'react';
+
 import { useSettingsStore } from '../../store/settingsStore';
 import { useViewStore } from '../../store/viewStore';
 import { Icon } from '../common';
-import { settingsTabs, useSettingsTabs } from './settingsTabs';
+import { SETTINGS_SECTIONS, type SettingsTabDefinition, useSettingsTabs } from './settingsTabs';
+
+// 搜索匹配标题、id 与登记的关键词；插件页签同样参与（标题来自插件清单）。
+function matchesQuery(tab: SettingsTabDefinition, query: string): boolean {
+  if (!query) return true;
+  const haystack = `${tab.label} ${tab.id} ${tab.keywords || ''}`.toLowerCase();
+  return query.toLowerCase().split(/\s+/).every((word) => haystack.includes(word));
+}
 
 export const SettingsSidebar = () => {
   const { isConnected } = useSettingsStore();
   const { activeSettingsTab, closeSettings, setSettingsTab } = useViewStore();
   // [plugin-admin 2026-08-23] Plugin settings panels join the same navigation.
   const tabs = useSettingsTabs();
+  const [query, setQuery] = useState('');
+  const groups = useMemo(() => {
+    const q = query.trim();
+    return SETTINGS_SECTIONS
+      .map((section) => ({ ...section, tabs: tabs.filter((tab) => tab.section === section.id && matchesQuery(tab, q)) }))
+      .filter((group) => group.tabs.length > 0);
+  }, [tabs, query]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -37,8 +53,30 @@ export const SettingsSidebar = () => {
         </div>
       </div>
 
+      <div className="border-b border-[var(--duties-border)] p-2">
+        <input
+          aria-label="搜索设置"
+          className="w-full border border-[var(--duties-border)] bg-transparent px-2 py-1.5 font-mono text-xs text-[var(--duties-text)] outline-none focus:border-[var(--duties-text)]"
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            // 回车直接打开第一条结果，Esc 清空。
+            if (event.key === 'Enter' && groups[0]?.tabs[0]) setSettingsTab(groups[0].tabs[0].id);
+            if (event.key === 'Escape') setQuery('');
+          }}
+          placeholder="搜索设置…"
+          type="search"
+          value={query}
+        />
+      </div>
+
       <nav aria-label="设置分区" className="min-h-0 flex-1 overflow-y-auto p-2">
-        {tabs.map((tab) => {
+        {groups.length === 0 && (
+          <p className="px-3 py-2 text-xs text-[var(--duties-tertiary)]">没有匹配的设置项</p>
+        )}
+        {groups.map((group) => (
+        <div key={group.id} className="mb-2">
+        <h2 className="px-3 pb-1 pt-2 font-mono text-[0.55rem] uppercase tracking-[0.18em] text-[var(--duties-tertiary)]">{group.label}</h2>
+        {group.tabs.map((tab) => {
           const isActive = tab.id === activeSettingsTab;
           return (
             <button
@@ -69,6 +107,8 @@ export const SettingsSidebar = () => {
             </button>
           );
         })}
+        </div>
+        ))}
       </nav>
 
       <div className="border-t border-[var(--duties-border)] p-3">

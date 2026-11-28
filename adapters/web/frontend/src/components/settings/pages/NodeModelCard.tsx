@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 
 import type { ChannelPublic, ChannelRef } from '../../../api/supervisorClient';
+import { useUnsavedChanges } from '../../../hooks/useUnsavedChanges';
 import { errorText, notify } from '../../../store/toastStore';
 import { Button } from '../../common';
 
@@ -30,6 +31,7 @@ export const NodeModelCard = ({ title, description, channels, value, emptyLabel,
   const main = channels.find(c => c.id === 'main');
   const picked = channels.find(c => c.id === (edit.channel || 'main'));
   const dirty = edit.channel !== (value?.channel || '') || edit.model !== (value?.model || '');
+  useUnsavedChanges(dirty);
 
   const save = async () => {
     setSaving(true);

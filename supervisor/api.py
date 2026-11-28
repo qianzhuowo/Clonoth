@@ -31,12 +31,10 @@ from .remote_workers import (
 from .state import SupervisorState
 from .types import (
     AdminStateOut,
-    AppConfigPublic,
     Approval,
     ApprovalDecisionIn,
     ApprovalRequestIn,
     ApprovalStatus,
-    ConfigReloadOut,
     Event,
     HandoffEventIn,
     InboundAckIn,
@@ -44,15 +42,6 @@ from .types import (
     InboundMessageIn,
     InboundMessageOut,
     InboundWorkItem,
-    MimoAudioConfigPublic,
-    MimoAudioConfigSecret,
-    MimoAudioConfigUpdateIn,
-    MainModelIn,
-    ChannelModelsIn,
-    ChannelRefUpdateIn,
-    ChannelUpdateIn,
-    FallbacksUpdateIn,
-    ModelVisionIn,
     OpRequestIn,
     OpRequestOut,
     OutboundMessageIn,
@@ -229,117 +218,9 @@ def create_app(
         Path(state.workspace_root) / "data" / "tts" / "ryza_onnx",
     )
 
-    @app.get("/v1/config", response_model=AppConfigPublic)
-    async def get_config() -> AppConfigPublic:
-        cs: ConfigStore = app.state.config_store
-        return cs.get_public()
-
-    @app.get("/v1/config/mimo-audio", response_model=MimoAudioConfigPublic)
-    async def get_mimo_audio_config() -> MimoAudioConfigPublic:
-        return app.state.config_store.get_mimo_audio_public()
-
-    @app.get("/v1/config/mimo-audio/secret", response_model=MimoAudioConfigSecret)
-    async def get_mimo_audio_config_secret() -> MimoAudioConfigSecret:
-        return app.state.config_store.get_mimo_audio_secret()
-
-    @app.post("/v1/config/mimo-audio", response_model=MimoAudioConfigPublic)
-    async def update_mimo_audio_config(body: MimoAudioConfigUpdateIn) -> MimoAudioConfigPublic:
-        st: SupervisorState = app.state.state
-        out = app.state.config_store.update_mimo_audio(body)
-        st.eventlog.append(session_id="__system__", component="supervisor", type_="config_updated",
-                           payload={"mimo_audio": out.model_dump(mode="json"), "ts": _now().isoformat()})
-        return out
-
-    @app.post("/v1/config/reload", response_model=ConfigReloadOut)
-    async def reload_config() -> ConfigReloadOut:
-        cs: ConfigStore = app.state.config_store
-        st: SupervisorState = app.state.state
-        cs.reload()
-        st.eventlog.append(session_id="__system__", component="supervisor", type_="config_reloaded",
-                           payload={"ts": _now().isoformat()})
-        return ConfigReloadOut(ok=True, config=cs.get_public())
-
     # ================================================================
     #  Channels (data/config.yaml channels / fallbacks / node_models)
     # ================================================================
-
-    def _channels_out(result: dict[str, Any]) -> dict[str, Any]:
-        from providers import registry as provider_registry
-        result["registered"] = provider_registry.list()
-        return result
-
-    def _config_call(fn: Any, *args: Any, **kwargs: Any) -> Any:
-        try:
-            return fn(*args, **kwargs)
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
-
-    def _log_channel_change(what: str) -> None:
-        st: SupervisorState = app.state.state
-        st.eventlog.append(session_id="__system__", component="supervisor", type_="config_updated",
-                           payload={"channels": what, "ts": _now().isoformat()})
-
-    @app.get("/v1/config/channels")
-    async def get_channels() -> dict[str, Any]:
-        return _channels_out(app.state.config_store.get_channels_public())
-
-    @app.put("/v1/config/channels/{channel_id}")
-    async def upsert_channel(channel_id: str, body: ChannelUpdateIn) -> dict[str, Any]:
-        from providers import registry as provider_registry
-        if body.type is not None and body.type.strip().lower() not in provider_registry.list():
-            raise HTTPException(status_code=400, detail=f"未知类型 '{body.type}'，可选：{provider_registry.list()}")
-        out = _config_call(app.state.config_store.upsert_channel, channel_id, **body.model_dump())
-        _log_channel_change(f"upsert {channel_id}")
-        return _channels_out(out)
-
-    @app.delete("/v1/config/channels/{channel_id}")
-    async def delete_channel(channel_id: str) -> dict[str, Any]:
-        out = _config_call(app.state.config_store.delete_channel, channel_id)
-        _log_channel_change(f"delete {channel_id}")
-        return _channels_out(out)
-
-    @app.put("/v1/config/main-model")
-    async def set_main_model(body: MainModelIn) -> dict[str, Any]:
-        """Change the main model (used by !model / /切换模型)."""
-        cid = _config_call(app.state.config_store.set_main_model, body.model)
-        _log_channel_change(f"model {cid} -> {body.model}")
-        return {"channel": cid, "model": body.model.strip()}
-
-    @app.post("/v1/config/channels/models")
-    async def pull_channel_models(body: ChannelModelsIn) -> dict[str, Any]:
-        import clonoth_model_list
-        cs: ConfigStore = app.state.config_store
-        import clonoth_channels
-        kind = body.type.strip().lower()
-        base_url = clonoth_channels.resolve_ref(body.base_url.strip(), cs.root)
-        api_key = clonoth_channels.resolve_ref(body.api_key.strip(), cs.root)
-        if body.channel:  # 未填的字段（如密钥）用该渠道已保存的值
-            saved = _config_call(cs.get_channel_secret, body.channel)
-            kind, base_url, api_key = kind or saved.type, base_url or saved.base_url, api_key or saved.api_key
-        try:
-            models = await clonoth_model_list.pull_models(kind, base_url, api_key)
-        except clonoth_model_list.ModelListError as e:
-            raise HTTPException(status_code=502, detail=e.message)
-        return {"type": kind, "models": models}
-
-    @app.put("/v1/config/fallbacks")
-    async def update_fallbacks(body: FallbacksUpdateIn) -> dict[str, Any]:
-        out = _config_call(app.state.config_store.update_fallbacks, body.fallbacks)
-        _log_channel_change("fallbacks")
-        return _channels_out(out)
-
-    @app.put("/v1/config/model-vision")
-    async def set_model_vision(body: ModelVisionIn) -> dict[str, Any]:
-        return _channels_out(_config_call(app.state.config_store.set_model_vision, body.model, body.vision))
-
-    @app.put("/v1/config/node-models/{node_id}")
-    async def update_node_model(node_id: str, body: ChannelRefUpdateIn) -> dict[str, Any]:
-        node = load_node(Path(app.state.state.workspace_root), node_id)
-        if node is None or node.type != "ai":
-            raise HTTPException(status_code=404, detail=f"不是 AI 节点：{node_id}")
-        out = _config_call(app.state.config_store.update_node_model, node_id, channel=body.channel, model=body.model)
-        _log_channel_change(f"node {node_id}")
-        return out
 
     def _mimo_config() -> dict[str, str]:
         """读取 Mimo 语音服务配置。"""

@@ -7,11 +7,13 @@ tests/test_supervisor_route_table.py pins those pairs.
 """
 from __future__ import annotations
 
-from . import auth, health, plugins, usage
+from . import auth, channels, config, health, plugins, usage
 
 CORE_ROUTERS = (
     health.router,
     usage.router,
     auth.router,
     plugins.router,
+    config.router,
+    channels.router,
 )

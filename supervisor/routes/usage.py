@@ -26,7 +26,10 @@ async def usage_pricing(st: SupervisorState = Depends(get_state)) -> dict[str, A
 
 
 @router.post("/v1/admin/usage/pricing")
-async def update_usage_pricing(body: dict[str, Any] = Body(...), st: SupervisorState = Depends(get_state)) -> dict[str, Any]:
+async def update_usage_pricing(
+    body: dict[str, Any] = Body(...),
+    st: SupervisorState = Depends(get_state),
+) -> dict[str, Any]:
     store = st.usage_store
     try:
         if "overrides" in body:

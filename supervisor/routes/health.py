@@ -6,8 +6,8 @@ from fastapi import APIRouter, Depends, Request
 from .. import auth
 from .._helpers import _now
 from ..state import SupervisorState
-from ._deps import get_state
 from ..types import HealthOut
+from ._deps import get_state
 
 router = APIRouter()
 

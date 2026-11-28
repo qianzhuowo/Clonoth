@@ -16,6 +16,7 @@ from . import (
     channels,
     config,
     engine_protocol,
+    events,
     health,
     inbound,
     plugins,
@@ -41,4 +42,5 @@ CORE_ROUTERS = (
     audio.router,
     tasks.router,
     remote.router,
+    events.router,
 )

@@ -123,6 +123,10 @@ class _LoopState:
     retry_max_wait: float = 60.0
     # engine.channel_cooldown store (None = engine.cooldown.enabled false).
     cooldowns: Any = None
+    # engine.inference.call_deadline limits, seconds (0 = off).
+    first_output_timeout: float = 180.0
+    stream_stall_timeout: float = 120.0
+    chat_response_timeout: float = 300.0
     plaintext_retry_count: int = 0
     plaintext_retry_max: int = 2
 
@@ -254,6 +258,9 @@ def _build_loop_state(
         retry_backoff=get_float(runtime_cfg, "engine.retry.backoff_multiplier", 2.0, min_value=1.0, max_value=10.0),
         retry_max_wait=get_float(runtime_cfg, "engine.retry.max_wait_sec", 60.0, min_value=0.0, max_value=3600.0),
         cooldowns=ChannelCooldowns.from_config(rctx.workspace_root, runtime_cfg),
+        first_output_timeout=get_float(runtime_cfg, "engine.llm.first_output_timeout_sec", 180.0, min_value=0.0),
+        stream_stall_timeout=get_float(runtime_cfg, "engine.llm.stream_stall_timeout_sec", 120.0, min_value=0.0),
+        chat_response_timeout=get_float(runtime_cfg, "engine.llm.chat_response_timeout_sec", 300.0, min_value=0.0),
         plaintext_retry_count=0,
         # 改动：plaintext retry 默认值从 2 → 3，与 retry_max（LLM 报错重试）对齐，
         # 给模型更多机会自行修正未调 finish 的问题。

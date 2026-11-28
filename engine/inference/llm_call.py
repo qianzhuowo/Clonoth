@@ -11,6 +11,7 @@ from dataclasses import replace
 from typing import Any
 
 from .stream_buffer import _StreamBuffer
+from .call_deadline import CallDeadline
 # [2026-10-19] DSML 流式过滤：DeepSeek 原生工具标记在未结构化时会混进
 # 正文 token 流，必须在 flush 给前端之前就吞掉，否则用户会看到
 # <｜DSML｜tool_calls> 之类的协议文本。
@@ -38,6 +39,41 @@ log = logging.getLogger(__name__)
 
 # Retry waits go through this name so tests can replace it.
 _sleep = asyncio.sleep
+# How often a running provider call is checked for cancel / preempt / deadline.
+_POLL_SEC = 0.3
+_clock = time.monotonic
+
+
+async def _cancel_call(task: "asyncio.Task") -> None:
+    """Cancel a provider call and wait until it has finished unwinding.
+
+    Cancelling the task raises CancelledError inside the provider's ``await``
+    on httpx, whose context managers then close the response and release or
+    drop the connection; waiting here means nothing is left running afterwards.
+    """
+    if task.done():
+        return
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        current = asyncio.current_task()
+        if current is not None and current.cancelling():
+            raise
+    except Exception:
+        pass
+
+
+def _failure_fields(failure, resp) -> dict[str, Any]:
+    """Failure details carried by llm_retry / llm.retry / llm.error."""
+    fields: dict[str, Any] = {
+        "failure_kind": failure.kind if failure else "",
+        "retry_after_sec": failure.retry_after_sec if failure else None,
+    }
+    deadline_kind = (resp.provider_meta or {}).get("deadline_kind")
+    if deadline_kind:
+        fields["deadline_kind"] = deadline_kind
+    return fields
 
 
 _REASONING_KEYS = ("reasoning_content", "reasoning", "thinking")
@@ -213,6 +249,13 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
         request_id = ls.rctx.begin_llm_request()
         text_buf: _StreamBuffer | None = None
         think_buf: _StreamBuffer | None = None
+        # Streaming: first output / stall limits; non-streaming: the whole call.
+        deadline = CallDeadline(
+            first_output_sec=ls.first_output_timeout if ls.use_stream else 0.0,
+            stall_sec=ls.stream_stall_timeout if ls.use_stream else 0.0,
+            whole_sec=0.0 if ls.use_stream else ls.chat_response_timeout,
+            clock=_clock,
+        )
 
         # ---- 流式调用 ----
         if ls.use_stream:
@@ -221,8 +264,12 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
             _is_deepseek = getattr(ls.provider, "name", "") == "deepseek"
             _dsml_filter = _DSMLStreamFilter() if _is_deepseek else None
 
+            # Provider callbacks fire only for model content (text / thinking /
+            # tool-call deltas); they are the one place that feeds the deadline.
             async def _on_text_filtered(chunk: str) -> None:
                 """把 DSML 标记从实时文本流里剔除后再交给缓冲区（仅对 DeepSeek 启用）。"""
+                if chunk:
+                    deadline.touch()
                 if _dsml_filter is not None:
                     kept = _dsml_filter.push(chunk)
                     if kept:
@@ -230,6 +277,10 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
                 else:
                     await text_buf.push(chunk)
 
+            async def _on_thinking(chunk: str) -> None:
+                if chunk:
+                    deadline.touch()
+                await think_buf.push(chunk)
 
             async def _emit_tool_delta(payload: dict[str, Any]) -> None:
                 # [tool-stream 2026-05-19] 将 provider 的工具调用增量接入 RunContext 事件流。
@@ -243,6 +294,7 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
                 # flush both stream buffers immediately before every provider tool delta.
                 # Purpose: the visible block order follows provider order: thinking/text
                 # before the tool that was decided after them.
+                deadline.touch()
                 await text_buf.flush()
                 await think_buf.flush()
                 event_payload = dict(payload or {})
@@ -251,31 +303,52 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
                 event_payload.setdefault("llm_request_id", request_id)
                 await ls.rctx.emit_event("tool_call_delta", event_payload)
 
-            stream_task = asyncio.create_task(
+            call_task = asyncio.create_task(
                 ls.provider.chat_stream(
                     messages=llm_messages,
                     tools=tools_arg,
                     on_text=_on_text_filtered,
-                    on_thinking=think_buf.push,
+                    on_thinking=_on_thinking,
                     on_tool_delta=_emit_tool_delta,
                 )
             )
+        else:
+            # ---- 非流式调用（可取消） ----
+            call_task = asyncio.create_task(
+                ls.provider.chat(messages=llm_messages, tools=tools_arg)
+            )
+
+        async def _abort_attempt(reason: str = "") -> None:
+            """Stop this attempt: cancel the provider call (which closes its HTTP
+            request / stream), flush what was already streamed and close the card.
+            ``reason`` (a deadline kind) also tells the UI the partial output is void."""
+            await _cancel_call(call_task)
+            if text_buf is not None:
+                await text_buf.flush()
+                await think_buf.flush()
+                if text_buf.flushed_any or think_buf.flushed_any:
+                    # [refactor 2026-04-18] has_thinking → has_reasoning 事件字段对齐
+                    await ls.rctx.emit_event("stream_end", {
+                        "node_id": ls.node.id,
+                        "llm_request_id": request_id,
+                        "has_text": text_buf.flushed_any,
+                        "has_reasoning": think_buf.flushed_any,
+                    })
+            if reason:
+                await ls.rctx.emit_event("llm_request_aborted", {
+                    "node_id": ls.node.id, "task_id": ls.rctx.task_id,
+                    "llm_request_id": request_id, "reason": reason,
+                })
+
+        _deadline_hit = ""
+        try:
             while True:
-                done, _ = await asyncio.wait({stream_task}, timeout=0.3)
-                if stream_task in done:
-                    resp = stream_task.result()
+                done, _ = await asyncio.wait({call_task}, timeout=_POLL_SEC)
+                if call_task in done:
+                    resp = call_task.result()
                     break
                 if await ls.rctx.check_cancelled():
-                    stream_task.cancel()
-                    try:
-                        await stream_task
-                    except (asyncio.CancelledError, Exception):
-                        pass
-                    await text_buf.flush()
-                    await think_buf.flush()
-                    if text_buf.flushed_any or think_buf.flushed_any:
-                        # [refactor 2026-04-18] has_thinking → has_reasoning 事件字段对齐
-                        await ls.rctx.emit_event("stream_end", {"node_id": ls.node.id, "llm_request_id": request_id, "has_text": text_buf.flushed_any, "has_reasoning": think_buf.flushed_any})
+                    await _abort_attempt()
                     await ls.rctx.emit_event("cancel_acknowledged", {"node_id": ls.node.id, "task_id": ls.rctx.task_id, "step": step})
                     # Phase 1: Signal — 取消时也发射 end 信号
                     _elapsed = round((time.monotonic() - _sig_t0) * 1000, 1)
@@ -284,11 +357,18 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
                     # 调用方 ai_step.py 收到 TaskAction 后直接 return，
                     # 不执行 messages.append / _shadow_write，history 停留在上一轮完整状态。
                     return TaskAction(action=ACTION_CANCELLED, node_id=ls.node.id)
+                _deadline_hit = deadline.expired() or ""
+                if _deadline_hit:
+                    await _abort_attempt(_deadline_hit)
+                    resp = deadline.failure_response(_deadline_hit)
+                    log.warning("llm call hit %s deadline (node=%s step=%s): %s",
+                                _deadline_hit, ls.node.id, step, resp.error)
+                    break
                 if not ls.preempt_after_step and ls.preempt_inject_info is None and not is_preempt_deferred_for_output_reject(ls):
-                    _pi_s = await ls.rctx.check_preempted()
-                    if _pi_s.get("preempted"):
-                        if _pi_s.get("message"):
-                            ls.preempt_inject_info = _pi_s
+                    _pi = await ls.rctx.check_preempted()
+                    if _pi.get("preempted"):
+                        if _pi.get("message"):
+                            ls.preempt_inject_info = _pi
                             # -------------------------------------------------------
                             # Preempt V3 需求1: 思考阶段截断
                             # 如果 LLM 尚未产出任何 text token（仍在 thinking 阶段
@@ -296,25 +376,10 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
                             # assistant message（不存历史），让主循环在下一轮迭代
                             # 由 _inject_preempt_message 注入 preempt 消息后重新推理。
                             # text 阶段已开始输出时，维持现行等待逻辑不变（等流结束）。
-                            # 与 cancel 的区别：break 后不终止 task，回到主循环继续。
+                            # 与 cancel 的区别：返回后不终止 task，回到主循环继续。
                             # -------------------------------------------------------
-                            _in_thinking_phase = not text_buf.flushed_any and text_buf.is_empty
-                            if _in_thinking_phase:
-                                stream_task.cancel()
-                                try:
-                                    await stream_task
-                                except (asyncio.CancelledError, Exception):
-                                    pass
-                                # 清理 buffer 状态：flush 残留的 thinking tokens
-                                await text_buf.flush()
-                                await think_buf.flush()
-                                if text_buf.flushed_any or think_buf.flushed_any:
-                                    await ls.rctx.emit_event("stream_end", {
-                                        "node_id": ls.node.id,
-                                        "llm_request_id": request_id,
-                                        "has_text": text_buf.flushed_any,
-                                        "has_reasoning": think_buf.flushed_any,
-                                    })
+                            if text_buf is not None and not text_buf.flushed_any and text_buf.is_empty:
+                                await _abort_attempt()
                                 await ls.rctx.emit_event("preempt_thinking_truncated", {
                                     "node_id": ls.node.id,
                                     "task_id": ls.rctx.task_id,
@@ -331,6 +396,12 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
                                 return None
                         else:
                             ls.preempt_after_step = True
+        finally:
+            # Never leave the provider call running: covers the worker task itself
+            # being cancelled and exceptions raised while waiting.
+            await _cancel_call(call_task)
+
+        if text_buf is not None and not _deadline_hit:
             if _dsml_filter is not None:
                 tail = _dsml_filter.finish()
                 if tail:
@@ -356,37 +427,6 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
                     "has_text": text_buf.flushed_any,
                     "has_reasoning": think_buf.flushed_any,
                 })
-        else:
-            # ---- 非流式调用（可取消） ----
-            llm_task = asyncio.create_task(
-                ls.provider.chat(messages=llm_messages, tools=tools_arg)
-            )
-            try:
-                while True:
-                    done, _ = await asyncio.wait({llm_task}, timeout=0.3)
-                    if llm_task in done:
-                        resp = llm_task.result()
-                        break
-                    if await ls.rctx.check_cancelled():
-                        await ls.rctx.emit_event("cancel_acknowledged", {"node_id": ls.node.id, "task_id": ls.rctx.task_id, "step": step})
-                        _elapsed = round((time.monotonic() - _sig_t0) * 1000, 1)
-                        _bus.emit(Signal(name="llm.call.end", payload={**_sig_payload, "elapsed_ms": _elapsed, "cancelled": True}, span_id=_span_id))
-                        return TaskAction(action=ACTION_CANCELLED, node_id=ls.node.id)
-                    if not ls.preempt_after_step and ls.preempt_inject_info is None and not is_preempt_deferred_for_output_reject(ls):
-                        _pi_n = await ls.rctx.check_preempted()
-                        if _pi_n.get("preempted"):
-                            if _pi_n.get("message"):
-                                ls.preempt_inject_info = _pi_n
-                            else:
-                                ls.preempt_after_step = True
-            finally:
-                # Also cancel the transport when the worker task itself is cancelled.
-                if not llm_task.done():
-                    llm_task.cancel()
-                    try:
-                        await llm_task
-                    except (asyncio.CancelledError, Exception):
-                        pass
 
         assert resp is not None
 
@@ -431,15 +471,14 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
                 "delay_sec": round(_delay, 2),
                 "error": _retry_reason,
                 "status_code": resp.status_code,
-                "failure_kind": failure.kind,
-                "retry_after_sec": failure.retry_after_sec,
+                **_failure_fields(failure, resp),
             })
             # Phase 1: Signal — 发射重试信号（与现有 emit_event 并行）
             _bus.emit(Signal(
                 name="llm.retry",
                 payload={**_sig_payload, "attempt": _retry_attempt, "error": _retry_reason,
                          "error_type": "retryable", "status_code": resp.status_code,
-                         "failure_kind": failure.kind, "retry_after_sec": failure.retry_after_sec},
+                         **_failure_fields(failure, resp)},
                 span_id=_span_id,
             ))
             _waited = 0.0
@@ -509,9 +548,7 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
         _bus.emit(Signal(
             name="llm.error",
             payload={**_sig_payload, "error": resp.error or "unknown", "retryable": False,
-                     "status_code": resp.status_code,
-                     "failure_kind": failure.kind if failure else "",
-                     "retry_after_sec": failure.retry_after_sec if failure else None},
+                     "status_code": resp.status_code, **_failure_fields(failure, resp)},
             span_id=_span_id,
         ))
     _bus.emit(Signal(name="llm.call.end", payload=_end_payload, span_id=_span_id))

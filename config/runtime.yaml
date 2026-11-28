@@ -35,6 +35,11 @@ engine:
     max_wait_sec: 60           # 原渠道单次重试最长等待（退避或 retry-after），超过则放弃原渠道、交给 fallback
     # 哪些失败重试、哪些交给 fallback 由 providers/failure.py 决定（额度/余额类不在原渠道重试）
 
+  llm:                         # 单次请求截止时间（秒，0 = 关闭），超时按 deadline 失败：原渠道重试、再交给 fallback
+    first_output_timeout_sec: 180   # 流式：发出请求后迟迟没有任何模型输出（文本/思考/工具调用；心跳不算）
+    stream_stall_timeout_sec: 120   # 流式：已开始输出后中途停顿
+    chat_response_timeout_sec: 300  # 非流式：整个请求
+
   cooldown:                    # 日额度/余额耗尽的渠道（渠道 id + 模型）冷却，所有 worker 共享 data/channel_cooldowns.sqlite3
     enabled: true
     default_sec: 900           # 上游未给 retry-after 时的冷却时长

@@ -56,6 +56,13 @@ DEFAULT_RUNTIME_CONFIG: dict[str, Any] = {
         },
         # Daily-quota / billing failures cool the channel (channel id + model) down
         # for every worker; retry-after wins, bounded by min_sec / max_sec.
+        # Per-attempt limits (engine.inference.call_deadline), 0 = off. Streaming:
+        # no model output yet / output stopped; non-streaming: the whole call.
+        "llm": {
+            "first_output_timeout_sec": 180.0,
+            "stream_stall_timeout_sec": 120.0,
+            "chat_response_timeout_sec": 300.0,
+        },
         "cooldown": {
             "enabled": True,
             "default_sec": 900.0,

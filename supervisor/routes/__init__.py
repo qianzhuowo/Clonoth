@@ -11,6 +11,7 @@ from . import (
     admin,
     approvals,
     attachments,
+    audio,
     auth,
     channels,
     config,
@@ -35,4 +36,5 @@ CORE_ROUTERS = (
     attachments.router,
     inbound.router,
     engine_protocol.router,
+    audio.router,
 )

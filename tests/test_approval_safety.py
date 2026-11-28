@@ -198,14 +198,14 @@ def test_failed_decision_never_reports_success(runtime, monkeypatch):
 
 @pytest.mark.parametrize("decision", ["allow", "deny"])
 def test_api_rejects_terminal_approval_and_sdk_reports_failure(tmp_path, monkeypatch, decision):
-    import supervisor.admin_api as admin_api
+    import supervisor.auth as auth
     from supervisor.api import create_app
     from supervisor.config_store import ConfigStore
 
     # NEW requires the admin token on POST /v1/approvals/{id}; authenticate the
     # test client so the request reaches the decision logic under test.
-    monkeypatch.setattr(admin_api, "get_admin_token", lambda: "test-admin-token")
-    monkeypatch.setattr(admin_api, "get_web_auth", lambda: None)
+    monkeypatch.setattr(auth, "get_admin_token", lambda: "test-admin-token")
+    monkeypatch.setattr(auth, "get_web_auth", lambda: None)
     state = _state(tmp_path)
     approval = state.create_approval(session_id="s", operation="execute_command", details={})
     state.decide_approval(approval_id=approval.approval_id, decision="deny", comment="timed out")

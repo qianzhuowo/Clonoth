@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from starlette.routing import Match
 
 from engine.faces.routes import _iter_http_routes
-from .admin_api import get_web_auth, verify_admin_token
+from .auth import get_web_auth, verify_admin_token
 
 TTL = 120
 MAX_GRANTS = 1024

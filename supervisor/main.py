@@ -250,7 +250,7 @@ def main() -> None:
     # each Supervisor process. Workers used to start first and read the previous
     # process's token from data/.admin_token, so every protected request returned
     # 401 until the workers were restarted again.
-    from .admin_api import get_admin_token
+    from .auth import get_admin_token
     _admin_token_file = data_dir / ".admin_token"
     _admin_token_file.write_text(get_admin_token(), encoding="utf-8")
     _log(f"[supervisor] initialized admin token file before worker startup: {_admin_token_file}")

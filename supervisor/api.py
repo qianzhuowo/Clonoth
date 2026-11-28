@@ -75,7 +75,7 @@ from .types import (
     TaskStatus,
 )
 from .admin_api import create_admin_router
-from .admin_api import get_admin_token, get_web_auth, init_web_auth, verify_admin_token
+from .auth import get_admin_token, get_web_auth, init_web_auth, install as install_auth, is_authenticated, verify_ws
 from engine.model import resolve_provider
 from clonoth_channels import ChannelError
 from engine.node import load_node
@@ -229,32 +229,6 @@ async def _send_ws_json(websocket: WebSocket, payload: dict[str, Any]) -> None:
     await websocket.send_text(text)
 
 
-def _path_matches_template(path: str, template: str) -> bool:
-    """Segment-wise match of a concrete path against a route template.
-
-    Why: public plugin routes may be templates carrying ``{name}`` or
-    ``{name:path}`` segments (e.g. static file routers); the auth middleware's
-    literal set-membership check never matches those against real request
-    paths. How: split both sides on "/"; a ``{name}`` segment matches exactly
-    one path segment, a ``{name:path}`` segment (must be last) matches the
-    remaining one-or-more segments. Purpose: ``public=True`` declarations
-    stay exempt regardless of route shape.
-    """
-    ps = path.split("/")
-    ts = template.split("/")
-    i = 0
-    for j, seg in enumerate(ts):
-        if seg.startswith("{") and seg.endswith(":path}"):
-            return j == len(ts) - 1 and i < len(ps)
-        if i >= len(ps):
-            return False
-        if seg.startswith("{") or seg == ps[i]:
-            i += 1
-        else:
-            return False
-    return i == len(ps)
-
-
 def create_app(
     *,
     state: SupervisorState,
@@ -279,51 +253,10 @@ def create_app(
         on_tools_changed=state.bump_tools_reload,
     )
 
-    # ── Global auth middleware ──────────────────────────────────────────
-    # [AutoC 2026-08-16] Why: many /v1/ endpoints were unprotected, exposing
-    # message injection (/v1/inbound), config leaks (/v1/config), session
-    # enumeration (/v1/sessions), and engine internals to unauthenticated
-    # callers on the public internet. How: a single middleware requires
-    # admin token (Bearer or JWT) for ALL /v1/ HTTP routes. Individual
-    # endpoint-level verify_admin_token calls remain as defense-in-depth.
-    # Purpose: close the entire unauthenticated API attack surface at once
-    # without modifying 40+ endpoint signatures.
-    # Paths that must remain accessible without credentials (pre-login).
-    _AUTH_EXEMPT_PATHS = {
-        "/v1/admin/auth/status",
-        "/v1/admin/auth/setup",
-        "/v1/admin/auth/login",
-        "/v1/health",
-    }
-    # [AutoC 2026-08-20] 插件路由面用 public=True 写入此集合；中间件闭包持有
-    # 同一对象引用，运行期新增的公开路径立即生效，无需重建中间件。
-    app.state.auth_exempt_paths = _AUTH_EXEMPT_PATHS
+    # 鉴权唯一 HTTP 关口：supervisor/auth.py 的中间件（白名单 auth.PUBLIC_PATHS +
+    # 插件 public 路径）。PanelAuth 先构造，中间件经 app.state.panel_auth 调用它。
     app.state.panel_auth = PanelAuth(app)
-
-    @app.middleware("http")
-    async def _auth_middleware(request: Request, call_next):
-        path = request.url.path
-        # [AutoC 2026-08-22] Why: public plugin routes can be templates with
-        # {param}/{param:path} segments (static panel routers); literal set
-        # membership never matches real request paths against them. How: fall
-        # back to segment-wise template matching for entries containing '{'.
-        # Purpose: public=True declarations stay exempt regardless of route shape.
-        is_exempt = path in _AUTH_EXEMPT_PATHS or any(
-            "{" in pattern and _path_matches_template(path, pattern)
-            for pattern in _AUTH_EXEMPT_PATHS
-        )
-        if path.startswith("/v1/") and not is_exempt:
-            try:
-                verify_admin_token(request)
-            except HTTPException:
-                if app.state.panel_auth.permits(request):
-                    return await call_next(request)
-                return Response(
-                    content=json.dumps({"detail": "Unauthorized"}),
-                    status_code=401,
-                    media_type="application/json",
-                )
-        return await call_next(request)
+    install_auth(app)
 
     @app.on_event("startup")
     async def _remote_workers_startup() -> None:
@@ -354,12 +287,7 @@ def create_app(
     async def health(request: Request) -> HealthOut:
         st: SupervisorState = app.state.state
         uptime = (_now() - st.started_at).total_seconds()
-        is_authed = False
-        try:
-            verify_admin_token(request)
-            is_authed = True
-        except HTTPException:
-            is_authed = app.state.panel_auth.permits(request)
+        is_authed = is_authenticated(request)
         return HealthOut(
             run_id=st.eventlog.run_id, started_at=st.started_at,
             uptime_seconds=uptime,
@@ -368,21 +296,17 @@ def create_app(
 
     @app.get("/v1/admin/usage/stats")
     async def usage_stats(
-        request: Request,
         range: str = Query("today", pattern="^(today|7d|30d|all)$"),
         tz_offset: int = Query(480, ge=-1439, le=1439),
     ) -> dict[str, Any]:
-        verify_admin_token(request)
         return app.state.state.usage_store.get_stats(range, tz_offset)
 
     @app.get("/v1/admin/usage/pricing")
-    async def usage_pricing(request: Request) -> dict[str, Any]:
-        verify_admin_token(request)
+    async def usage_pricing() -> dict[str, Any]:
         return app.state.state.usage_store.get_pricing()
 
     @app.post("/v1/admin/usage/pricing")
-    async def update_usage_pricing(request: Request, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
-        verify_admin_token(request)
+    async def update_usage_pricing(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
         store = app.state.state.usage_store
         try:
             if "overrides" in body:
@@ -401,18 +325,15 @@ def create_app(
         return cs.get_public()
 
     @app.get("/v1/config/mimo-audio", response_model=MimoAudioConfigPublic)
-    async def get_mimo_audio_config(request: Request) -> MimoAudioConfigPublic:
-        verify_admin_token(request)
+    async def get_mimo_audio_config() -> MimoAudioConfigPublic:
         return app.state.config_store.get_mimo_audio_public()
 
     @app.get("/v1/config/mimo-audio/secret", response_model=MimoAudioConfigSecret)
-    async def get_mimo_audio_config_secret(request: Request) -> MimoAudioConfigSecret:
-        verify_admin_token(request)
+    async def get_mimo_audio_config_secret() -> MimoAudioConfigSecret:
         return app.state.config_store.get_mimo_audio_secret()
 
     @app.post("/v1/config/mimo-audio", response_model=MimoAudioConfigPublic)
-    async def update_mimo_audio_config(body: MimoAudioConfigUpdateIn, request: Request) -> MimoAudioConfigPublic:
-        verify_admin_token(request)
+    async def update_mimo_audio_config(body: MimoAudioConfigUpdateIn) -> MimoAudioConfigPublic:
         st: SupervisorState = app.state.state
         out = app.state.config_store.update_mimo_audio(body)
         st.eventlog.append(session_id="__system__", component="supervisor", type_="config_updated",
@@ -420,8 +341,7 @@ def create_app(
         return out
 
     @app.post("/v1/config/reload", response_model=ConfigReloadOut)
-    async def reload_config(request: Request) -> ConfigReloadOut:
-        verify_admin_token(request)
+    async def reload_config() -> ConfigReloadOut:
         cs: ConfigStore = app.state.config_store
         st: SupervisorState = app.state.state
         cs.reload()
@@ -450,13 +370,11 @@ def create_app(
                            payload={"channels": what, "ts": _now().isoformat()})
 
     @app.get("/v1/config/channels")
-    async def get_channels(request: Request) -> dict[str, Any]:
-        verify_admin_token(request)
+    async def get_channels() -> dict[str, Any]:
         return _channels_out(app.state.config_store.get_channels_public())
 
     @app.put("/v1/config/channels/{channel_id}")
-    async def upsert_channel(channel_id: str, body: ChannelUpdateIn, request: Request) -> dict[str, Any]:
-        verify_admin_token(request)
+    async def upsert_channel(channel_id: str, body: ChannelUpdateIn) -> dict[str, Any]:
         from providers import registry as provider_registry
         if body.type is not None and body.type.strip().lower() not in provider_registry.list():
             raise HTTPException(status_code=400, detail=f"未知类型 '{body.type}'，可选：{provider_registry.list()}")
@@ -465,23 +383,20 @@ def create_app(
         return _channels_out(out)
 
     @app.delete("/v1/config/channels/{channel_id}")
-    async def delete_channel(channel_id: str, request: Request) -> dict[str, Any]:
-        verify_admin_token(request)
+    async def delete_channel(channel_id: str) -> dict[str, Any]:
         out = _config_call(app.state.config_store.delete_channel, channel_id)
         _log_channel_change(f"delete {channel_id}")
         return _channels_out(out)
 
     @app.put("/v1/config/main-model")
-    async def set_main_model(body: MainModelIn, request: Request) -> dict[str, Any]:
+    async def set_main_model(body: MainModelIn) -> dict[str, Any]:
         """Change the main model (used by !model / /切换模型)."""
-        verify_admin_token(request)
         cid = _config_call(app.state.config_store.set_main_model, body.model)
         _log_channel_change(f"model {cid} -> {body.model}")
         return {"channel": cid, "model": body.model.strip()}
 
     @app.post("/v1/config/channels/models")
-    async def pull_channel_models(body: ChannelModelsIn, request: Request) -> dict[str, Any]:
-        verify_admin_token(request)
+    async def pull_channel_models(body: ChannelModelsIn) -> dict[str, Any]:
         import clonoth_model_list
         cs: ConfigStore = app.state.config_store
         import clonoth_channels
@@ -498,20 +413,17 @@ def create_app(
         return {"type": kind, "models": models}
 
     @app.put("/v1/config/fallbacks")
-    async def update_fallbacks(body: FallbacksUpdateIn, request: Request) -> dict[str, Any]:
-        verify_admin_token(request)
+    async def update_fallbacks(body: FallbacksUpdateIn) -> dict[str, Any]:
         out = _config_call(app.state.config_store.update_fallbacks, body.fallbacks)
         _log_channel_change("fallbacks")
         return _channels_out(out)
 
     @app.put("/v1/config/model-vision")
-    async def set_model_vision(body: ModelVisionIn, request: Request) -> dict[str, Any]:
-        verify_admin_token(request)
+    async def set_model_vision(body: ModelVisionIn) -> dict[str, Any]:
         return _channels_out(_config_call(app.state.config_store.set_model_vision, body.model, body.vision))
 
     @app.put("/v1/config/node-models/{node_id}")
-    async def update_node_model(node_id: str, body: ChannelRefUpdateIn, request: Request) -> dict[str, Any]:
-        verify_admin_token(request)
+    async def update_node_model(node_id: str, body: ChannelRefUpdateIn) -> dict[str, Any]:
         node = load_node(Path(app.state.state.workspace_root), node_id)
         if node is None or node.type != "ai":
             raise HTTPException(status_code=404, detail=f"不是 AI 节点：{node_id}")
@@ -875,7 +787,6 @@ def create_app(
     async def session_file(
         session_id: str,
         path: str = Query(..., description="File path (workspace-relative or absolute)"),
-        request: Request = None,
     ) -> FileResponse:
         """Serve a file scoped to a session's workspace.
 
@@ -889,7 +800,6 @@ def create_app(
         future IDE plugins. Files are resolved relative to the session's
         workspace; absolute paths are also accepted but still checked.
         """
-        verify_admin_token(request)
         st: SupervisorState = app.state.state
         raw_path = str(path or "").replace("\\", "/").strip()
         if not raw_path:
@@ -934,24 +844,22 @@ def create_app(
     async def attachment_file_legacy(
         path: str = Query(...),
         session_id: str = Query(""),
-        request: Request = None,
     ) -> FileResponse:
         """Legacy endpoint — redirects to /v1/sessions/{session_id}/file."""
-        verify_admin_token(request)
         sid = session_id.strip() or "_default"
-        return await session_file(sid, path=path, request=request)
+        return await session_file(sid, path=path)
 
     @app.post("/v1/inbound", response_model=InboundMessageOut)
-    async def inbound(msg: InboundMessageIn, request: Request) -> InboundMessageOut:
+    async def inbound(msg: InboundMessageIn) -> InboundMessageOut:
         st: SupervisorState = app.state.state
         direct_session_id = str(msg.session_id or "").strip()
         if direct_session_id:
             # [AutoC 2026-06-18] Direct session inbound is reserved for authenticated
             # web operators. Why: session_id bypasses the normal channel + conversation
-            # key lookup and can address internal sessions. How: require Admin Token and
-            # verify the session still exists. Purpose: the System session browser can
+            # key lookup and can address internal sessions. How: /v1/inbound is behind
+            # the auth middleware (admin token); verify the session still exists.
+            # Purpose: the System session browser can
             # send into a selected session without exposing a public session-id write API.
-            verify_admin_token(request)
             with st._lock:
                 if direct_session_id not in st.sessions:
                     raise HTTPException(status_code=404, detail="session not found")
@@ -1315,16 +1223,14 @@ def create_app(
         return st.finish_async_tool(async_id, body)
 
     @app.get("/v1/admin/async_tools")
-    async def admin_async_tools(request: Request) -> list[dict[str, Any]]:
+    async def admin_async_tools() -> list[dict[str, Any]]:
         """Admin 查询：当前全部异步工具条目（含 running/lost/done/failed/cancelled）。"""
-        verify_admin_token(request)
         st: SupervisorState = app.state.state
         return st.list_async_tools()
 
     @app.post("/v1/admin/async_tools/{async_id}/cancel")
-    async def admin_async_tool_cancel(async_id: str, request: Request) -> dict[str, Any]:
+    async def admin_async_tool_cancel(async_id: str) -> dict[str, Any]:
         """Admin 请求取消一个 running 的异步工具；engine 轮询消费。"""
-        verify_admin_token(request)
         st: SupervisorState = app.state.state
         result = st.cancel_async_tool(async_id)
         if not result.get("ok"):
@@ -1343,12 +1249,7 @@ def create_app(
         return {"seq": st.tools_reload_seq()}
 
     @app.post("/v1/tools/reload")
-    async def tools_reload_trigger(request: Request) -> dict[str, Any]:
-        # [2026-06-16] Require Admin Token for the web-only tools reload write endpoint.
-        # Why: this operation changes runtime tool state and was previously callable without auth.
-        # How: accept FastAPI Request and reuse verify_admin_token before touching SupervisorState.
-        # Purpose: block unauthenticated browser or network callers while preserving endpoint behavior for authenticated web calls.
-        verify_admin_token(request)
+    async def tools_reload_trigger() -> dict[str, Any]:
         st: SupervisorState = app.state.state
         seq = st.bump_tools_reload()
         return {"ok": True, "seq": seq}
@@ -1408,17 +1309,7 @@ def create_app(
     @app.websocket("/v1/sessions/{session_id}/ws")
     async def session_ws(websocket: WebSocket, session_id: str) -> None:
         """Stream durable EventLog rows for one session over WebSocket."""
-        # [AutoC 2026-08-16] WS auth: verify admin token before accepting.
-        _ws_auth = str(websocket.headers.get("authorization") or "")
-        _ws_token = _ws_auth[7:].strip() if _ws_auth.lower().startswith("bearer ") else ""
-        if not _ws_token:
-            _ws_token = str(websocket.query_params.get("token") or "").strip()
-        _admin = get_admin_token()
-        _jwt_ok = False
-        _wa = get_web_auth()
-        if _wa and _wa.available and _wa.setup_completed and _ws_token:
-            _jwt_ok = _wa.verify_jwt(_ws_token) is not None
-        if not _jwt_ok and _ws_token != _admin:
+        if not await verify_ws(websocket):
             await websocket.close(code=4003, reason="unauthorized")
             return
         st: SupervisorState = app.state.state
@@ -1603,25 +1494,14 @@ def create_app(
         return RemoteCallCancelOut(call_id=call_id, status=str(status.get("status", "cancel_requested")))
 
     @app.get("/v1/admin/remote/workers", response_model=list[RemoteWorkerInfo])
-    async def admin_remote_workers(request: Request) -> list[RemoteWorkerInfo]:
-        verify_admin_token(request)
+    async def admin_remote_workers() -> list[RemoteWorkerInfo]:
         mgr: RemoteWorkerManager = app.state.remote_workers
         return [RemoteWorkerInfo.model_validate(item) for item in await mgr.list_workers()]
 
     @app.websocket("/v1/ws")
     async def global_ws(websocket: WebSocket) -> None:
         """Stream durable EventLog rows for all sessions over WebSocket."""
-        # [AutoC 2026-08-16] WS auth: verify admin token before accepting.
-        _ws_auth = str(websocket.headers.get("authorization") or "")
-        _ws_token = _ws_auth[7:].strip() if _ws_auth.lower().startswith("bearer ") else ""
-        if not _ws_token:
-            _ws_token = str(websocket.query_params.get("token") or "").strip()
-        _admin = get_admin_token()
-        _jwt_ok = False
-        _wa = get_web_auth()
-        if _wa and _wa.available and _wa.setup_completed and _ws_token:
-            _jwt_ok = _wa.verify_jwt(_ws_token) is not None
-        if not _jwt_ok and _ws_token != _admin:
+        if not await verify_ws(websocket):
             await websocket.close(code=4003, reason="unauthorized")
             return
         st: SupervisorState = app.state.state
@@ -1859,7 +1739,6 @@ def create_app(
 
     @app.post("/v1/sessions/get_or_create")
     async def get_or_create_session(
-        request: Request,
         body: dict[str, Any] = Body(...),
     ) -> dict[str, Any]:
         """Get or create a session by channel + conversation_key. No task created."""
@@ -1875,13 +1754,8 @@ def create_app(
         return {"session_id": session_id, "conversation_key": conv_key}
 
     @app.delete("/v1/sessions/{session_id}")
-    async def delete_session(session_id: str, request: Request) -> dict[str, Any]:
+    async def delete_session(session_id: str) -> dict[str, Any]:
         """Delete a session and its conversation store."""
-        # [2026-06-16] Require Admin Token before deleting session data.
-        # Why: deletion removes Supervisor state and durable conversation files.
-        # How: add Request injection and verify it before any mutation.
-        # Purpose: keep this web-facing destructive endpoint admin-only.
-        verify_admin_token(request)
         st: SupervisorState = app.state.state
         if session_id not in st.sessions:
             raise HTTPException(status_code=404, detail="session not found")
@@ -1968,12 +1842,7 @@ def create_app(
         return st.session_children(session_id=session_id)
 
     @app.post("/v1/sessions/{session_id}/cancel")
-    async def session_cancel(session_id: str, request: Request) -> dict[str, Any]:
-        # [2026-06-16] Require Admin Token for session cancellation.
-        # Why: cancelling a session interrupts active work.
-        # How: validate the request authorization header before calling cancel_session.
-        # Purpose: prevent unauthenticated callers from stopping web tasks.
-        verify_admin_token(request)
+    async def session_cancel(session_id: str) -> dict[str, Any]:
         st: SupervisorState = app.state.state
         ok = st.cancel_session(session_id)
         if not ok:
@@ -1992,13 +1861,8 @@ def create_app(
         return {"ok": True}
 
     @app.post("/v1/conversations/reset")
-    async def conversation_reset(body: dict[str, Any], request: Request) -> dict[str, Any]:
+    async def conversation_reset(body: dict[str, Any]) -> dict[str, Any]:
         """Reset a conversation, forcing next message to create a new session."""
-        # [2026-06-16] Require Admin Token for conversation reset.
-        # Why: reset changes the session mapping used by the web UI.
-        # How: add Request injection and verify it before reading the reset target.
-        # Purpose: avoid unauthenticated resets that would disrupt chat continuity.
-        verify_admin_token(request)
         st: SupervisorState = app.state.state
         conv_key = str(body.get("conversation_key") or "").strip()
         if not conv_key:
@@ -2037,13 +1901,8 @@ def create_app(
         return result
 
     @app.post("/v1/tasks/{task_id}/cancel")
-    async def task_cancel(task_id: str, request: Request) -> dict[str, Any]:
+    async def task_cancel(task_id: str) -> dict[str, Any]:
         """取消单个 task 及其所有子任务链。"""
-        # [2026-06-16] Require Admin Token for direct task cancellation.
-        # Why: this endpoint can stop a running task by id.
-        # How: verify the incoming request before mutating task state.
-        # Purpose: keep high-risk task interruption restricted to authenticated admins.
-        verify_admin_token(request)
         st: SupervisorState = app.state.state
         result = st.cancel_single_task(task_id)
         if not result.get("ok"):
@@ -2098,9 +1957,8 @@ def create_app(
         return _resolve_session_active_node_effective(st=st, cs=cs, session_id=session_id, base=base)
 
     @app.get("/v1/sessions/{session_id}/provider_override")
-    async def session_provider_override_get(session_id: str, request: Request) -> dict[str, Any]:
+    async def session_provider_override_get(session_id: str) -> dict[str, Any]:
         """查询 session 级 provider 覆盖配置。"""
-        verify_admin_token(request)
         st: SupervisorState = app.state.state
         result = st.get_session_provider_override(session_id)
         if result is None:
@@ -2110,11 +1968,9 @@ def create_app(
     @app.put("/v1/sessions/{session_id}/provider_override")
     async def session_provider_override_put(
         session_id: str,
-        request: Request,
         body: dict[str, Any] = Body(...),
     ) -> dict[str, Any]:
         """设置 session 级 provider 覆盖配置。"""
-        verify_admin_token(request)
         st: SupervisorState = app.state.state
         # [AutoC 2026-06-01] Why: provider overrides are intentionally generic
         # JSON dictionaries, but the endpoint must reject non-object bodies before
@@ -2129,9 +1985,8 @@ def create_app(
         return result
 
     @app.delete("/v1/sessions/{session_id}/provider_override")
-    async def session_provider_override_delete(session_id: str, request: Request) -> dict[str, Any]:
+    async def session_provider_override_delete(session_id: str) -> dict[str, Any]:
         """清除 session 级 provider 覆盖配置。"""
-        verify_admin_token(request)
         st: SupervisorState = app.state.state
         result = st.clear_session_provider_override(session_id)
         if result is None:
@@ -2139,9 +1994,8 @@ def create_app(
         return result
 
     @app.get("/v1/sessions/{session_id}/workspace")
-    async def session_workspace_get(session_id: str, request: Request) -> dict[str, Any]:
+    async def session_workspace_get(session_id: str) -> dict[str, Any]:
         """查询 session 级工作区配置 {name, path}。"""
-        verify_admin_token(request)
         st: SupervisorState = app.state.state
         result = st.get_session_workspace(session_id)
         if result is None:
@@ -2151,11 +2005,9 @@ def create_app(
     @app.put("/v1/sessions/{session_id}/workspace")
     async def session_workspace_put(
         session_id: str,
-        request: Request,
         body: dict[str, Any] = Body(...),
     ) -> dict[str, Any]:
         """设置 session 级工作区配置 {name, path}。"""
-        verify_admin_token(request)
         st: SupervisorState = app.state.state
         if not isinstance(body, dict):
             raise HTTPException(status_code=400, detail="workspace must be a JSON object")
@@ -2165,9 +2017,8 @@ def create_app(
         return result
 
     @app.delete("/v1/sessions/{session_id}/workspace")
-    async def session_workspace_delete(session_id: str, request: Request) -> dict[str, Any]:
+    async def session_workspace_delete(session_id: str) -> dict[str, Any]:
         """清除 session 级工作区配置。"""
-        verify_admin_token(request)
         st: SupervisorState = app.state.state
         result = st.clear_session_workspace(session_id)
         if result is None:
@@ -2176,14 +2027,12 @@ def create_app(
 
     @app.get("/v1/workspace/tree")
     async def workspace_tree(
-        request: Request,
         session_id: str = Query("", description="Session ID to resolve workspace from"),
         path: str = Query("", description="Workspace path override (admin only)"),
         sub_path: str = Query("", description="Subdirectory within workspace"),
         depth: int = Query(2, ge=1, le=10, description="Max depth (1-10)"),
     ) -> dict[str, Any]:
         """Get workspace file tree. Resolves workspace from session or explicit path."""
-        verify_admin_token(request)
         st: SupervisorState = app.state.state
         from .workspace_tree import build_workspace_tree
 
@@ -2226,13 +2075,8 @@ def create_app(
         return st.get_session_context_usage(route_session_id)
 
     @app.post("/v1/sessions/{session_id}/compact")
-    async def session_compact(session_id: str, request: Request, body: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
+    async def session_compact(session_id: str, body: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
         """手动触发上下文压缩。"""
-        # [2026-06-16] Require Admin Token for manual context compaction.
-        # Why: compaction injects a system operation into the selected session.
-        # How: place Request before the optional Body parameter and verify it first.
-        # Purpose: protect this web-only write operation without changing its payload shape.
-        verify_admin_token(request)
         st: SupervisorState = app.state.state
         raw_body = body or {}
         try:
@@ -2332,12 +2176,7 @@ def create_app(
         return st.approvals[approval_id]
 
     @app.post("/v1/approvals/{approval_id}", response_model=Approval)
-    async def approval_decide(approval_id: str, body: ApprovalDecisionIn, request: Request) -> Approval:
-        # [2026-06-16] Require Admin Token for approval decisions.
-        # Why: allow and deny decisions authorize or block privileged tool execution.
-        # How: verify the request before reading or updating the pending approval.
-        # Purpose: ensure only authenticated admins can decide web approvals.
-        verify_admin_token(request)
+    async def approval_decide(approval_id: str, body: ApprovalDecisionIn) -> Approval:
         st: SupervisorState = app.state.state
         # A terminal approval (timed out / reset / already answered) must not be
         # reported as a fresh success: 409 lets the SDK and adapters say "未生效".
@@ -2370,14 +2209,12 @@ def create_app(
         )
 
     @app.get("/v1/admin/state", response_model=AdminStateOut)
-    async def admin_state(request: Request) -> AdminStateOut:
-        verify_admin_token(request)
+    async def admin_state() -> AdminStateOut:
         st: SupervisorState = app.state.state
         return st.admin_state()
 
     @app.get("/v1/admin/tasks/active")
-    async def admin_active_tasks(request: Request) -> list[dict[str, Any]]:
-        verify_admin_token(request)
+    async def admin_active_tasks() -> list[dict[str, Any]]:
         st: SupervisorState = app.state.state
         active_statuses = {TaskStatus.running, TaskStatus.pending, TaskStatus.suspended}
         result: list[dict[str, Any]] = []
@@ -2417,8 +2254,7 @@ def create_app(
         return result
 
     @app.post("/v1/admin/restart", response_model=RestartOut)
-    async def admin_restart(inp: RestartIn, request: Request) -> RestartOut:
-        verify_admin_token(request)
+    async def admin_restart(inp: RestartIn) -> RestartOut:
         pm: ProcessManager | None = app.state.process_manager
         st: SupervisorState = app.state.state
 
@@ -2707,11 +2543,7 @@ def create_app(
 
     # 认证校验端点：前端用来验证 token/JWT 是否正确
     @app.get("/v1/admin/auth/check")
-    async def admin_auth_check(request: Request) -> dict[str, Any]:
-        try:
-            verify_admin_token(request)
-        except HTTPException:
-            raise HTTPException(status_code=401, detail="Unauthorized")
+    async def admin_auth_check() -> dict[str, Any]:
         return {"ok": True}
 
     # Web JWT 设置状态查询（无需认证，前端决定显示登录还是设置页面）
@@ -2760,7 +2592,6 @@ def create_app(
     # Web JWT 修改密码（需认证）
     @app.post("/v1/admin/auth/change-password")
     async def admin_auth_change_password(request: Request) -> dict[str, Any]:
-        verify_admin_token(request)  # Require valid session
         wa = get_web_auth()
         if not wa or not wa.available or not wa.setup_completed:
             raise HTTPException(status_code=501, detail="JWT auth not configured")

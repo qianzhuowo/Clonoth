@@ -11,15 +11,15 @@ import httpx
 
 
 def test_supervisor_app_health_and_node_list(tmp_path, monkeypatch):
-    import supervisor.admin_api as admin_api
+    import supervisor.auth as auth
     from supervisor.api import create_app
     from supervisor.config_store import ConfigStore
     from supervisor.eventlog import EventLog
     from supervisor.policy import PolicyEngine
     from supervisor.state import SupervisorState
 
-    monkeypatch.setattr(admin_api, "get_admin_token", lambda: "smoke-token")
-    monkeypatch.setattr(admin_api, "get_web_auth", lambda: None)
+    monkeypatch.setattr(auth, "get_admin_token", lambda: "smoke-token")
+    monkeypatch.setattr(auth, "get_web_auth", lambda: None)
     nodes_dir = tmp_path / "config" / "nodes"
     nodes_dir.mkdir(parents=True)
     (nodes_dir / "smoke.entry.yaml").write_text("id: smoke.entry\ntype: ai\nprompt: hi\n", encoding="utf-8")

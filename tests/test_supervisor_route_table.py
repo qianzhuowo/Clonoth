@@ -250,7 +250,7 @@ def test_supervisor_openapi_matches_snapshot(tmp_path, monkeypatch):
 
 
 def test_admin_token_passes_middleware(tmp_path, monkeypatch):
-    from supervisor import admin_api as auth
+    from supervisor import auth
 
     app, _ = _build_app(tmp_path / "token", monkeypatch, web=False, admin=False)
     token = auth.get_admin_token()
@@ -272,7 +272,7 @@ def test_admin_token_passes_middleware(tmp_path, monkeypatch):
 
 
 def test_event_websockets_require_token(tmp_path, monkeypatch):
-    from supervisor import admin_api as auth
+    from supervisor import auth
 
     app, state = _build_app(tmp_path / "ws", monkeypatch, web=False, admin=False)
     token = auth.get_admin_token()

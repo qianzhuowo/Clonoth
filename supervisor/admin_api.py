@@ -1,15 +1,11 @@
 from __future__ import annotations
 
 import ast
-import os
-import shutil
-import secrets
 from pathlib import Path
 from typing import Any
 
 import yaml
-from fastapi import APIRouter, Depends, HTTPException, Body, Request
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 class RawContent(BaseModel):
@@ -23,74 +19,8 @@ class FragmentCreate(BaseModel):
     content: str
 
 
-# ---------------------------------------------------------------------------
-#  Admin Token 认证 + Web JWT 双模验证
-# ---------------------------------------------------------------------------
-
-_admin_token: str = ""
-_web_auth: "WebAuthManager | None" = None
-
-
-def get_admin_token() -> str:
-    global _admin_token
-    if _admin_token:
-        return _admin_token
-    token = os.environ.get("CLONOTH_ADMIN_TOKEN", "").strip()
-    if not token:
-        token = secrets.token_urlsafe(24)
-        # The value is written to data/.admin_token at startup; never print it.
-        print("[admin] 未设置 CLONOTH_ADMIN_TOKEN，已自动生成管理 token（见 data/.admin_token）", flush=True)
-    _admin_token = token
-    return _admin_token
-
-
-def get_web_auth() -> "WebAuthManager | None":
-    return _web_auth
-
-
-def init_web_auth(data_dir: Path) -> None:
-    """Initialize the WebAuthManager. Called once at app setup."""
-    global _web_auth
-    from .web_auth import WebAuthManager
-    _web_auth = WebAuthManager(data_dir)
-    if _web_auth.available:
-        if _web_auth.setup_completed:
-            print("[admin] Web JWT 认证已启用 (web_auth.json)", flush=True)
-        else:
-            print("[admin] Web JWT 认证待初始化，请访问 /admin/ 完成设置", flush=True)
-    else:
-        print("[admin] Web JWT 不可用 (缺少 bcrypt/PyJWT)，仅使用 admin token", flush=True)
-
-
-def verify_admin_token(request: Request) -> None:
-    """Dual-mode auth: try JWT first, then fall back to admin token.
-
-    This lets the Web UI use JWT while machine clients (engine, SDK, bots)
-    continue to use the static admin token — all existing endpoints work
-    without modification.
-    """
-    auth = request.headers.get("Authorization", "")
-    bearer_value = auth[7:].strip() if auth.startswith("Bearer ") else ""
-
-    # 1) Try JWT if web_auth is configured
-    wa = get_web_auth()
-    if wa and wa.available and wa.setup_completed and bearer_value:
-        payload = wa.verify_jwt(bearer_value)
-        if payload is not None:
-            return  # JWT valid
-
-    # 2) Fall back to admin token
-    token = get_admin_token()
-    if bearer_value == token:
-        return
-    if request.query_params.get("token") == token:
-        return
-
-    raise HTTPException(status_code=401, detail="Unauthorized")
-
-
 def create_admin_router(workspace_root: Path) -> APIRouter:
-    router = APIRouter(dependencies=[Depends(verify_admin_token)])
+    router = APIRouter()
 
     def _safe_path(base_dir: Path, rel_path: str, suffix: str = "") -> Path:
         name = rel_path if not suffix or rel_path.endswith(suffix) else rel_path + suffix

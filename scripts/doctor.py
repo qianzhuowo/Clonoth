@@ -167,7 +167,7 @@ def _load_plugins(report: Report, root: Path, capture: _ErrorLogCapture) -> None
     """按 supervisor/state.py::_init_hooks_and_sessions 的方式加载插件，让插件声明节点就位。
 
     写文件副作用评估：插件导入与 handler 构造不落盘；唯一的节点文件写入
-    ensure_worker_node_yaml 只在 admin_api.list_nodes 与运行期 spawn_worker 里调用，
+    ensure_worker_node_yaml 只在 routes/admin_config.list_nodes 与运行期 spawn_worker 里调用，
     所以这里不调用 list_nodes，直接用 load_node。
     """
     from engine.builtin.loader import auto_discover_and_register

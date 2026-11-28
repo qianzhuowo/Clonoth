@@ -10,7 +10,6 @@ from .config_store import ConfigStore
 from .process_manager import ProcessManager
 from .remote_workers import RemoteWorkerManager
 from .state import SupervisorState
-from .admin_api import create_admin_router
 from .auth import get_admin_token, init_web_auth, install as install_auth
 from clonoth_runtime import load_runtime_config
 from .local_onnx_tts import LocalOnnxTts, config_from_mapping
@@ -86,9 +85,6 @@ def create_app(
     # ------------------------------------------------------------------ #
     #  异步工具登记（engine 生命周期上报 + admin 清单）
     # ------------------------------------------------------------------ #
-
-    admin_router = create_admin_router(workspace_root=state.workspace_root)
-    app.include_router(admin_router, prefix="/v1/admin/config")
 
     # ---- Web JWT auth 初始化 ----
     _data_dir = state.workspace_root / "data"

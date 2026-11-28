@@ -56,7 +56,7 @@ RESERVED_TOOL_NAMES = {
     "update_todos",
 }
 
-# Convenience alias used by supervisor/admin_api.py
+# Convenience alias used by supervisor/routes/admin_config.py
 _RESERVED_TOOL_NAMES = RESERVED_TOOL_NAMES
 
 # ---------------------------------------------------------------------------

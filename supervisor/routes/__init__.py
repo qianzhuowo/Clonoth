@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from . import (
     admin,
+    admin_config,
     approvals,
     attachments,
     audio,
@@ -47,4 +48,5 @@ CORE_ROUTERS = (
     events.router,
     sessions.router,
     session_controls.router,
+    admin_config.router,
 )

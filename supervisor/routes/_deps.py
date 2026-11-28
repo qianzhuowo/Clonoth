@@ -6,6 +6,8 @@ the same dependency work for HTTP and WebSocket routes.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from starlette.requests import HTTPConnection
 
 from ..config_store import ConfigStore
@@ -17,6 +19,10 @@ from ..state import SupervisorState
 
 def get_state(conn: HTTPConnection) -> SupervisorState:
     return conn.app.state.state
+
+
+def get_workspace_root(conn: HTTPConnection) -> Path:
+    return conn.app.state.state.workspace_root
 
 
 def get_config_store(conn: HTTPConnection) -> ConfigStore:

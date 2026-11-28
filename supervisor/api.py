@@ -1,3 +1,7 @@
+"""Supervisor FastAPI app assembly: app.state, auth middleware, core routers, static files, plugin routes.
+
+Route handlers live in supervisor/routes/*; this module only wires them together.
+"""
 from __future__ import annotations
 
 import logging
@@ -6,17 +10,18 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
-from .config_store import ConfigStore
-from .process_manager import ProcessManager
-from .remote_workers import RemoteWorkerManager
-from .state import SupervisorState
-from .auth import get_admin_token, init_web_auth, install as install_auth
 from clonoth_runtime import load_runtime_config
+
+from .auth import get_admin_token, init_web_auth, install as install_auth
+from .config_store import ConfigStore
 from .local_onnx_tts import LocalOnnxTts, config_from_mapping
 from .panel_auth import PanelAuth
+from .process_manager import ProcessManager
+from .remote_workers import RemoteWorkerManager
 from .routes import CORE_ROUTERS
-from .routes.static import mount_static
 from .routes._ws import send_worker_ws_json
+from .routes.static import mount_static
+from .state import SupervisorState
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +72,7 @@ def create_app(
         # tests and process restarts do not leak async tasks.
         mgr: RemoteWorkerManager = app.state.remote_workers
         await mgr.stop()
+
     runtime_config = load_runtime_config(Path(state.workspace_root))
     process_config = runtime_config.get("supervisor", {}).get("process_manager", {})
     # 合成接口未指定 backend 时的默认值，启动时定一次（routes/audio.py 读取）。
@@ -78,15 +84,7 @@ def create_app(
         Path(state.workspace_root) / "data" / "tts" / "ryza_onnx",
     )
 
-    # ================================================================
-    #  Channels (data/config.yaml channels / fallbacks / node_models)
-    # ================================================================
-
-    # ------------------------------------------------------------------ #
-    #  异步工具登记（engine 生命周期上报 + admin 清单）
-    # ------------------------------------------------------------------ #
-
-    # ---- Web JWT auth 初始化 ----
+    # Web JWT 单例须在路由首个请求前初始化（routes/auth.py 与鉴权中间件读取）。
     _data_dir = state.workspace_root / "data"
     init_web_auth(_data_dir)
 

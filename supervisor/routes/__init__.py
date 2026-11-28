@@ -7,7 +7,18 @@ tests/test_supervisor_route_table.py pins those pairs.
 """
 from __future__ import annotations
 
-from . import admin, approvals, auth, channels, config, health, plugins, usage, workspace
+from . import (
+    admin,
+    approvals,
+    attachments,
+    auth,
+    channels,
+    config,
+    health,
+    plugins,
+    usage,
+    workspace,
+)
 
 CORE_ROUTERS = (
     health.router,
@@ -19,4 +30,5 @@ CORE_ROUTERS = (
     workspace.router,
     approvals.router,
     admin.router,
+    attachments.router,
 )

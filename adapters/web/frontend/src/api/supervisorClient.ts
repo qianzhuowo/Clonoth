@@ -1,7 +1,6 @@
 // [2026-05-16] Real Supervisor API client — zero mock.
 import type { NodeDef, SupervisorEvent } from '../types';
-
-const API = '/v1';
+import { API, LONG_TIMEOUT_MS, fetchWithDeadline, type DeadlineInit } from './core';
 
 export type UsageRange = 'today' | '7d' | '30d' | 'all';
 
@@ -136,18 +135,18 @@ export async function updateModelPricing(
  * Low-level fetch with auto-injected auth and API prefix.
  * Does NOT throw on !ok — callers decide how to handle errors.
  */
-function _fetch(path: string, init?: RequestInit): Promise<Response> {
+function _fetch(path: string, init?: DeadlineInit): Promise<Response> {
   const token = getStoredAdminToken();
   if (token) {
     const merged = { ...init };
     merged.headers = { ...authHeaders(token), ...(merged.headers || {}) };
     init = merged;
   }
-  return fetch(`${API}${path}`, init);
+  return fetchWithDeadline(`${API}${path}`, init);
 }
 
 /** Authenticated fetch that throws on non-ok responses. */
-async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+async function apiFetch(path: string, init?: DeadlineInit): Promise<Response> {
   const resp = await _fetch(path, init);
   if (!resp.ok) {
     let detail = '';
@@ -225,7 +224,7 @@ export async function uploadAttachment(
   form.append('file', file);
   const resp = await _fetch(
     `/attachments/upload?conversation_key=${encodeURIComponent(conversationKey)}`,
-    { method: 'POST', body: form },
+    { method: 'POST', body: form, timeoutMs: LONG_TIMEOUT_MS },
   );
   if (!resp.ok) {
     let detail = '';
@@ -238,7 +237,7 @@ export async function uploadAttachment(
 export async function transcribeAudio(file: File | Blob, filename = 'recording.webm'): Promise<{ text: string; raw?: unknown }> {
   const form = new FormData();
   form.append('file', file, filename);
-  const resp = await fetch(`${API}/audio/transcribe`, { method: 'POST', headers: authHeaders(), body: form });
+  const resp = await fetchWithDeadline(`${API}/audio/transcribe`, { method: 'POST', headers: authHeaders(), body: form, timeoutMs: LONG_TIMEOUT_MS });
   if (!resp.ok) {
     let detail = '';
     try { const j = await resp.json(); detail = j.detail || ''; } catch { /* ignore */ }
@@ -257,6 +256,7 @@ export async function synthesizeSpeech(params: {
   response_format?: string;
 }): Promise<{ ok: boolean; attachment: UploadedAttachment; attachments: UploadedAttachment[] }> {
   const resp = await apiFetch('/audio/synthesize', {
+    timeoutMs: LONG_TIMEOUT_MS,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
@@ -420,7 +420,8 @@ export interface HealthState {
 }
 
 export async function checkHealth(): Promise<HealthState> {
-  const resp = await apiFetch('/health');
+  // 健康检查每 10 秒轮询一次：上限短于轮询间隔，避免慢响应叠出并发请求。
+  const resp = await apiFetch('/health', { timeoutMs: 8_000 });
   return resp.json();
 }
 
@@ -582,7 +583,7 @@ export interface AuthStatus {
 
 export async function getAuthStatus(): Promise<AuthStatus> {
   try {
-    const resp = await fetch(`${API}/admin/auth/status`);
+    const resp = await fetchWithDeadline(`${API}/admin/auth/status`);
     if (!resp.ok) return { mode: 'token', setup_completed: false, jwt_available: false };
     return resp.json();
   } catch {
@@ -592,7 +593,7 @@ export async function getAuthStatus(): Promise<AuthStatus> {
 
 export async function checkAdminAuth(token: string): Promise<boolean> {
   try {
-    const resp = await fetch(`${API}/admin/auth/check`, { headers: authHeaders(token) });
+    const resp = await fetchWithDeadline(`${API}/admin/auth/check`, { headers: authHeaders(token) });
     return resp.ok;
   } catch {
     return false;
@@ -603,7 +604,7 @@ export async function loginWithCredentials(
   username: string, password: string,
 ): Promise<{ ok: boolean; token?: string; error?: string }> {
   try {
-    const resp = await fetch(`${API}/admin/auth/login`, {
+    const resp = await fetchWithDeadline(`${API}/admin/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password }),
@@ -623,7 +624,7 @@ export async function setupAuth(
   username: string, password: string,
 ): Promise<{ ok: boolean; token?: string; error?: string }> {
   try {
-    const resp = await fetch(`${API}/admin/auth/setup`, {
+    const resp = await fetchWithDeadline(`${API}/admin/auth/setup`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password }),
@@ -1235,7 +1236,9 @@ export async function compactSession(sessionId: string, keepRecent = 6): Promise
   // How: read the stored token and include auth headers only when a token exists.
   // Purpose: preserve existing callers while protecting manual compaction.
   const _token = getStoredAdminToken();
+  // 压缩要等摘要模型返回，可能远超普通写请求的上限。
   const resp = await apiFetch(`/sessions/${encodeURIComponent(sessionId)}/compact`, {
+    timeoutMs: LONG_TIMEOUT_MS,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(_token ? authHeaders(_token) : {}) },
     body: JSON.stringify({ keep_recent: keepRecent }),

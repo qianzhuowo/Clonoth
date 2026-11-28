@@ -3,6 +3,7 @@
 // instead of bare <img src> / <a href>.  The backend /v1/attachments/file now
 // requires admin token, so we fetch → blob URL for rendering and downloads.
 import { useEffect, useState } from 'react';
+import { fetchWithDeadline } from '../../api/core';
 import { Icon } from '../common';
 import { useSettingsStore } from '../../store/settingsStore';
 
@@ -115,7 +116,7 @@ const blobCache = new Map<string, string>();
 async function fetchBlobUrl(apiPath: string, token: string): Promise<string> {
   const cached = blobCache.get(apiPath);
   if (cached) return cached;
-  const resp = await fetch(apiPath, {
+  const resp = await fetchWithDeadline(apiPath, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!resp.ok) throw new Error(`${resp.status}`);

@@ -438,34 +438,60 @@ def test_image_all_fallback_failures_are_aggregated_under_same_owner(
 def test_long_forward_heartbeat_prevents_cross_instance_takeover(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
+    # 租约过期判断全走注入时钟：用例自己把时钟推过原租约，再等一次真实的心跳
+    # 落库，最后让另一实例抢占。不依赖真实耗时，慢盘 fsync / 调度停顿不影响结论。
     runtime = _load_runtime(monkeypatch, tmp_path)
-    runtime.state._outbound_idempotency.lease_seconds = 0.15
+    store = runtime.state._outbound_idempotency
+    clock = [1_000.0]
+    store._clock = lambda: clock[0]
+    store.lease_seconds = 0.15
     first_image, second_image = tmp_path / "one.png", tmp_path / "two.png"
     first_image.write_bytes(b"one")
     second_image.write_bytes(b"two")
 
-    class Bot:
-        self_id = "1"
-        async def call_api(self, name: str, **kwargs: Any):
-            await asyncio.sleep(0.4)
-            return {"message_id": 99}
-
     async def exercise() -> None:
+        sending = asyncio.Event()
+        release = asyncio.Event()
+        renewed = asyncio.Event()
+        original_heartbeat = store.heartbeat
+
+        async def heartbeat(claim: Any) -> float:
+            lease_until = await original_heartbeat(claim)
+            renewed.set()
+            return lease_until
+
+        monkeypatch.setattr(store, "heartbeat", heartbeat)
+
+        class Bot:
+            self_id = "1"
+            async def call_api(self, name: str, **kwargs: Any):
+                sending.set()
+                await release.wait()
+                return {"message_id": 99}
+
         task = asyncio.create_task(runtime.send._try_send_images_as_forward(
             Bot(), {"type": "group", "group_id": 5},
             [{"path": str(first_image)}, {"path": str(second_image)}],
             send_context=DeliveryContext(event_id="long-forward", idempotency_key="id:long-forward"),
         ))
-        await asyncio.sleep(0.25)
-        row = runtime.state._outbound_idempotency._db.execute(
+        await asyncio.wait_for(sending.wait(), timeout=10)
+        key, original_lease = store._db.execute(
             "SELECT key,lease_until FROM claims WHERE state='pending'"
         ).fetchone()
-        assert row is not None and row[1] > time.time()
-        contender = TwoPhaseIdempotencyStore(runtime.state._outbound_idempotency.path)
+        clock[0] = original_lease + 1.0  # 原租约已过期，只有心跳续约能保住归属
+        renewed.clear()
+        await asyncio.wait_for(renewed.wait(), timeout=10)
+        lease_until = store._db.execute(
+            "SELECT lease_until FROM claims WHERE key=?", (key,),
+        ).fetchone()[0]
+        assert lease_until > clock[0]
+        contender = TwoPhaseIdempotencyStore(store.path, clock=lambda: clock[0])
         contender.lease_seconds = 0.15
-        conflict = await contender.begin(row[0])
+        conflict = await contender.begin(key)
         assert conflict.acquired is False and conflict.state == "pending"
-        assert await task is True
+        release.set()
+        assert await asyncio.wait_for(task, timeout=10) is True
+        contender.close()
 
     asyncio.run(exercise())
 

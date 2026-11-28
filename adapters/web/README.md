@@ -57,12 +57,10 @@ npm run build
 ### 4. 测试
 
 ```bash
-# 运行全部测试
-npm test
-
-# 单次运行
 npm run test:run
 ```
+
+前端单测用 vitest（只在 devDependencies，不需要浏览器环境），覆盖事件 reducer、URL 路由解析、旧 chunk 自动刷新判定等纯函数。只在构建机运行；`npm run build` 不依赖测试。`python scripts/check.py --with-frontend` 会先跑测试再构建。
 
 ## Web 语音输入与 TTS 自动朗读
 

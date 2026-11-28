@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "tsc -b && vite build",
-    "preview": "vite preview --host 0.0.0.0"
+    "preview": "vite preview --host 0.0.0.0",
+    "test:run": "vitest run"
   },
   "dependencies": {
     "@material-symbols-svg/react": "^0.8.0",
@@ -26,6 +27,7 @@
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "4.7.0",
     "typescript": "5.6.3",
-    "vite": "6.4.2"
+    "vite": "6.4.2",
+    "vitest": "^3.2.7"
   }
 }

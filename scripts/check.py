@@ -1,4 +1,4 @@
-"""One entry point for local / server checks: backend tests, node+config self-check, optional frontend build.
+"""One entry point for local / server checks: backend tests, node+config self-check, optional frontend tests + build.
 
     python scripts/check.py [--suite all|backend|nodes|frontend] [--skip-frontend] [--with-frontend]
                             [--jobs N] [--output DIR] [pytest targets...]
@@ -89,6 +89,12 @@ def suite_frontend(out: Path, args: argparse.Namespace) -> int:
         return 1
     env = dict(os.environ)
     env["NODE_OPTIONS"] = f"--max-old-space-size={os.environ.get('CHECK_NODE_MEM_MB', '1024')}"
+    # 先跑前端单测（vitest，纯函数，几秒内完成），失败就不必再构建；日志分开写，build 不依赖测试。
+    code = _run([npm, "run", "test:run"], out / "frontend-test.log", timeout=FRONTEND_TIMEOUT_SEC,
+                cwd=FRONTEND_DIR, env=env)
+    if code != 0:
+        log_path.write_text("前端单测失败，未执行构建，见 frontend-test.log\n", encoding="utf-8")
+        return code
     return _run([npm, "run", "build"], log_path, timeout=FRONTEND_TIMEOUT_SEC, cwd=FRONTEND_DIR, env=env)
 
 

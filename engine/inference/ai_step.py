@@ -17,8 +17,6 @@ from .llm_call import (
     _build_messages_for_provider,
     _call_llm_with_retry,
     _build_failure_action,
-    _is_retryable_error,
-    _RETRYABLE_STATUS_CODES,
     call_provider_once,
 )
 from .pseudo_handlers import _handle_pseudo_tool

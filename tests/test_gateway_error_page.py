@@ -3,9 +3,8 @@ from __future__ import annotations
 
 from providers.base import ProviderResponse
 
-from engine.builtin.fallback_provider import _is_retryable as fallback_retryable
 from engine.gateway_error_page import mark_gateway_error_page
-from engine.inference.llm_call import _is_retryable_error
+from providers.failure import classify
 
 PAGE = (
     "### **Proxy error (HTTP 400 Bad Request)**\n\nThe proxy encountered an error while trying to send your prompt "
@@ -21,14 +20,14 @@ def test_client_error_page_skips_same_model_retry_but_falls_back():
     assert mark_gateway_error_page(resp) is True
     assert (resp.ok, resp.text, resp.status_code) == (False, "", 200)
     assert resp.error == "gateway error page (HTTP 400): Requests ending with a model turn are not supported."
-    assert _is_retryable_error(resp) is False
-    assert fallback_retryable(resp.status_code, resp.error) is True
+    failure = classify(resp)
+    assert failure.retry_same is False and failure.try_next is True
 
 
 def test_transient_error_page_is_retried():
     resp = ProviderResponse(ok=True, text="### **Proxy error (HTTP 503 Service Unavailable)**\n\nbusy")
     assert mark_gateway_error_page(resp) is True
-    assert resp.status_code == 503 and _is_retryable_error(resp) is True
+    assert resp.status_code == 503 and classify(resp).retry_same is True
 
 
 def test_normal_replies_are_untouched():

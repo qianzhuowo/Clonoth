@@ -120,6 +120,7 @@ class _LoopState:
     retry_initial_delay: float = 1.0
     retry_max_delay: float = 30.0
     retry_backoff: float = 2.0
+    retry_max_wait: float = 60.0
     plaintext_retry_count: int = 0
     plaintext_retry_max: int = 2
 
@@ -248,6 +249,7 @@ def _build_loop_state(
         retry_initial_delay=get_float(runtime_cfg, "engine.retry.initial_delay_sec", 1.0, min_value=0.1, max_value=60.0),
         retry_max_delay=get_float(runtime_cfg, "engine.retry.max_delay_sec", 30.0, min_value=1.0, max_value=300.0),
         retry_backoff=get_float(runtime_cfg, "engine.retry.backoff_multiplier", 2.0, min_value=1.0, max_value=10.0),
+        retry_max_wait=get_float(runtime_cfg, "engine.retry.max_wait_sec", 60.0, min_value=0.0, max_value=3600.0),
         plaintext_retry_count=0,
         # 改动：plaintext retry 默认值从 2 → 3，与 retry_max（LLM 报错重试）对齐，
         # 给模型更多机会自行修正未调 finish 的问题。

@@ -1,10 +1,10 @@
 """Fallback Provider Plugin — auto-switch to backup API on primary failure.
 
 Why: when the primary LLM provider exhausts retries (429/5xx), the task fails
-with no recourse. How: hook into after_llm_call, detect non-OK responses for
-retryable status codes, and replay the same request against fallback providers
-listed in data/config.yaml. Purpose: improve availability without modifying
-core llm_call.py or ai_step.py.
+with no recourse. How: hook into after_llm_call, take over failures that
+providers.failure.classify marks try_next, and replay the same request against
+fallback providers listed in data/config.yaml. Purpose: improve availability
+without modifying core llm_call.py or ai_step.py.
 """
 from __future__ import annotations
 
@@ -18,11 +18,10 @@ from .result import hook_result
 import clonoth_channels as chn
 from engine.protocol import TaskAction
 from engine.vision import model_has_vision
+from providers.failure import classify
 
 
 logger = logging.getLogger(__name__)
-
-_RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 
 PLUGIN_META = {
     "handler_class": "FallbackProviderHandler",
@@ -33,45 +32,6 @@ PLUGIN_META = {
     "name": "fallback_provider",
     "description": "Primary API failure auto-fallback to backup providers",
 }
-
-
-def _is_retryable(status_code: int | None, error: str | None = None) -> bool:
-    """Check if the error is worth retrying on a different provider.
-
-    Covers both HTTP-level errors (429/5xx) and upstream provider errors
-    that arrive as ok=False with HTTP 200 (e.g. content_filter, safety
-    blocks, rate limits, empty responses via SSE error objects).
-    """
-    # Any response marked ok=False that reaches us is worth retrying,
-    # unless it's a definitive client error (4xx other than 429).
-    if status_code is None:
-        return True  # unknown / connection-level error
-    if status_code in _RETRYABLE_STATUS_CODES:
-        return True
-    # HTTP 200 but ok=False → upstream signaled error through body/SSE
-    # (content_filter, safety block, quota via SSE error object, etc.)
-    if status_code == 200 and error:
-        return True
-    # 4xx (except 429 and certain content moderation 403s) are client errors — don't retry
-    # 403 can be either a true auth rejection or a content moderation refusal (safeguards).
-    # Content moderation refusals are worth retrying on a different provider (e.g., Claude
-    # cyber safeguard → fallback to DeepSeek); auth rejections are not.
-    _CONTENT_MODERATION_KEYWORDS = {
-        'safeguard', 'content_filter', 'refused', 'safety', 'cyber',
-        'not allowed', 'community guidelines', 'moderation',
-    }
-    # Each fallback is its own channel (address + key + model): a rejected key,
-    # exhausted balance or a model this gateway route lacks says nothing about the next one.
-    if status_code in (401, 402, 404):
-        return True
-    if status_code == 403 and error:
-        err_lower = error.lower()
-        if any(kw in err_lower for kw in _CONTENT_MODERATION_KEYWORDS):
-            return True  # content moderation → retryable on different provider
-        return False  # auth/permissions rejection → don't retry
-    if 400 <= status_code < 500:
-        return False
-    return True  # anything else (1xx, 3xx, unknown) → try fallback
 
 
 def _messages_have_images(messages: list[dict[str, Any]]) -> bool:
@@ -134,11 +94,11 @@ class FallbackProviderHandler:
             return None  # success or no response, don't intervene
 
         status_code = getattr(resp, "status_code", None)
-        original_error = getattr(resp, "error", None) or ""
-        if not _is_retryable(status_code, original_error):
+        failure = classify(resp)
+        if failure is None or not failure.try_next:
             logger.debug(
-                "fallback_provider: skipping non-retryable error (status=%s)",
-                status_code,
+                "fallback_provider: not taking over %s failure (status=%s)",
+                failure.kind if failure else "no", status_code,
             )
             return None
 

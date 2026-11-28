@@ -51,6 +51,8 @@ DEFAULT_RUNTIME_CONFIG: dict[str, Any] = {
             "initial_delay_sec": 1.0,
             "max_delay_sec": 30.0,
             "backoff_multiplier": 2.0,
+            # Longest same-channel wait (backoff or retry-after); beyond it the fallback chain takes over.
+            "max_wait_sec": 60.0,
         },
         "model": "",
     },

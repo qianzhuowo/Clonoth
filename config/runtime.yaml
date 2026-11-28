@@ -32,7 +32,8 @@ engine:
     initial_delay_sec: 1.0     # 首次重试等待秒数
     max_delay_sec: 30.0        # 退避等待上限秒数
     backoff_multiplier: 2.0    # 指数退避倍数
-    # 可重试的 HTTP 状态码：429(限流) 500 502 503 504(服务端错误)
+    max_wait_sec: 60           # 原渠道单次重试最长等待（退避或 retry-after），超过则放弃原渠道、交给 fallback
+    # 哪些失败重试、哪些交给 fallback 由 providers/failure.py 决定（额度/余额类不在原渠道重试）
 
   approval_poll_interval_sec: 0.5
 

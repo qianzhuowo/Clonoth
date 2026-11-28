@@ -15,6 +15,7 @@ from .stream_buffer import _StreamBuffer
 # 正文 token 流，必须在 flush 给前端之前就吞掉，否则用户会看到
 # <｜DSML｜tool_calls> 之类的协议文本。
 from providers.dsml import StreamFilter as _DSMLStreamFilter
+from providers.failure import EMPTY, TOO_LONG, classify, retry_delay
 from ..attachments import prepare_messages_for_llm
 from ..vision import images_allowed, strip_and_describe_images
 from ..thinking_leak import move_leaked_thinking
@@ -32,104 +33,10 @@ from engine.signals import Signal, get_bus
 from engine.signals.types import make_span_id
 
 
-# ---------------------------------------------------------------------------
-#  可重试状态码
-# ---------------------------------------------------------------------------
-
 log = logging.getLogger(__name__)
 
-_RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
-
-# [fix 2026-05-07] Why: some OpenAI-compatible proxy layers return upstream
-# key-pool exhaustion as HTTP 400/402/403 instead of 429, and some provider
-# adapters use status_code=0 for transport exceptions. How: keep the strict HTTP
-# status whitelist, but add a separate combined semantic check for proxy resource
-# exhaustion. Purpose: retry recoverable upstream/key-pool failures without
-# retrying ordinary invalid-request 4xx responses that share the proxy prefix.
-_RESOURCE_LIMIT_CLIENT_STATUS_CODES = frozenset({400, 402, 403})
-_PROVIDER_FAILURE_MARKERS = (
-    "provider response failed",
-)
-_RESOURCE_LIMIT_ERROR_MARKERS = (
-    "quota exhausted",
-    "credits exhausted",
-    # [fix 2026-05-07] Why: bare "insufficient" or "credits" can also appear in
-    # schema/field/permission errors. How: only match explicit resource-limit
-    # phrases. Purpose: retry real quota/credit exhaustion without retrying
-    # malformed 400 requests.
-    "insufficient quota",
-    "insufficient_quota",
-    "insufficient credits",
-    "insufficient credit",
-    "insufficient balance",
-    "too many requests",
-    "rate limit",
-    "rate_limit",
-)
-
-
-def _has_resource_limit_marker(error: str | None) -> bool:
-    """Return whether an error is an upstream resource-limit failure."""
-    # [fix 2026-05-07] Why: resource-limit 4xx may be returned directly by a
-    # provider or wrapped by a proxy. How: match explicit quota/rate-limit phrases
-    # without requiring a generic provider-failure prefix. Purpose: keep quota
-    # exhaustion retryable while preventing schema/permission errors from retrying.
-    err = (error or "").lower()
-    return any(marker in err for marker in _RESOURCE_LIMIT_ERROR_MARKERS)
-
-
-# [fix 2026-05-28] Why: some upstream providers (e.g. zoaholic proxies) return
-# HTTP 200 but embed server-side errors (429, 503, overloaded, capacity) inside
-# the SSE stream body. The provider parser sets ok=False but keeps status_code=200.
-# How: define explicit transient server-error markers that indicate recoverable
-# failures, separate from content-policy refusals (safeguard, refused, etc.).
-# Purpose: retry genuine server-side transient errors that arrive via HTTP 200
-# streams, while leaving content-policy refusals for fallback_provider to handle
-# via a different provider (retrying the same provider for safeguard is futile).
-_STREAM_SERVER_ERROR_MARKERS = (
-    "429",
-    "503",
-    "rate_limit",
-    "rate limit",
-    "overloaded",
-    "capacity",
-    "too many requests",
-    "server_error",
-    "internal_error",
-    "service_unavailable",
-)
-
-
-def _has_stream_server_error(error: str | None) -> bool:
-    """Return whether an error text indicates a transient server-side error
-    embedded in an HTTP 200 stream (e.g. SSE error objects with 429/503)."""
-    err = (error or "").lower()
-    return any(marker in err for marker in _STREAM_SERVER_ERROR_MARKERS)
-
-
-def _is_retryable_error(resp) -> bool:
-    """判定 ProviderResponse 是否属于可重试的临时性错误。"""
-    if resp.ok:
-        return False
-    status_code = resp.status_code
-    if status_code is not None:
-        if status_code <= 0:
-            return True
-        if status_code in _RETRYABLE_STATUS_CODES:
-            return True
-        if status_code in _RESOURCE_LIMIT_CLIENT_STATUS_CODES:
-            return _has_resource_limit_marker(getattr(resp, "error", None))
-        # [fix 2026-05-28] Why: SSE streams can return HTTP 200 but contain
-        # server errors (429/503/overloaded) in the event data. The provider
-        # parser sets ok=False but preserves status_code=200. How: check error
-        # text for transient server-error markers. Purpose: retry genuine
-        # server-side transient errors while leaving content-policy refusals
-        # (safeguard blocks) for fallback_provider to handle via a different
-        # provider rather than retrying the same one.
-        if status_code == 200:
-            return _has_stream_server_error(getattr(resp, "error", None))
-        return False
-    return True
+# Retry waits go through this name so tests can replace it.
+_sleep = asyncio.sleep
 
 
 _REASONING_KEYS = ("reasoning_content", "reasoning", "thinking")
@@ -472,19 +379,22 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
         if mark_gateway_error_page(resp):
             log.warning("gateway error page treated as failure (node=%s step=%s): %s", ls.node.id, step, resp.error)
 
-        # ---- 重试判定 ----
+        # ---- 重试判定（providers.failure 是唯一的分类入口） ----
+        failure = classify(resp)
         _retry_reason = ""
-        if not resp.ok and _is_retryable_error(resp):
-            _retry_reason = resp.error or "unknown"
-        elif resp.ok and not resp.tool_calls and not (resp.text or "").strip():
-            _retry_reason = "empty_response"
+        _delay = None
+        if failure is not None and _retry_attempt < ls.retry_max:
+            _delay = retry_delay(failure, _retry_attempt + 1, initial=ls.retry_initial_delay,
+                                 backoff=ls.retry_backoff, max_delay=ls.retry_max_delay,
+                                 max_wait=ls.retry_max_wait)
+            if _delay is not None:
+                _retry_reason = "empty_response" if failure.kind == EMPTY else (resp.error or "unknown")
+            elif failure.retry_same:
+                log.warning("retry wait %.0fs exceeds max_wait_sec; giving up on this channel (node=%s step=%s)",
+                            failure.retry_after_sec or 0, ls.node.id, step)
 
-        if _retry_reason and _retry_attempt < ls.retry_max:
+        if _delay is not None:
             _retry_attempt += 1
-            _delay = min(
-                ls.retry_initial_delay * (ls.retry_backoff ** (_retry_attempt - 1)),
-                ls.retry_max_delay,
-            )
             await ls.rctx.emit_event("llm_retry", {
                 "node_id": ls.node.id,
                 "step": step,
@@ -493,18 +403,21 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
                 "delay_sec": round(_delay, 2),
                 "error": _retry_reason,
                 "status_code": resp.status_code,
+                "failure_kind": failure.kind,
+                "retry_after_sec": failure.retry_after_sec,
             })
             # Phase 1: Signal — 发射重试信号（与现有 emit_event 并行）
             _bus.emit(Signal(
                 name="llm.retry",
                 payload={**_sig_payload, "attempt": _retry_attempt, "error": _retry_reason,
-                         "error_type": "retryable", "status_code": resp.status_code},
+                         "error_type": "retryable", "status_code": resp.status_code,
+                         "failure_kind": failure.kind, "retry_after_sec": failure.retry_after_sec},
                 span_id=_span_id,
             ))
             _waited = 0.0
             while _waited < _delay:
                 _sleep_step = min(0.5, _delay - _waited)
-                await asyncio.sleep(_sleep_step)
+                await _sleep(_sleep_step)
                 _waited += _sleep_step
                 if await ls.rctx.check_cancelled():
                     await ls.rctx.emit_event("cancel_acknowledged", {
@@ -526,28 +439,18 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
 
         # empty_response retries exhausted → mark as failed so
         # fallback_provider can pick it up instead of looping forever.
-        if _retry_reason == "empty_response":
+        if failure is not None and failure.kind == EMPTY and resp.ok:
             resp.ok = False
             resp.error = "empty response from provider"
+            resp.provider_meta["failure_kind"] = EMPTY
 
         # ---------------------------------------------------------------
-        # P5a Reactive Compact: 检测 "request too long" 类错误时，剥离旧
-        # tool_result 内容并重试一次。目的是在 413 / context_length_exceeded
-        # 等不可重试错误触发时提供一层安全网，而不是直接报错给用户。
+        # P5a Reactive Compact: TOO_LONG（413 / context_length_exceeded 等）时，
+        # 剥离旧 tool_result 内容并重试一次，而不是直接报错给用户。
         # 只尝试一次（_reactive_compact_done 标记），避免无限循环。
         # ---------------------------------------------------------------
-        if not resp.ok and not _is_retryable_error(resp):
-            _err_text = (resp.error or "").lower()
-            _is_too_long = (
-                resp.status_code == 413
-                or "too long" in _err_text
-                or "too large" in _err_text
-                or "context_length" in _err_text
-                or "max_tokens" in _err_text
-                or "maximum context" in _err_text
-                or "token limit" in _err_text
-            )
-            if _is_too_long and not getattr(ls, '_reactive_compact_done', False):
+        if failure is not None and failure.kind == TOO_LONG:
+            if not getattr(ls, '_reactive_compact_done', False):
                 ls._reactive_compact_done = True  # 只尝试一次
                 # 从尾部往前找 tool_result，保留最近 3 个，清除其余
                 from engine.compact import microcompact_messages
@@ -578,7 +481,9 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
         _bus.emit(Signal(
             name="llm.error",
             payload={**_sig_payload, "error": resp.error or "unknown", "retryable": False,
-                     "status_code": resp.status_code},
+                     "status_code": resp.status_code,
+                     "failure_kind": failure.kind if failure else "",
+                     "retry_after_sec": failure.retry_after_sec if failure else None},
             span_id=_span_id,
         ))
     _bus.emit(Signal(name="llm.call.end", payload=_end_payload, span_id=_span_id))

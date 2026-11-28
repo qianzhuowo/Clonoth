@@ -7,13 +7,10 @@ from __future__ import annotations
 
 import hashlib
 import re
-import secrets
 import time
 from dataclasses import dataclass
-from urllib.parse import unquote, urlsplit
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi import HTTPException, Request
 from pydantic import BaseModel, Field
 from starlette.routing import Match
 
@@ -48,7 +45,7 @@ def static_owner(request: Request) -> str | None:
     return None
 
 
-def _bearer(request: Request) -> tuple[str, int]:
+def bearer_credential(request: Request) -> tuple[str, int]:
     auth = request.headers.get("authorization", "")
     token = auth[7:].strip() if auth.startswith("Bearer ") else ""
     if not token:
@@ -81,10 +78,10 @@ class Grant:
 
 
 class PanelAuth:
-    def __init__(self, app: FastAPI):
+    """Process-local panel grants; issued and revoked by routes/auth.py."""
+
+    def __init__(self) -> None:
         self.grants: dict[str, Grant] = {}
-        app.add_api_route("/v1/admin/auth/panel-session", self.issue, methods=["POST"])
-        app.add_api_route("/v1/admin/auth/panel-session", self.revoke, methods=["DELETE"])
 
     def permits(self, request: Request) -> bool:
         owner = static_owner(request)
@@ -94,43 +91,3 @@ class PanelAuth:
         grant = self.grants.get(request.cookies.get(cookie_name(owner, scheme), ""))
         return bool(grant and grant.owner == owner and grant.scheme == scheme
                     and grant.expires > time.monotonic())
-
-    async def issue(self, request: Request, body: PanelEntry) -> JSONResponse:
-        credential, ttl = _bearer(request)
-        try:
-            url = urlsplit(body.entry)
-        except ValueError:
-            raise HTTPException(400, "Invalid plugin entry URL") from None
-        # No arbitrary origins, redirects or caller-selected Cookie Path.
-        if url.scheme or url.netloc or url.fragment or not body.entry.startswith("/v1/plugins/"):
-            raise HTTPException(400, "Expected a same-origin plugin entry")
-        scope = {**request.scope, "method": "GET", "path": unquote(url.path), "query_string": b""}
-        owner = static_owner(Request(scope))
-        if owner is None:
-            raise HTTPException(400, "Entry is not a registered static panel")
-        now = time.monotonic()
-        scheme = request.url.scheme
-        self.grants = {key: grant for key, grant in self.grants.items() if grant.expires > now}
-        # Concurrent same-plugin panels reuse their grant, avoiding out-of-order
-        # Set-Cookie responses that would otherwise invalidate each other.
-        key = next((key for key, g in self.grants.items()
-                    if g.owner == owner and g.credential == credential and g.scheme == scheme), None)
-        if key is None:
-            if len(self.grants) >= MAX_GRANTS:
-                raise HTTPException(503, "Panel session capacity reached")
-            key = secrets.token_urlsafe(32)
-        self.grants[key] = Grant(owner, credential, scheme, now + ttl)
-        response = JSONResponse({"ok": True, "expires_in": ttl}, headers={"Cache-Control": "no-store"})
-        response.set_cookie(cookie_name(owner, scheme), key, max_age=ttl, path=cookie_path(owner),
-                            httponly=True, samesite="strict", secure=scheme == "https")
-        return response
-
-    async def revoke(self, request: Request) -> JSONResponse:
-        credential, _ = _bearer(request)
-        scopes = {(g.owner, g.scheme) for g in self.grants.values() if g.credential == credential}
-        self.grants = {key: g for key, g in self.grants.items() if g.credential != credential}
-        response = JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
-        for owner, scheme in sorted(scopes):
-            response.delete_cookie(cookie_name(owner, scheme), path=cookie_path(owner), httponly=True,
-                                   samesite="strict", secure=scheme == "https")
-        return response

@@ -72,7 +72,7 @@ from .types import (
     TaskStatus,
 )
 from .admin_api import create_admin_router
-from .auth import get_admin_token, get_web_auth, init_web_auth, install as install_auth, verify_ws
+from .auth import get_admin_token, init_web_auth, install as install_auth, verify_ws
 from engine.model import resolve_provider
 from clonoth_channels import ChannelError
 from engine.node import load_node
@@ -201,7 +201,7 @@ def create_app(
 
     # 鉴权唯一 HTTP 关口：supervisor/auth.py 的中间件（白名单 auth.PUBLIC_PATHS +
     # 插件 public 路径）。PanelAuth 先构造，中间件经 app.state.panel_auth 调用它。
-    app.state.panel_auth = PanelAuth(app)
+    app.state.panel_auth = PanelAuth()
     install_auth(app)
 
     @app.on_event("startup")
@@ -2448,69 +2448,6 @@ def create_app(
     # ---- Web JWT auth 初始化 ----
     _data_dir = state.workspace_root / "data"
     init_web_auth(_data_dir)
-
-    # 认证校验端点：前端用来验证 token/JWT 是否正确
-    @app.get("/v1/admin/auth/check")
-    async def admin_auth_check() -> dict[str, Any]:
-        return {"ok": True}
-
-    # Web JWT 设置状态查询（无需认证，前端决定显示登录还是设置页面）
-    @app.get("/v1/admin/auth/status")
-    async def admin_auth_status() -> dict[str, Any]:
-        wa = get_web_auth()
-        if not wa or not wa.available:
-            return {"mode": "token", "setup_completed": False, "jwt_available": False}
-        return {
-            "mode": "jwt" if wa.setup_completed else "setup",
-            "setup_completed": wa.setup_completed,
-            "jwt_available": True,
-        }
-
-    # Web JWT 初始化设置（只能调用一次）
-    @app.post("/v1/admin/auth/setup")
-    async def admin_auth_setup(request: Request) -> dict[str, Any]:
-        wa = get_web_auth()
-        if not wa or not wa.available:
-            raise HTTPException(status_code=501, detail="JWT not available (missing bcrypt/PyJWT)")
-        if wa.setup_completed:
-            raise HTTPException(status_code=409, detail="Setup already completed")
-        body = await request.json()
-        username = str(body.get("username") or "").strip()
-        password = str(body.get("password") or "")
-        expire_hours = int(body.get("jwt_expire_hours", 720))
-        result = wa.setup(username, password, jwt_expire_hours=expire_hours)
-        if not result.get("ok"):
-            raise HTTPException(status_code=400, detail=result.get("error", "setup failed"))
-        return result
-
-    # Web JWT 登录
-    @app.post("/v1/admin/auth/login")
-    async def admin_auth_login(request: Request) -> dict[str, Any]:
-        wa = get_web_auth()
-        if not wa or not wa.available or not wa.setup_completed:
-            raise HTTPException(status_code=501, detail="JWT auth not configured")
-        body = await request.json()
-        username = str(body.get("username") or "").strip()
-        password = str(body.get("password") or "")
-        result = wa.login(username, password)
-        if not result.get("ok"):
-            raise HTTPException(status_code=401, detail=result.get("error", "login failed"))
-        return result
-
-    # Web JWT 修改密码（需认证）
-    @app.post("/v1/admin/auth/change-password")
-    async def admin_auth_change_password(request: Request) -> dict[str, Any]:
-        wa = get_web_auth()
-        if not wa or not wa.available or not wa.setup_completed:
-            raise HTTPException(status_code=501, detail="JWT auth not configured")
-        body = await request.json()
-        username = str(body.get("username") or "").strip()
-        new_password = str(body.get("new_password") or "")
-        if not username or not new_password:
-            raise HTTPException(status_code=400, detail="username and new_password required")
-        if not wa.change_password(username, new_password):
-            raise HTTPException(status_code=404, detail="user not found")
-        return {"ok": True}
 
     for router in CORE_ROUTERS:
         app.include_router(router)

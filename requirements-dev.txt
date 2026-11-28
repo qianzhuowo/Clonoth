@@ -1,0 +1,6 @@
+# Development / test dependencies (runtime dependencies live in requirements.txt).
+-r requirements.txt
+pytest>=8
+
+# Optional: parallel tests via `python scripts/check.py --jobs N`.
+# pytest-xdist>=3.5

@@ -9,7 +9,6 @@ import logging
 import mimetypes
 import os
 import shutil
-import sys
 import tempfile
 import threading
 import time
@@ -18,7 +17,6 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Body, FastAPI, File, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, Response
 
 from .config_store import ConfigStore
@@ -41,7 +39,6 @@ from .types import (
     ConfigReloadOut,
     Event,
     HandoffEventIn,
-    HealthOut,
     InboundAckIn,
     InboundAckOut,
     InboundMessageIn,
@@ -75,7 +72,7 @@ from .types import (
     TaskStatus,
 )
 from .admin_api import create_admin_router
-from .auth import get_admin_token, get_web_auth, init_web_auth, install as install_auth, is_authenticated, verify_ws
+from .auth import get_admin_token, get_web_auth, init_web_auth, install as install_auth, verify_ws
 from engine.model import resolve_provider
 from clonoth_channels import ChannelError
 from engine.node import load_node
@@ -83,8 +80,9 @@ from clonoth_runtime import load_runtime_config
 from .local_onnx_tts import LocalOnnxTts, config_from_mapping
 from .panel_auth import PanelAuth
 from ._helpers import _now
+from .routes import CORE_ROUTERS
+from .routes.static import mount_static
 from .routes._ws import WS_HEARTBEAT_SEC, WS_INITIAL_MESSAGE_TIMEOUT_SEC, send_worker_ws_json, send_ws_json
-
 
 logger = logging.getLogger(__name__)
 
@@ -126,7 +124,6 @@ def _resolve_session_active_node_effective(
         "effective_channel": rp.channel_id,
     })
     return result
-
 
 def _conversation_message_to_compact_dict(message: Any) -> dict[str, Any]:
     """Convert ConversationStore rows to the dict shape expected by compact."""
@@ -177,7 +174,6 @@ def _conversation_message_to_compact_dict(message: Any) -> dict[str, Any]:
     if raw.get("name"):
         compact_message["name"] = str(raw.get("name") or "")
     return compact_message
-
 
 def create_app(
     *,
@@ -232,42 +228,6 @@ def create_app(
         config_from_mapping(process_config, Path(state.workspace_root)),
         Path(state.workspace_root) / "data" / "tts" / "ryza_onnx",
     )
-
-    @app.get("/v1/health", response_model=HealthOut)
-    async def health(request: Request) -> HealthOut:
-        st: SupervisorState = app.state.state
-        uptime = (_now() - st.started_at).total_seconds()
-        is_authed = is_authenticated(request)
-        return HealthOut(
-            run_id=st.eventlog.run_id, started_at=st.started_at,
-            uptime_seconds=uptime,
-            workspace_root=str(st.workspace_root) if is_authed else "",
-        )
-
-    @app.get("/v1/admin/usage/stats")
-    async def usage_stats(
-        range: str = Query("today", pattern="^(today|7d|30d|all)$"),
-        tz_offset: int = Query(480, ge=-1439, le=1439),
-    ) -> dict[str, Any]:
-        return app.state.state.usage_store.get_stats(range, tz_offset)
-
-    @app.get("/v1/admin/usage/pricing")
-    async def usage_pricing() -> dict[str, Any]:
-        return app.state.state.usage_store.get_pricing()
-
-    @app.post("/v1/admin/usage/pricing")
-    async def update_usage_pricing(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
-        store = app.state.state.usage_store
-        try:
-            if "overrides" in body:
-                store.replace_overrides(body["overrides"])
-            elif "model" in body and "pricing" in body:
-                store.set_pricing(body["model"], body["pricing"])
-            else:
-                raise ValueError("provide model and pricing, or overrides")
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return store.get_pricing()
 
     @app.get("/v1/config", response_model=AppConfigPublic)
     async def get_config() -> AppConfigPublic:
@@ -502,7 +462,6 @@ def create_app(
             return ".pcm" if fmt == "pcm16" else f".{fmt}"
         guessed = mimetypes.guess_extension(mime_type or "") or ""
         return guessed if guessed in {".mp3", ".wav", ".ogg", ".opus", ".flac", ".m4a", ".aac"} else ".wav"
-
 
     def _mime_from_audio_format(fmt: str) -> str:
         fmt = (fmt or "").lower().strip().lstrip(".")
@@ -2101,7 +2060,6 @@ def create_app(
             "keep_recent": keep_recent,
         }
 
-
     @app.post("/v1/approvals/request", response_model=Approval)
     async def approval_request(inp: ApprovalRequestIn) -> Approval:
         st: SupervisorState = app.state.state
@@ -2554,92 +2512,9 @@ def create_app(
             raise HTTPException(status_code=404, detail="user not found")
         return {"ok": True}
 
-    from starlette.responses import RedirectResponse as _RR
-
-    # [2026-05-16] Web chat frontend
-    _display_host = os.getenv("CLONOTH_HOST", "127.0.0.1")
-    _port_file_path = state.workspace_root / "data" / "supervisor.port"
-    _display_port = os.getenv("CLONOTH_PORT", "8765")
-    if _port_file_path.is_file():
-        _port_text = _port_file_path.read_text(encoding="utf-8").strip()
-        if _port_text:
-            _display_port = _port_text
-
-    web_dist = state.workspace_root / "adapters" / "web" / "frontend" / "dist"
-    web_mounted = False
-    if web_dist.is_dir():
-        # [2026-06-22] 反代 Host 头为 localhost 时，StaticFiles 的 307 /web→/web/
-        # 会生成 http://localhost/web/ 导致浏览器跳转错误。
-        # 用相对路径重定向绕过，不依赖 Host 头。
-        @app.get("/web")
-        async def _web_trailing_slash() -> _RR:
-            return _RR("./web/")
-
-        class _WebFiles(StaticFiles):
-            """index.html must be revalidated, or browsers keep loading an old bundle after a deploy."""
-
-            async def get_response(self, path: str, scope: Any) -> Any:
-                response = await super().get_response(path, scope)
-                if path in ("", ".", "index.html") or path.endswith(".html"):
-                    response.headers["Cache-Control"] = "no-cache"
-                return response
-
-        app.mount("/web", _WebFiles(directory=str(web_dist), html=True), name="web")
-        web_mounted = True
-        print(f"[web] 前端地址: http://{_display_host}:{_display_port}/web/", flush=True)
-
-    # Legacy admin assets are optional. If adapters/admin is absent, keep /admin
-    # as a stable entry point by redirecting it to the current web frontend.
-    admin_dir = state.workspace_root / "adapters" / "admin"
-    if admin_dir.is_dir():
-        @app.get("/admin")
-        async def _admin_trailing_slash() -> _RR:
-            return _RR("./admin/")
-
-        app.mount("/admin", StaticFiles(directory=str(admin_dir), html=True), name="admin")
-        print(f"[admin] 管理界面地址: http://{_display_host}:{_display_port}/admin/", flush=True)
-    elif web_mounted:
-        @app.get("/admin")
-        @app.get("/admin/")
-        async def _admin_redirect_to_web() -> _RR:
-            return _RR("/web/")
-
-    # ── 插件能力清单 + 插件路由挂载 ─────────────────────────────
-    # Why: 插件声明自己有什么（hook、工具、路由、前端 manifest），不指定给谁用；
-    # web 前端和 Discord adapter 从这里发现能力。How: 聚合 hook_registry 元数据
-    # 与 routes face 的声明，PLUGIN_META 的 client 字段原样透传。
-    @app.get("/v1/plugins")
-    async def list_registered_plugins() -> dict[str, Any]:
-        routes_by_owner: dict[str, list[dict[str, Any]]] = {}
-        routes_face = getattr(state, "routes_face", None)
-        if routes_face is not None:
-            for rec in routes_face.list_routes():
-                routes_by_owner.setdefault(rec["owner"], []).append(rec)
-        known: set[str] = set()
-        plugins_out: list[dict[str, Any]] = []
-        for meta in state.hook_registry.list_plugins():
-            name = str(meta.get("name") or "")
-            known.add(name)
-            plugins_out.append({
-                "name": name,
-                "version": str(meta.get("version") or ""),
-                "description": str(meta.get("description") or ""),
-                "author": str(meta.get("author") or ""),
-                "module": str(meta.get("module") or ""),
-                "hooks": list(meta.get("hooks") or []),
-                "tools": list(meta.get("tools") or []),
-                "routes": routes_by_owner.get(name, []),
-                "web": meta.get("web"),
-            })
-        # 有路由声明但没有元数据的 owner（加载中途失败等）也列出，便于排查。
-        for owner, recs in sorted(routes_by_owner.items()):
-            if owner not in known:
-                plugins_out.append({
-                    "name": owner, "version": "", "description": "",
-                    "author": "", "module": "", "hooks": [], "tools": [],
-                    "routes": recs, "web": None,
-                })
-        return {"plugins": plugins_out}
+    for router in CORE_ROUTERS:
+        app.include_router(router)
+    mount_static(app, state.workspace_root)
 
     # 插件路由挂载必须放在 create_app 尾部：核心路由全部先注册，
     # 路由面的冲突检测才能以完整核心集合为基准，插件无法遮蔽核心端点。

@@ -1,1 +1,16 @@
-"""Core supervisor routers; create_app includes CORE_ROUTERS in this order."""
+"""Core supervisor routers.
+
+create_app() includes CORE_ROUTERS in this order, then mounts static files and
+finally lets the plugin routes face attach (plugins never include routers
+themselves). Order only matters for routes that can match the same request;
+tests/test_supervisor_route_table.py pins those pairs.
+"""
+from __future__ import annotations
+
+from . import health, plugins, usage
+
+CORE_ROUTERS = (
+    health.router,
+    usage.router,
+    plugins.router,
+)

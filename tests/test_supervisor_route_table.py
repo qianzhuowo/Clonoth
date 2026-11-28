@@ -241,12 +241,21 @@ def test_supervisor_route_table_matches_snapshot(tmp_path, monkeypatch):
 
 
 def test_supervisor_openapi_matches_snapshot(tmp_path, monkeypatch):
-    # 有 web 前端时现有代码的 /web、/admin 重定向返回注解是闭包内导入的 _RR，
-    # 在 `from __future__ import annotations` 下无法解析，app.openapi() 会抛错；
-    # 这里用无前端场景比较 OpenAPI。
+    # 快照只覆盖 /v1 API；有无前端只影响 /web、/admin 重定向，由下一条测试覆盖。
     app, _ = _build_app(tmp_path / "docs", monkeypatch, web=False, admin=False, docs=True)
     schema = app.openapi()
     _compare(OPENAPI_SNAPSHOT, {"paths": schema.get("paths", {}), "components": schema.get("components", {})})
+
+
+@pytest.mark.parametrize("admin", [False, True])
+def test_openapi_builds_with_web_frontend(tmp_path, monkeypatch, admin):
+    # 重定向处理函数的返回注解必须能在模块作用域解析，否则开启 docs 时
+    # /openapi.json 直接 500。
+    app, _ = _build_app(tmp_path / "docs_web", monkeypatch, web=True, admin=admin, docs=True)
+    paths = app.openapi()["paths"]
+    assert "/web" in paths and "/admin" in paths
+    with TestClient(app) as client:
+        assert client.get("/openapi.json").status_code == 200
 
 
 def test_admin_token_passes_middleware(tmp_path, monkeypatch):

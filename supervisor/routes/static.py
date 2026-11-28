@@ -12,6 +12,7 @@ from typing import Any
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
+from starlette.responses import RedirectResponse
 
 
 class _WebFiles(StaticFiles):
@@ -25,10 +26,6 @@ class _WebFiles(StaticFiles):
 
 
 def mount_static(app: FastAPI, workspace_root: Path) -> None:
-    # 搬迁时原样保留：局部导入使返回注解在 `from __future__ import annotations` 下
-    # 无法解析，有 web 前端且开启 docs 时 app.openapi() 会失败（见拆分实现说明遗留问题）。
-    from starlette.responses import RedirectResponse as _RR
-
     # [2026-05-16] Web chat frontend
     _display_host = os.getenv("CLONOTH_HOST", "127.0.0.1")
     _port_file_path = workspace_root / "data" / "supervisor.port"
@@ -45,8 +42,8 @@ def mount_static(app: FastAPI, workspace_root: Path) -> None:
         # 会生成 http://localhost/web/ 导致浏览器跳转错误。
         # 用相对路径重定向绕过，不依赖 Host 头。
         @app.get("/web")
-        async def _web_trailing_slash() -> _RR:
-            return _RR("./web/")
+        async def _web_trailing_slash() -> RedirectResponse:
+            return RedirectResponse("./web/")
 
         app.mount("/web", _WebFiles(directory=str(web_dist), html=True), name="web")
         web_mounted = True
@@ -57,13 +54,13 @@ def mount_static(app: FastAPI, workspace_root: Path) -> None:
     admin_dir = workspace_root / "adapters" / "admin"
     if admin_dir.is_dir():
         @app.get("/admin")
-        async def _admin_trailing_slash() -> _RR:
-            return _RR("./admin/")
+        async def _admin_trailing_slash() -> RedirectResponse:
+            return RedirectResponse("./admin/")
 
         app.mount("/admin", StaticFiles(directory=str(admin_dir), html=True), name="admin")
         print(f"[admin] 管理界面地址: http://{_display_host}:{_display_port}/admin/", flush=True)
     elif web_mounted:
         @app.get("/admin")
         @app.get("/admin/")
-        async def _admin_redirect_to_web() -> _RR:
-            return _RR("/web/")
+        async def _admin_redirect_to_web() -> RedirectResponse:
+            return RedirectResponse("/web/")

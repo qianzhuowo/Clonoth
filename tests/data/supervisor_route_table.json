@@ -1400,7 +1400,7 @@
     ],
     "name": "_admin_redirect_to_web",
     "path": "/admin",
-    "response_model": null
+    "response_model": ""
    },
    {
     "auth": "public",
@@ -1410,7 +1410,7 @@
     ],
     "name": "_admin_redirect_to_web",
     "path": "/admin/",
-    "response_model": null
+    "response_model": ""
    },
    {
     "auth": "admin",
@@ -2733,7 +2733,7 @@
     ],
     "name": "_web_trailing_slash",
     "path": "/web",
-    "response_model": null
+    "response_model": ""
    },
    {
     "auth": "public",
@@ -2791,7 +2791,7 @@
     ],
     "name": "_admin_trailing_slash",
     "path": "/admin",
-    "response_model": null
+    "response_model": ""
    },
    {
     "auth": "public",
@@ -4121,7 +4121,7 @@
     ],
     "name": "_web_trailing_slash",
     "path": "/web",
-    "response_model": null
+    "response_model": ""
    },
    {
     "auth": "public",

@@ -147,7 +147,7 @@ cp -a dist/. /path/to/production/adapters/web/frontend/dist/
 
 ### 按需加载的 chunk 与已打开的旧页面
 
-设置页按需加载，产物里有多个 `assets/*-<hash>.js`。整目录替换 `dist/` 后，部署前就打开的页面再去加载旧 hash 的 chunk 会 404。前端的处理（`src/chunkReload.ts`）：
+设置页按需加载，产物里有多个 `assets/*-<hash>.js`。整目录替换 `dist/` 后，部署前就打开的页面再去加载旧 hash 的 chunk 会 404。前端的处理（`frontend/src/chunkReload.ts`）：
 
 - 捕获 `vite:preloadError` 后自动刷新一次；`index.html` 返回 `no-cache`，刷新即拿到新入口。
 - 刷新时间记在 `sessionStorage`，60 秒内再次失败不再刷新（避免服务器真缺文件时循环刷新），由该区域的错误边界显示错误和“刷新页面”按钮。

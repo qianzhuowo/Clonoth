@@ -25,6 +25,7 @@ from typing import Any, Awaitable, Callable
 import httpx
 
 from providers.base import BaseProvider, ProviderResponse, ToolCall
+from providers.http_meta import http_failure, transport_failure
 # Reuse the base-URL normalizer from the sibling openai provider
 from providers.openai import _normalize_base_url
 
@@ -385,7 +386,7 @@ class OpenAIResponsesProvider(BaseProvider):
                 timeout=600,
             )
         except Exception as exc:
-            return ProviderResponse(ok=False, error=str(exc))
+            return transport_failure(exc)
 
         if resp.status_code >= 400:
             err_msg, err_code = _response_error_message(resp)
@@ -401,12 +402,12 @@ class OpenAIResponsesProvider(BaseProvider):
                         timeout=600,
                     )
                 except Exception as exc:
-                    return ProviderResponse(ok=False, error=str(exc))
+                    return transport_failure(exc)
                 if resp.status_code >= 400:
                     err_msg, err_code = _response_error_message(resp)
-                    return ProviderResponse(ok=False, error=err_msg, status_code=resp.status_code)
+                    return http_failure(resp, err_msg)
             else:
-                return ProviderResponse(ok=False, error=err_msg, status_code=resp.status_code)
+                return http_failure(resp, err_msg)
 
         body = resp.json()
         result = self._parse_response(body)
@@ -483,7 +484,7 @@ class OpenAIResponsesProvider(BaseProvider):
                             )
                             payload["input"] = _strip_encrypted_content(payload["input"])
                             continue
-                        return ProviderResponse(ok=False, error=err_msg, status_code=stream.status_code)
+                        return http_failure(stream, err_msg)
                     async for line in stream.aiter_lines():
                         if not line.startswith("data: "):
                             continue
@@ -627,10 +628,10 @@ class OpenAIResponsesProvider(BaseProvider):
                                 retry_without_encrypted = True
                                 break
                             prefix = "API failed" if etype == "response.failed" else "Stream error"
-                            return ProviderResponse(ok=False, error=f"{prefix}: {err_msg}")
+                            return http_failure(stream, f"{prefix}: {err_msg}")
 
             except Exception as exc:
-                return ProviderResponse(ok=False, error=str(exc))
+                return transport_failure(exc)
 
             if retry_without_encrypted:
                 continue

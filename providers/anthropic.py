@@ -21,6 +21,7 @@ from typing import Any, Callable, Awaitable
 import httpx
 
 from .base import BaseProvider, ProviderResponse, ToolCall, sanitize_tool_call_id
+from .http_meta import http_failure, transport_failure
 
 log = logging.getLogger(__name__)
 
@@ -541,7 +542,7 @@ class AnthropicProvider(BaseProvider):
             )
         except Exception as exc:
             log.error("Anthropic request failed: %s", exc)
-            return ProviderResponse(ok=False, error=str(exc), status_code=0)
+            return transport_failure(exc)
 
         if resp.status_code != 200:
             return self._error_response(resp)
@@ -618,7 +619,7 @@ class AnthropicProvider(BaseProvider):
                 if resp.status_code != 200:
                     # Read error body
                     body = await resp.aread()
-                    return self._error_from_body(resp.status_code, body)
+                    return self._error_from_body(resp, body)
 
                 # Parse SSE lines
                 # Anthropic sends: "event: <type>\ndata: <json>\n\n"
@@ -770,13 +771,11 @@ class AnthropicProvider(BaseProvider):
                         err = data.get("error", {})
                         err_msg = err.get("message", str(data))
                         log.error("Anthropic stream error event: %s", err_msg)
-                        return ProviderResponse(
-                            ok=False, error=err_msg, status_code=resp.status_code,
-                        )
+                        return http_failure(resp, err_msg)
 
         except Exception as exc:
             log.error("Anthropic stream failed: %s", exc)
-            return ProviderResponse(ok=False, error=str(exc), status_code=0)
+            return transport_failure(exc)
 
         # Build final usage combining message_start and message_delta
         merged_raw_usage = dict(input_usage)
@@ -817,10 +816,11 @@ class AnthropicProvider(BaseProvider):
             msg = resp.text[:500]
         log.error("Anthropic API error %d: %s", resp.status_code, msg)
         self._dump_error_payload(resp.status_code, msg)
-        return ProviderResponse(ok=False, error=msg, status_code=resp.status_code)
+        return http_failure(resp, msg)
 
-    def _error_from_body(self, status_code: int, body: bytes) -> ProviderResponse:
+    def _error_from_body(self, resp: httpx.Response, body: bytes) -> ProviderResponse:
         """Parse an error from raw response body bytes."""
+        status_code = resp.status_code
         try:
             data = json.loads(body)
             err = data.get("error", {})
@@ -831,7 +831,7 @@ class AnthropicProvider(BaseProvider):
             msg = body.decode("utf-8", errors="replace")[:500]
         log.error("Anthropic API error %d: %s", status_code, msg)
         self._dump_error_payload(status_code, msg)
-        return ProviderResponse(ok=False, error=msg, status_code=status_code)
+        return http_failure(resp, msg, body=body)
 
     def _dump_error_payload(self, status_code: int, error_msg: str) -> None:
         """Dump the last request payload on error for forensic analysis."""

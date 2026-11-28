@@ -19,6 +19,7 @@ from typing import Any, Awaitable, Callable
 import httpx
 
 from .base import BaseProvider, ProviderResponse, ToolCall
+from .http_meta import http_failure, transport_failure
 
 log = logging.getLogger(__name__)
 
@@ -418,7 +419,7 @@ class GeminiProvider(BaseProvider):
                 timeout=300,
             )
         except Exception as exc:
-            return ProviderResponse(ok=False, error=f"Gemini request failed: {exc}")
+            return transport_failure(exc, f"Gemini request failed: {exc}")
 
         if resp.status_code != 200:
             err_resp = _error_from_response(resp)
@@ -443,7 +444,7 @@ class GeminiProvider(BaseProvider):
                         timeout=300,
                     )
                 except Exception as exc:
-                    return ProviderResponse(ok=False, error=f"Gemini retry request failed: {exc}")
+                    return transport_failure(exc, f"Gemini retry request failed: {exc}")
                 if resp.status_code != 200:
                     return _error_from_response(resp)
             else:
@@ -452,11 +453,9 @@ class GeminiProvider(BaseProvider):
         try:
             data = resp.json()
         except Exception:
-            return ProviderResponse(
-                ok=False, error="Gemini returned non-JSON response", status_code=resp.status_code,
-            )
+            return http_failure(resp, "Gemini returned non-JSON response")
 
-        return _parse_response(data)
+        return _parse_response(data, resp)
 
     # ── Streaming chat ───────────────────────────────────────────────
 
@@ -480,7 +479,7 @@ class GeminiProvider(BaseProvider):
             )
             resp = await self._http.send(req, stream=True)
         except Exception as exc:
-            return ProviderResponse(ok=False, error=f"Gemini stream request failed: {exc}")
+            return transport_failure(exc, f"Gemini stream request failed: {exc}")
 
         if resp.status_code != 200:
             msg = await _read_stream_error(resp)
@@ -507,12 +506,12 @@ class GeminiProvider(BaseProvider):
                     )
                     resp = await self._http.send(req, stream=True)
                 except Exception as exc:
-                    return ProviderResponse(ok=False, error=f"Gemini stream retry failed: {exc}")
+                    return transport_failure(exc, f"Gemini stream retry failed: {exc}")
                 if resp.status_code != 200:
                     retry_msg = await _read_stream_error(resp)
-                    return ProviderResponse(ok=False, error=retry_msg, status_code=resp.status_code)
+                    return http_failure(resp, retry_msg)
             else:
-                return ProviderResponse(ok=False, error=msg, status_code=resp.status_code)
+                return http_failure(resp, msg)
 
         # Accumulate streaming chunks
         text_parts: list[str] = []
@@ -857,15 +856,16 @@ class GeminiAIStudioProvider(GeminiProvider):
 
 
 
-def _parse_response(data: dict[str, Any]) -> ProviderResponse:
+def _parse_response(data: dict[str, Any], resp: httpx.Response) -> ProviderResponse:
     """Parse a non-streaming Gemini generateContent response into ProviderResponse."""
     # Check for API-level errors
     if "error" in data:
         err = data["error"]
-        return ProviderResponse(
-            ok=False,
-            error=err.get("message", str(err)),
-            status_code=err.get("code"),
+        code = err.get("code") if isinstance(err, dict) else None
+        return http_failure(
+            resp,
+            err.get("message", str(err)) if isinstance(err, dict) else str(err),
+            status_code=code if isinstance(code, int) else None,
         )
 
     candidates = data.get("candidates") or []
@@ -873,8 +873,8 @@ def _parse_response(data: dict[str, Any]) -> ProviderResponse:
         # Could be a safety block or empty response
         block_reason = (data.get("promptFeedback") or {}).get("blockReason")
         if block_reason:
-            return ProviderResponse(ok=False, error=f"Blocked by safety filter: {block_reason}")
-        return ProviderResponse(ok=False, error="Gemini returned no candidates")
+            return http_failure(resp, f"Blocked by safety filter: {block_reason}")
+        return http_failure(resp, "Gemini returned no candidates")
 
     candidate = candidates[0]
     parts = (candidate.get("content") or {}).get("parts") or []
@@ -937,7 +937,7 @@ def _error_from_response(resp: httpx.Response) -> ProviderResponse:
         msg = err.get("message", resp.text[:500]) if isinstance(err, dict) else resp.text[:500]
     except Exception:
         msg = resp.text[:500] if resp.text else f"HTTP {resp.status_code}"
-    return ProviderResponse(ok=False, error=msg, status_code=resp.status_code)
+    return http_failure(resp, msg)
 
 
 async def _read_stream_error(resp: httpx.Response) -> str:

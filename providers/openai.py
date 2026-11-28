@@ -6,6 +6,7 @@ from typing import Any, Awaitable, Callable
 import httpx
 
 from .base import BaseProvider, ProviderResponse, ToolCall, sanitize_tool_call_id
+from .http_meta import http_failure, transport_failure
 
 
 def _parse_first_json_object(raw: str) -> dict | None:
@@ -338,8 +339,7 @@ class OpenAIProvider(BaseProvider):
                         msg = body.decode("utf-8", errors="replace").strip()
                     if not msg:
                         msg = f"HTTP {status}"
-                    # [fix 2026-04-18] 补齐 inline_data / provider_meta，与成功路径风格一致
-                    return ProviderResponse(ok=False, error=msg, status_code=status, inline_data=[], provider_meta={})
+                    return http_failure(resp, msg, body=body)
 
                 text_parts: list[str] = []
                 # [refactor 2026-04-18] thinking_parts → reasoning_parts，
@@ -485,19 +485,11 @@ class OpenAIProvider(BaseProvider):
                 # content is treated as an upstream error.
                 _normal_finish = {"stop", "tool_calls", None}
                 if _stream_error:
-                    return ProviderResponse(
-                        ok=False, text=text, tool_calls=[],
-                        reasoning=reasoning_text, status_code=status, usage=stream_usage,
-                        inline_data=[], provider_meta={},
-                        error=_stream_error,
-                    )
+                    return http_failure(resp, _stream_error, text=text,
+                                        reasoning=reasoning_text, usage=stream_usage)
                 if _stream_finish_reason not in _normal_finish and not text and not tool_calls:
-                    return ProviderResponse(
-                        ok=False, text=None, tool_calls=[],
-                        reasoning=reasoning_text, status_code=status, usage=stream_usage,
-                        inline_data=[], provider_meta={},
-                        error=f"Upstream error (finish_reason={_stream_finish_reason})",
-                    )
+                    return http_failure(resp, f"Upstream error (finish_reason={_stream_finish_reason})",
+                                        reasoning=reasoning_text, usage=stream_usage)
 
                 # [refactor 2026-04-18] thinking= → reasoning=，新增 inline_data / provider_meta
                 return ProviderResponse(
@@ -507,8 +499,7 @@ class OpenAIProvider(BaseProvider):
                 )
 
         except Exception as e:
-            # [fix 2026-04-18] 补齐 inline_data / provider_meta，与成功路径风格一致
-            return ProviderResponse(ok=False, error=str(e) or type(e).__name__, inline_data=[], provider_meta={})
+            return transport_failure(e)
 
 
     async def chat(
@@ -528,8 +519,7 @@ class OpenAIProvider(BaseProvider):
         try:
             r = await self._http.post(url, headers=headers, json=payload)
         except Exception as e:
-            # [fix 2026-04-18] 补齐 inline_data / provider_meta，与成功路径风格一致
-            return ProviderResponse(ok=False, error=str(e) or type(e).__name__, inline_data=[], provider_meta={})
+            return transport_failure(e)
 
         status = int(r.status_code)
 
@@ -549,30 +539,23 @@ class OpenAIProvider(BaseProvider):
             if not msg:
                 msg = f"HTTP {status}"
 
-            # [fix 2026-04-18] 补齐 inline_data / provider_meta，与成功路径风格一致
-            return ProviderResponse(
-                ok=False,
-                error=msg,
-                status_code=status,
-                raw=data if isinstance(data, dict) else None,
-                inline_data=[], provider_meta={},
-            )
+            return http_failure(r, msg, raw=data if isinstance(data, dict) else None)
 
         if not isinstance(data, dict):
-            return ProviderResponse(ok=False, error="invalid JSON response", status_code=status, inline_data=[], provider_meta={})
+            return http_failure(r, "invalid JSON response")
 
         try:
             choices = data.get("choices")
             if not isinstance(choices, list) or not choices:
-                return ProviderResponse(ok=False, error="missing choices", status_code=status, raw=data, inline_data=[], provider_meta={})
+                return http_failure(r, "missing choices", raw=data)
 
             choice0 = choices[0]
             if not isinstance(choice0, dict):
-                return ProviderResponse(ok=False, error="invalid choices[0]", status_code=status, raw=data, inline_data=[], provider_meta={})
+                return http_failure(r, "invalid choices[0]", raw=data)
 
             msg = choice0.get("message")
             if not isinstance(msg, dict):
-                return ProviderResponse(ok=False, error="missing message", status_code=status, raw=data, inline_data=[], provider_meta={})
+                return http_failure(r, "missing message", raw=data)
 
             content = msg.get("content")
             text = content if isinstance(content, str) else None
@@ -627,21 +610,11 @@ class OpenAIProvider(BaseProvider):
             _err_obj = data.get("error")
             if isinstance(_err_obj, dict):
                 _err_msg = _err_obj.get("message") or str(_err_obj)
-                return ProviderResponse(
-                    ok=False, text=text, tool_calls=[],
-                    status_code=status, usage=usage,
-                    inline_data=[], provider_meta={},
-                    error=_err_msg,
-                )
+                return http_failure(r, _err_msg, text=text, usage=usage)
             _finish_reason = choice0.get("finish_reason")
             _normal_finish = {"stop", "tool_calls", None}
             if _finish_reason not in _normal_finish and not text and not tool_calls:
-                return ProviderResponse(
-                    ok=False, text=None, tool_calls=[],
-                    status_code=status, usage=usage,
-                    inline_data=[], provider_meta={},
-                    error=f"Upstream error (finish_reason={_finish_reason})",
-                )
+                return http_failure(r, f"Upstream error (finish_reason={_finish_reason})", usage=usage)
 
             # [refactor 2026-04-18] 非流式也补齐 inline_data / provider_meta / reasoning
             return ProviderResponse(
@@ -651,4 +624,4 @@ class OpenAIProvider(BaseProvider):
             )
 
         except Exception as e:
-            return ProviderResponse(ok=False, error=f"failed to parse response: {e}", status_code=status, raw=data, inline_data=[], provider_meta={})
+            return http_failure(r, f"failed to parse response: {e}", raw=data)

@@ -19,6 +19,7 @@ from . import (
     health,
     inbound,
     plugins,
+    tasks,
     usage,
     workspace,
 )
@@ -37,4 +38,5 @@ CORE_ROUTERS = (
     inbound.router,
     engine_protocol.router,
     audio.router,
+    tasks.router,
 )

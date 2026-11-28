@@ -13,6 +13,7 @@ import { type PropsWithChildren, type ReactNode, useRef, useState } from 'react'
 
 import { useSettingsStore } from '../../store/settingsStore';
 import { Icon } from '../common';
+import { ErrorBoundary } from '../common/ErrorBoundary';
 
 // [AutoC 2026-08-24] Clamp bounds shared with settingsStore.readStoredWidth —
 // stored values outside the range are discarded there, live drags stop here.
@@ -41,9 +42,11 @@ interface AppLayoutProps extends PropsWithChildren {
   logPanel?: ReactNode;
   rightPanel?: ReactNode;
   rightOverlay?: ReactNode;
+  /** 当前视图标识（如 chat、settings:model）；变化时各区域的错误边界自动复位。 */
+  regionKey?: string;
 }
 
-export const AppLayout = ({ sidebar, header, mainTop, composer, logPanel, rightPanel, rightOverlay, children }: AppLayoutProps) => {
+export const AppLayout = ({ sidebar, header, mainTop, composer, logPanel, rightPanel, rightOverlay, regionKey, children }: AppLayoutProps) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { rightPanelOpen, setRightPanelOpen } = useSettingsStore();
   const sidebarWidth = useSettingsStore((s) => s.sidebarWidth);
@@ -167,7 +170,7 @@ export const AppLayout = ({ sidebar, header, mainTop, composer, logPanel, rightP
           }
         }}
       >
-        {sidebar}
+        <ErrorBoundary label="侧栏" resetKey={regionKey}>{sidebar}</ErrorBoundary>
       </aside>
 
       {/* left drag handle (desktop only, hidden while collapsed) */}
@@ -201,7 +204,7 @@ export const AppLayout = ({ sidebar, header, mainTop, composer, logPanel, rightP
                   controls use the same icon font as the rest of the frontend. */}
               <Icon name="menu" size={18} />
             </button>
-            <div className="min-w-0 flex-1">{header}</div>
+            <div className="min-w-0 flex-1"><ErrorBoundary label="标题栏" resetKey={regionKey}>{header}</ErrorBoundary></div>
             {hasRightPanel && (
               <button
                 className="flex-shrink-0 px-3 py-2 font-mono text-[0.6rem] text-[var(--duties-secondary)] transition-colors hover:text-[var(--duties-text)]"
@@ -218,17 +221,17 @@ export const AppLayout = ({ sidebar, header, mainTop, composer, logPanel, rightP
           </div>
         </div>
         <section className="relative min-h-0 flex-1 overflow-hidden">
-          {children}
+          <ErrorBoundary label="主区" resetKey={regionKey}>{children}</ErrorBoundary>
           {/* View-owned controls float below the header without shortening the
               message viewport. Only each plugin's visible controls accept input. */}
           {mainTop && (
             <div className="pointer-events-none absolute inset-x-0 top-0 z-10">
-              {mainTop}
+              <ErrorBoundary label="顶部插件区" resetKey={regionKey}>{mainTop}</ErrorBoundary>
             </div>
           )}
         </section>
         {composer && (
-          <div className="flex-shrink-0 border-t border-[var(--duties-border)] bg-[var(--duties-bg)]">{composer}</div>
+          <div className="flex-shrink-0 border-t border-[var(--duties-border)] bg-[var(--duties-bg)]"><ErrorBoundary label="输入框" resetKey={regionKey}>{composer}</ErrorBoundary></div>
         )}
       </main>
 
@@ -260,24 +263,24 @@ export const AppLayout = ({ sidebar, header, mainTop, composer, logPanel, rightP
         >
           {rightOverlay && (
             <div className="absolute inset-0 z-10 flex flex-col overflow-hidden bg-[var(--duties-panel)]">
-              {rightOverlay}
+              <ErrorBoundary label="右侧面板" resetKey={regionKey}>{rightOverlay}</ErrorBoundary>
             </div>
           )}
           {logPanel ? (
             <>
               <div className="flex h-[60%] min-h-0 flex-shrink-0 flex-col overflow-hidden border-b border-[var(--duties-border)]">
-                {rightPanel}
+                <ErrorBoundary label="右栏" resetKey={regionKey}>{rightPanel}</ErrorBoundary>
               </div>
               <div
                 aria-label="事件日志面板"
                 className="flex h-[40%] min-h-0 flex-shrink-0 flex-col overflow-hidden"
               >
-                {logPanel}
+                <ErrorBoundary label="事件日志" resetKey={regionKey}>{logPanel}</ErrorBoundary>
               </div>
             </>
           ) : (
             <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-              {rightPanel}
+              <ErrorBoundary label="右栏" resetKey={regionKey}>{rightPanel}</ErrorBoundary>
             </div>
           )}
         </aside>

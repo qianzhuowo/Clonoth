@@ -159,6 +159,7 @@ const MainApp = () => {
         header={view.header(viewContext)}
         mainTop={view.mainTop?.(viewContext)}
         logPanel={view.rightBottom?.(viewContext)}
+        regionKey={viewMode === 'settings' ? `settings:${activeSettingsTab}` : `chat:${activeSessionId}`}
         rightOverlay={view.rightOverlay?.(viewContext)}
         rightPanel={view.rightTop?.(viewContext)}
         sidebar={view.sidebar(viewContext)}

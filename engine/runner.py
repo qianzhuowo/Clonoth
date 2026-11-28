@@ -30,6 +30,7 @@ from toolbox.registry import ToolRegistry
 from .inference import run_ai_node
 from .attachments import build_multimodal_content
 from .context import RunContext
+from .llm_audit import capture_request
 from .model import ResolvedProvider, _current_sticky_sid_var, resolve_provider, wrap_http_with_sticky_session
 from .context_store import load_context_snapshot
 from .inference.tool_format import sanitize_control_tool_history
@@ -694,7 +695,9 @@ async def worker_loop(*, supervisor_url: str, workspace_root: Path, worker_id: s
 
     async with (
         httpx.AsyncClient(timeout=sup_timeout, trust_env=False, headers=_sup_headers) as http,
-        httpx.AsyncClient(timeout=llm_timeout, trust_env=False) as llm_http,
+        # engine.llm_audit captures the request body exactly as sent.
+        httpx.AsyncClient(timeout=llm_timeout, trust_env=False,
+                          event_hooks={"request": [capture_request]}) as llm_http,
     ):
         await wait_supervisor(http, supervisor_url)
 

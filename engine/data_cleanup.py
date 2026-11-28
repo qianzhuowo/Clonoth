@@ -94,8 +94,9 @@ TRANSCRIPTS_MAX_AGE = float(os.getenv("CLONOTH_TRANSCRIPTS_MAX_AGE_SECONDS", str
 LOG_MAX_AGE = float(os.getenv("CLONOTH_LOG_MAX_AGE_SECONDS", str(3 * 24 * 3600)))  # 3 d
 LOG_KEEP_NAMES = {"cleanup.log"}
 
-# Debug-only LLM error snapshots.
-LLM_ERROR_SNAPSHOT_MAX_AGE = float(os.getenv("CLONOTH_LLM_ERROR_SNAPSHOT_MAX_AGE_SECONDS", str(3 * 24 * 3600)))
+# Request-level LLM audit records data/llm_audits/YYYYMMDD/*.json (engine.llm_audit);
+# limits come from engine.audit.* in the runtime config.
+LLM_AUDITS_DIR = DATA_DIR / "llm_audits"
 
 
 def _log_init():
@@ -610,6 +611,51 @@ def purge_stocktool_cache():
               "stocktool_cache", recursive=True)
 
 
+def purge_llm_audits(directory: Path = LLM_AUDITS_DIR, *, max_age_hours: float | None = None,
+                     max_total_mb: float | None = None):
+    """Delete audit records older than engine.audit.max_age_hours, then the oldest
+    ones until the directory is under engine.audit.max_total_mb (0 = no limit)."""
+    if max_age_hours is None or max_total_mb is None:
+        from clonoth_runtime import load_runtime_config
+        from engine.llm_audit import AuditConfig
+
+        cfg = AuditConfig.from_runtime(load_runtime_config(DATA_DIR.parent))
+        max_age_hours = cfg.max_age_hours if max_age_hours is None else max_age_hours
+        max_total_mb = cfg.max_total_mb if max_total_mb is None else max_total_mb
+    if max_age_hours > 0:
+        purge_dir(directory, max_age_hours * 3600, "llm_audits", recursive=True)
+    if max_total_mb <= 0 or not directory.exists():
+        return
+    files = []
+    for p in directory.rglob("*"):
+        try:
+            if p.is_file():
+                st = p.stat()
+                files.append((st.st_mtime, st.st_size, p))
+        except OSError:
+            pass
+    total = sum(size for _, size, _ in files)
+    limit = max_total_mb * 1024 * 1024
+    deleted = 0
+    for _, size, p in sorted(files):
+        if total <= limit:
+            break
+        try:
+            p.unlink()
+            total -= size
+            deleted += 1
+        except OSError:
+            pass
+    for dirpath, _, _ in os.walk(str(directory), topdown=False):
+        dp = Path(dirpath)
+        if dp != directory and not any(dp.iterdir()):
+            try:
+                dp.rmdir()
+            except OSError:
+                pass
+    logging.info("[llm_audits] size limit: deleted %d files, %dKB left", deleted, total // 1024)
+
+
 # ── main ──────────────────────────────────────
 def main():
     _log_init()
@@ -639,9 +685,7 @@ def main():
         (purge_expired_memory_entries, {}),
         (purge_expired_transcripts, {}),
         (purge_old_logs, {}),
-        (purge_dir, dict(directory=DATA_DIR / "llm_error_snapshots",
-                         max_age=LLM_ERROR_SNAPSHOT_MAX_AGE, label="llm_error_snapshots",
-                         recursive=True)),
+        (purge_llm_audits, {}),
         (purge_stocktool_cache, {}),
     ]
 

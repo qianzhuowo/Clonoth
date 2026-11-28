@@ -29,7 +29,7 @@ PLUGIN_META = {
     "hook_points": [
         ("after_llm_call", "handle"),
     ],
-    "priority": -20,  # run after error_snapshot (-10)
+    "priority": -20,  # run after the other after_llm_call handlers
     "name": "fallback_provider",
     "description": "Primary API failure auto-fallback to backup providers",
 }

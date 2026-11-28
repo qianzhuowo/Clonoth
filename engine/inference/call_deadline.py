@@ -31,6 +31,7 @@ class CallDeadline:
     whole_sec: float
     clock: Callable[[], float] = time.monotonic
     started: float = field(default=0.0)
+    first_output: float | None = None
     last_output: float | None = None
 
     def __post_init__(self) -> None:
@@ -39,6 +40,8 @@ class CallDeadline:
     def touch(self) -> None:
         """Model output arrived (any text / thinking / tool-call delta)."""
         self.last_output = self.clock()
+        if self.first_output is None:
+            self.first_output = self.last_output
 
     def expired(self) -> str | None:
         now = self.clock()
@@ -50,6 +53,11 @@ class CallDeadline:
         elif self.stall_sec > 0 and now - self.last_output >= self.stall_sec:
             return STALL
         return None
+
+    def first_output_ms(self) -> float | None:
+        if self.first_output is None:
+            return None
+        return round((self.first_output - self.started) * 1000, 1)
 
     def limit(self, kind: str) -> float:
         return {FIRST_OUTPUT: self.first_output_sec, STALL: self.stall_sec, TOTAL: self.whole_sec}[kind]

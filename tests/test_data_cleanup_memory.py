@@ -66,5 +66,5 @@ def test_old_logs_pruned_except_cleanup_log(tmp_path, monkeypatch):
 def test_main_runs_new_tasks():
     import inspect
     src = inspect.getsource(dc.main)
-    for name in ("purge_expired_memory_entries", "purge_expired_transcripts", "purge_old_logs", "llm_error_snapshots"):
+    for name in ("purge_expired_memory_entries", "purge_expired_transcripts", "purge_old_logs", "purge_llm_audits"):
         assert name in src

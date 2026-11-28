@@ -127,6 +127,10 @@ class _LoopState:
     first_output_timeout: float = 180.0
     stream_stall_timeout: float = 120.0
     chat_response_timeout: float = 300.0
+    # engine.llm_audit writer; None when engine.audit.mode is off.
+    audit: Any = None
+    # Request id of the attempt a fallback replacement call replaces (audit link).
+    replaces_request_id: str = ""
     plaintext_retry_count: int = 0
     plaintext_retry_max: int = 2
 
@@ -228,6 +232,7 @@ def _build_loop_state(
     """
     from clonoth_runtime import get_int, get_float
     from ..channel_cooldown import ChannelCooldowns
+    from ..llm_audit import LlmAudit
 
     return _LoopState(
         rctx=rctx,
@@ -258,6 +263,7 @@ def _build_loop_state(
         retry_backoff=get_float(runtime_cfg, "engine.retry.backoff_multiplier", 2.0, min_value=1.0, max_value=10.0),
         retry_max_wait=get_float(runtime_cfg, "engine.retry.max_wait_sec", 60.0, min_value=0.0, max_value=3600.0),
         cooldowns=ChannelCooldowns.from_config(rctx.workspace_root, runtime_cfg),
+        audit=LlmAudit.from_config(rctx.workspace_root, runtime_cfg),
         first_output_timeout=get_float(runtime_cfg, "engine.llm.first_output_timeout_sec", 180.0, min_value=0.0),
         stream_stall_timeout=get_float(runtime_cfg, "engine.llm.stream_stall_timeout_sec", 120.0, min_value=0.0),
         chat_response_timeout=get_float(runtime_cfg, "engine.llm.chat_response_timeout_sec", 300.0, min_value=0.0),

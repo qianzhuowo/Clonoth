@@ -28,7 +28,7 @@ _SKIP_DIRS = frozenset({
     ".git", "__pycache__", "node_modules", ".venv", "venv", ".tox",
     # Data dirs that can contain huge JSONL / build artifacts
     "conversations", "node_contexts", "artifacts", "logs",
-    "attachments", "llm_error_snapshots", "deploy-backups",
+    "attachments", "llm_audits", "deploy-backups",
     # Common build output dirs
     "dist", "build", ".next", ".nuxt", ".output", ".turbo",
     ".cache", ".parcel-cache", "coverage",

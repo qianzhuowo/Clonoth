@@ -125,7 +125,7 @@ lcov.info
 # Runtime secrets/state that must never leave the host, even outside /data
 **/.admin_token
 **/web_auth.json
-**/llm_error_snapshots/
+**/llm_audits/
 
 # Ad-hoc deploy bundles at the repo root
 /*.tgz

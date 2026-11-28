@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import time
 from dataclasses import replace
@@ -42,6 +43,11 @@ _sleep = asyncio.sleep
 # How often a running provider call is checked for cancel / preempt / deadline.
 _POLL_SEC = 0.3
 _clock = time.monotonic
+
+
+def _observing(attempt):
+    """Audit capture context for the provider task (nothing when auditing is off)."""
+    return attempt.observing() if attempt is not None else contextlib.nullcontext()
 
 
 async def _cancel_call(task: "asyncio.Task") -> None:
@@ -136,7 +142,8 @@ async def call_provider_once(ls: _LoopState, step: int, provider: Any, *, messag
     after_llm_call is fired only by the outer inference loop.
     """
     call = replace(ls, provider=provider, messages=ls.messages if messages is None else messages,
-                   use_stream=ls.use_stream, retry_max=0)
+                   use_stream=ls.use_stream, retry_max=0,
+                   replaces_request_id=ls.rctx.current_llm_request_id)
     # A replacement call does not start another reactive-compaction attempt.
     call._reactive_compact_done = True
     # Image policy of a replacement call follows the replacement model's capability.
@@ -227,6 +234,10 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
     # replacement calls come through call_provider_once into this same loop).
     _cooldowns = ls.cooldowns
     _scope = str(getattr(ls.provider, "cooldown_scope", "") or "") if _cooldowns is not None else ""
+    # engine.llm_audit: one record per attempt, written below after classify().
+    _attempt_no = 0
+    _prev_request_id = ls.replaces_request_id
+    request_id = ""
 
     while True:
         _cooling = _cooldowns.remaining(_scope) if _scope else 0.0
@@ -247,6 +258,17 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
         # start of each actual provider call attempt, before any stream delta can be
         # emitted. Purpose: all realtime blocks from this attempt share one card key.
         request_id = ls.rctx.begin_llm_request()
+        _attempt_no += 1
+        _audit = ls.audit.attempt(
+            request_id=request_id, from_request_id=_prev_request_id,
+            task_id=ls.rctx.task_id, session_id=str(getattr(ls.rctx, "session_id", "") or ""),
+            node_id=ls.node.id, step=step, attempt=_attempt_no,
+            channel_id=str(getattr(ls.provider, "channel_id", "") or ""),
+            channel_scope=str(getattr(ls.provider, "cooldown_scope", "") or ""),
+            provider=str(getattr(ls.provider, "name", "") or type(ls.provider).__name__),
+            model=str(getattr(ls.provider, "model", "") or ""),
+        ) if ls.audit is not None else None
+        _prev_request_id = request_id
         text_buf: _StreamBuffer | None = None
         think_buf: _StreamBuffer | None = None
         # Streaming: first output / stall limits; non-streaming: the whole call.
@@ -303,20 +325,18 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
                 event_payload.setdefault("llm_request_id", request_id)
                 await ls.rctx.emit_event("tool_call_delta", event_payload)
 
-            call_task = asyncio.create_task(
-                ls.provider.chat_stream(
+            with _observing(_audit):
+                call_task = asyncio.create_task(ls.provider.chat_stream(
                     messages=llm_messages,
                     tools=tools_arg,
                     on_text=_on_text_filtered,
                     on_thinking=_on_thinking,
                     on_tool_delta=_emit_tool_delta,
-                )
-            )
+                ))
         else:
             # ---- 非流式调用（可取消） ----
-            call_task = asyncio.create_task(
-                ls.provider.chat(messages=llm_messages, tools=tools_arg)
-            )
+            with _observing(_audit):
+                call_task = asyncio.create_task(ls.provider.chat(messages=llm_messages, tools=tools_arg))
 
         async def _abort_attempt(reason: str = "") -> None:
             """Stop this attempt: cancel the provider call (which closes its HTTP
@@ -439,6 +459,8 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
 
         # ---- 重试判定（providers.failure 是唯一的分类入口） ----
         failure = classify(resp)
+        if _audit is not None:
+            await _audit.finish(resp, failure, first_output_ms=deadline.first_output_ms())
         if _scope:
             if failure is None:
                 _cooldowns.clear(_scope)
@@ -471,6 +493,7 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
                 "delay_sec": round(_delay, 2),
                 "error": _retry_reason,
                 "status_code": resp.status_code,
+                "llm_request_id": request_id,
                 **_failure_fields(failure, resp),
             })
             # Phase 1: Signal — 发射重试信号（与现有 emit_event 并行）
@@ -541,7 +564,8 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
     # 此时 resp 可能是成功响应，也可能是不可重试的失败响应
     _elapsed = round((time.monotonic() - _sig_t0) * 1000, 1)
     resp.provider_meta["_elapsed_ms"] = _elapsed
-    _end_payload = {**_sig_payload, "elapsed_ms": _elapsed, "attempt": _retry_attempt + 1, "ok": resp.ok}
+    _end_payload = {**_sig_payload, "elapsed_ms": _elapsed, "attempt": _retry_attempt + 1, "ok": resp.ok,
+                    "request_id": request_id}
     if not resp.ok:
         _end_payload["error"] = resp.error or "unknown"
         # Phase 1: Signal — 不可重试错误，额外发射 llm.error 信号

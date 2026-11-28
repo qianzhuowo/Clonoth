@@ -38,8 +38,11 @@ class FakeRunContext:
         self.events: list[tuple[str, dict]] = []
         self._ids = itertools.count(1)
 
+    current_llm_request_id = ""
+
     def begin_llm_request(self):
-        return f"r{next(self._ids)}"
+        self.current_llm_request_id = f"r{next(self._ids)}"
+        return self.current_llm_request_id
 
     async def emit_event(self, event_type, payload):
         self.events.append((event_type, payload))

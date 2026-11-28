@@ -40,6 +40,14 @@ engine:
     stream_stall_timeout_sec: 120   # 流式：已开始输出后中途停顿
     chat_response_timeout_sec: 300  # 非流式：整个请求
 
+  audit:                       # 请求级 LLM 审计，每次请求一条 data/llm_audits/YYYYMMDD/<id>.json（已脱敏）
+    mode: errors                # off | errors（只记失败请求）| all
+    max_field_chars: 20000      # 单个字符串字段上限，超出保留头尾并附 sha256
+    max_record_kb: 512          # 单条记录上限，超出从最早的消息开始折叠
+    max_total_mb: 200           # 目录总量上限（data_cleanup 从旧到新删除）
+    max_age_hours: 72           # 保留期（data_cleanup 删除过期记录）
+    max_files_per_day: 2000     # 每天最多记录条数
+
   cooldown:                    # 日额度/余额耗尽的渠道（渠道 id + 模型）冷却，所有 worker 共享 data/channel_cooldowns.sqlite3
     enabled: true
     default_sec: 900           # 上游未给 retry-after 时的冷却时长

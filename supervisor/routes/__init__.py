@@ -21,6 +21,7 @@ from . import (
     inbound,
     plugins,
     remote,
+    session_controls,
     sessions,
     tasks,
     usage,
@@ -45,4 +46,5 @@ CORE_ROUTERS = (
     remote.router,
     events.router,
     sessions.router,
+    session_controls.router,
 )

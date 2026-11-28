@@ -96,7 +96,9 @@ def _load_config_file(report: Report, name: str, path: Path) -> dict[str, Any] |
     cfg, _changed = clonoth_channels.migrate(data, root=None)
     ids = [str(c["id"]).strip() for c in clonoth_channels.channel_list(cfg)]
     if clonoth_channels.MAIN not in ids:
-        report.add(name, "error", f"{path.name} 转换后没有 main 渠道")
+        # 常见原因：旧布局的 provider 块 api_key 为空，migrate 按“未填写的默认块”丢弃。
+        report.add(name, "error", f"{path} 尚未配置主模型（可能是未填写的旧布局），"
+                                  "请在设置页或配置文件中配置 main 渠道")
         return cfg
     report.add(name, "ok", f"{path.name}：{len(ids)} 个渠道")
     return cfg

@@ -44,8 +44,8 @@ def test_reports_missing_delegate_and_unknown_channel(tmp_path):
     assert "delegate_targets" in (nodes / "t.lead.yaml").read_text(encoding="utf-8")
 
 
-def test_repository_has_no_errors(tmp_path):
-    # 指向不存在的 data/config.yaml：只检查入库内容，不受开发机本地配置影响。
-    code, checks = _doctor("--root", str(ROOT), "--config", str(tmp_path / "config.yaml"))
+def test_repository_has_no_errors():
+    # 与 scripts/check.py 的 nodes 组同一口径：只查入库内容，不受开发机 data/config.yaml 影响。
+    code, checks = _doctor("--root", str(ROOT), "--config", "config.example.yaml")
     assert _errors(checks) == {}
     assert code == 0

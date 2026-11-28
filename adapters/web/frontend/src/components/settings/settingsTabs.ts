@@ -3,26 +3,37 @@
 // conditional. How: each tab provides a label, order, main Page, and optional right
 // panel component. Purpose: the settings sidebar, host, and right panel all resolve
 // pages from the same data source.
-import { createElement, useMemo, type ComponentType } from 'react';
+import { createElement, lazy, useMemo, type ComponentType } from 'react';
 
-import { ClientSettingsPage } from './pages/ClientSettingsPage';
-import { GeneralSettingsPage } from './pages/GeneralSettingsPage';
-import { ModelHeaderActions, ModelSettingsPage } from './pages/ModelSettingsPage';
-import { MimoAudioSettingsPage } from './pages/MimoAudioSettingsPage';
-import { NodeSettingsPage } from './pages/NodeSettingsPage';
-import { AdvancedSettingsPage } from './pages/AdvancedSettingsPage';
-import { AgentsSettingsPage } from './pages/AgentsSettingsPage';
-import { ApprovalsSettingsPage } from './pages/ApprovalsSettingsPage';
-import { AutomationSettingsPage } from './pages/AutomationSettingsPage';
-import { SystemSettingsPage } from './pages/SystemSettingsPage';
-import { UsageSettingsPage } from './pages/UsageSettingsPage';
-import { ToolsSettingsPage } from './pages/ToolsSettingsPage';
-import {
-  AgentsSettingsRightPanel,
-  AutomationSettingsRightPanel,
-  ToolsSettingsRightPanel,
-} from './panels/SettingsContextPanels';
 import { SessionConfigPanel } from './SessionConfigPanel';
+
+// 设置页按需加载：首屏只需要聊天，设置页各自成 chunk，进入对应页签才下载。
+// 渲染处（SettingsPageHost / SettingsRightPanel / SettingsHeader）负责 Suspense；
+// 部署后旧 chunk 404 由 chunkReload.ts 统一刷新处理。
+// 同一模块的多个导出（模型页与它的 HeaderActions、各右栏面板）共用一个 import()，
+// Vite 会把它们放进同一个 chunk。
+function lazyNamed<M>(load: () => Promise<M>, name: keyof M): ComponentType {
+  return lazy(() => load().then((module) => ({ default: module[name] as unknown as ComponentType })));
+}
+
+const loadModelPage = () => import('./pages/ModelSettingsPage');
+const loadContextPanels = () => import('./panels/SettingsContextPanels');
+
+const GeneralSettingsPage = lazyNamed(() => import('./pages/GeneralSettingsPage'), 'GeneralSettingsPage');
+const ClientSettingsPage = lazyNamed(() => import('./pages/ClientSettingsPage'), 'ClientSettingsPage');
+const ModelSettingsPage = lazyNamed(loadModelPage, 'ModelSettingsPage');
+const ModelHeaderActions = lazyNamed(loadModelPage, 'ModelHeaderActions');
+const MimoAudioSettingsPage = lazyNamed(() => import('./pages/MimoAudioSettingsPage'), 'MimoAudioSettingsPage');
+const UsageSettingsPage = lazyNamed(() => import('./pages/UsageSettingsPage'), 'UsageSettingsPage');
+const SystemSettingsPage = lazyNamed(() => import('./pages/SystemSettingsPage'), 'SystemSettingsPage');
+const ApprovalsSettingsPage = lazyNamed(() => import('./pages/ApprovalsSettingsPage'), 'ApprovalsSettingsPage');
+const AgentsSettingsPage = lazyNamed(() => import('./pages/AgentsSettingsPage'), 'AgentsSettingsPage');
+const ToolsSettingsPage = lazyNamed(() => import('./pages/ToolsSettingsPage'), 'ToolsSettingsPage');
+const AutomationSettingsPage = lazyNamed(() => import('./pages/AutomationSettingsPage'), 'AutomationSettingsPage');
+const AdvancedSettingsPage = lazyNamed(() => import('./pages/AdvancedSettingsPage'), 'AdvancedSettingsPage');
+const AgentsSettingsRightPanel = lazyNamed(loadContextPanels, 'AgentsSettingsRightPanel');
+const ToolsSettingsRightPanel = lazyNamed(loadContextPanels, 'ToolsSettingsRightPanel');
+const AutomationSettingsRightPanel = lazyNamed(loadContextPanels, 'AutomationSettingsRightPanel');
 
 // 侧栏分区：对话相关能力 / 系统与客户端设置 / 插件贡献的页签。
 // 分区只影响侧栏分组与搜索结果的归类，不改变页签 id 与 URL。

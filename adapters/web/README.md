@@ -147,6 +147,34 @@ cp -a dist/. /path/to/production/adapters/web/frontend/dist/
 - 不要写成 `cp -r dist/ 目标目录/dist/`，否则在目标目录已存在时可能得到 `dist/dist/` 这种嵌套目录。
 - 多实例部署时，应先在同一个构建目录生成 `dist/`，再同步到各生产实例。
 
+### 按需加载的 chunk 与已打开的旧页面
+
+设置页按需加载，产物里有多个 `assets/*-<hash>.js`。整目录替换 `dist/` 后，部署前就打开的页面再去加载旧 hash 的 chunk 会 404。前端的处理（`src/chunkReload.ts`）：
+
+- 捕获 `vite:preloadError` 后自动刷新一次；`index.html` 返回 `no-cache`，刷新即拿到新入口。
+- 刷新时间记在 `sessionStorage`，60 秒内再次失败不再刷新（避免服务器真缺文件时循环刷新），由该区域的错误边界显示错误和“刷新页面”按钮。
+- 有未保存的编辑时，浏览器会先弹出离开确认。
+
+服务器端流程不变，上述处理已足够。如果希望旧页面完全无感（不刷新），可以只在**构建机**上把“退役”的旧 hash 文件保留一段时间，随上面的 `cp -a dist/.` 一并同步过去。保留期按“退役时间”计算（文件不再属于当前版本的时刻），超过一天就删除，避免 `dist/` 无限增长。示例：
+
+```bash
+cd /path/to/clonoth-dev/adapters/web/frontend
+RETIRED="$HOME/.cache/clonoth-web-retired"   # 构建机本地目录，不入库、不在服务器上
+mkdir -p "$RETIRED"
+# 1. 上一版资源即将退役：首次进入保留区时记下当前时间（cp 不带 -p）
+if [ -d dist/assets ]; then
+  for f in dist/assets/*; do [ -e "$RETIRED/$(basename "$f")" ] || cp "$f" "$RETIRED/"; done
+fi
+# 2. 删除退役超过一天的文件
+find "$RETIRED" -type f -mtime +0 -delete
+# 3. 正常构建，再把保留区文件放回（不覆盖同名新文件）
+npm ci && npm run build
+cp -n "$RETIRED"/* dist/assets/ 2>/dev/null || true
+# 4. 按上文整目录同步 dist/
+```
+
+构建机内存不足时可以在构建机上设 `NODE_OPTIONS=--max-old-space-size=<MB>`；不要写进 `package.json` 或服务器脚本。
+
 ### Admin Token
 
 设置面板中的部分功能（节点编辑、工具管理、模型配置、引擎重启等）需要 Admin Token。Token 存储在 `data/.admin_token` 文件中，首次使用时在前端设置页面输入。

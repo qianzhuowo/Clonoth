@@ -3,6 +3,8 @@
 // more room than the old upper 60 percent slot. How: AppLayout gives this host full
 // height when settings omits rightBottom. Purpose: tabs can own full-height contextual
 // content without changing App.tsx or each individual tab panel.
+import { Suspense } from 'react';
+
 import { useViewStore } from '../../store/viewStore';
 import { getSettingsTab } from './settingsTabs';
 
@@ -11,7 +13,7 @@ export const SettingsRightPanel = () => {
   const tab = getSettingsTab(activeSettingsTab);
   const RightPanel = tab.RightPanel;
 
-  if (RightPanel) return <RightPanel />;
+  if (RightPanel) return <Suspense fallback={null}><RightPanel /></Suspense>;
 
   return (
     <section className="flex h-full min-h-0 flex-col overflow-y-auto p-3">

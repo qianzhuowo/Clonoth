@@ -2,6 +2,8 @@
 // Why: settings mode replaces the chat title with the active settings category.
 // How: resolve activeSettingsTab through the same registry used by the sidebar and
 // page host. Purpose: the shell header remains a slot and App.tsx stays data-driven.
+import { Suspense } from 'react';
+
 import { useViewStore } from '../../store/viewStore';
 import { Icon } from '../common';
 import { getSettingsTab } from './settingsTabs';
@@ -25,7 +27,7 @@ export const SettingsHeader = () => {
             </span>
           </div>
         </div>
-        {tab.HeaderActions && <tab.HeaderActions />}
+        {tab.HeaderActions && <Suspense fallback={null}><tab.HeaderActions /></Suspense>}
       </div>
     </header>
   );

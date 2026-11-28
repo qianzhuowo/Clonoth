@@ -5,7 +5,7 @@
 // root application component.
 // 页签 id 可能来自 URL：插件页签要等插件清单加载完才能判断是否存在；确认不存在的
 // id 改写为默认页（替换历史记录），而不是一直显示另一个页面却挂着错误的地址。
-import { useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 
 import { usePluginsStore } from '../../store/pluginsStore';
 import { replaceSettingsTab, useViewStore } from '../../store/viewStore';
@@ -30,5 +30,9 @@ export const SettingsPageHost = () => {
     );
   }
   const Page = tabs.find(tab => tab.id === activeSettingsTab)!.Page;
-  return <Page />;
+  return (
+    <Suspense fallback={<p className="p-6 font-mono text-xs text-[var(--duties-tertiary)]">加载中…</p>}>
+      <Page />
+    </Suspense>
+  );
 };

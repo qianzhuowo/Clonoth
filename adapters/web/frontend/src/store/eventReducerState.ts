@@ -274,8 +274,23 @@ export function isLogOnlyEvent(type: string): boolean {
     || type === 'snip_compact';
 }
 
+// 后端 call_deadline.py 的截止类型 → 用户可读的中止原因。
+const ABORT_REASON_LABELS: Record<string, string> = {
+  first_output: '首个输出超时',
+  stall: '输出停滞超时',
+  total: '整体超时',
+};
+
+export function describeAbortReason(reason: string): string {
+  return ABORT_REASON_LABELS[reason] || (reason ? `超时（${reason}）` : '超时');
+}
+
 export function summarizeEvent(event: SupervisorEvent): string | undefined {
   const payload = getPayload(event);
+
+  if (event.type === 'llm_request_aborted') {
+    return describeAbortReason(getString(payload.reason));
+  }
 
   if (event.type === 'handoff_progress') {
     return getString(payload.message) || undefined;

@@ -91,6 +91,7 @@ export const CHAT_EVENT_TYPE_VALUES = [
   'approval_requested',
   'approval_decided',
   'llm_retry',
+  'llm_request_aborted',
   'node_switch',
   'preempt_injected',
   'system_notice',
@@ -239,6 +240,9 @@ export function reduceChatEvent(state: ChatState, event: SupervisorEvent): ChatS
       break;
     case 'approval_decided':
       nextState = applyApprovalDecided(nextState, event);
+      break;
+    case 'llm_request_aborted':
+      nextState = applyLlmRequestAborted(nextState, event);
       break;
     case 'llm_retry':
       nextState = applyLlmRetry(nextState, event);
@@ -944,6 +948,20 @@ function applyApprovalDecided(state: ChatState, event: SupervisorEvent): ChatSta
   }
 
   return updateLegacyApprovalBlock(state, event, payload, approvalId, location);
+}
+
+function applyLlmRequestAborted(state: ChatState, event: SupervisorEvent): ChatState {
+  // 事件带 llm_request_id，getTurnKey 据此精确定位到这一次请求的卡片。
+  // 没有卡片说明中止前什么都没流出（或流式内容是瞬时事件、补事件时不存在），无需呈现。
+  const message = getAssistantMessageByTurn(state, getTurnKey(state, event));
+  if (!message) return state;
+  const reason = getString(getPayload(event).reason);
+  // 状态不改：任务仍在重试，进度由后续卡片体现；这里只收尾流式标记并打上作废标记。
+  return upsertMessage(state, {
+    ...finalizeStreamingBlocks(message, event),
+    roundComplete: true,
+    aborted: { reason },
+  });
 }
 
 function applyLlmRetry(state: ChatState, event: SupervisorEvent): ChatState {

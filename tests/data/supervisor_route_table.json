@@ -1,0 +1,4135 @@
+{
+ "bare": {
+  "auth_exempt_paths": [
+   "/v1/admin/auth/login",
+   "/v1/admin/auth/setup",
+   "/v1/admin/auth/status",
+   "/v1/health"
+  ],
+  "match_order": [
+   {
+    "order": [
+     "http POST /v1/approvals/request",
+     "http POST /v1/approvals/{approval_id}"
+    ],
+    "probe": "POST /v1/approvals/request"
+   }
+  ],
+  "middleware": [
+   "BaseHTTPMiddleware"
+  ],
+  "plugin_routes": [
+   "DELETE /v1/admin/config/memory/entry",
+   "DELETE /v1/admin/config/skills/{name}",
+   "GET /v1/admin/config/mcp-clients",
+   "GET /v1/admin/config/mcp-clients/raw",
+   "GET /v1/admin/config/memory",
+   "GET /v1/admin/config/memory/raw",
+   "GET /v1/admin/config/skill_pins",
+   "GET /v1/admin/config/skills",
+   "GET /v1/admin/config/skills/{name}/raw",
+   "GET /v1/plugins/knowledge_inject/web/{file_path:path}",
+   "GET /v1/plugins/mcp/web/{file_path:path}",
+   "POST /v1/admin/config/skills",
+   "POST /v1/sessions/{session_id}/retry",
+   "PUT /v1/admin/config/mcp-clients/raw",
+   "PUT /v1/admin/config/memory/raw",
+   "PUT /v1/admin/config/skill_pins",
+   "PUT /v1/admin/config/skills/{name}/raw"
+  ],
+  "routes": [
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "admin_async_tools",
+    "path": "/v1/admin/async_tools",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "admin_async_tool_cancel",
+    "path": "/v1/admin/async_tools/{async_id}/cancel",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "admin_auth_change_password",
+    "path": "/v1/admin/auth/change-password",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "admin_auth_check",
+    "path": "/v1/admin/auth/check",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "public",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "admin_auth_login",
+    "path": "/v1/admin/auth/login",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "revoke",
+    "path": "/v1/admin/auth/panel-session",
+    "response_model": ""
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "issue",
+    "path": "/v1/admin/auth/panel-session",
+    "response_model": ""
+   },
+   {
+    "auth": "public",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "admin_auth_setup",
+    "path": "/v1/admin/auth/setup",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "public",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "admin_auth_status",
+    "path": "/v1/admin/auth/status",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "all_tool_names",
+    "path": "/v1/admin/config/all-tool-names",
+    "response_model": "list[str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_config_raw",
+    "path": "/v1/admin/config/config/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_config_raw",
+    "path": "/v1/admin/config/config/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_mcp_clients_endpoint",
+    "path": "/v1/admin/config/mcp-clients",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_mcp_clients_raw_endpoint",
+    "path": "/v1/admin/config/mcp-clients/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_mcp_clients_raw_endpoint",
+    "path": "/v1/admin/config/mcp-clients/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "_memory_list_route",
+    "path": "/v1/admin/config/memory",
+    "response_model": "Any"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "_memory_delete_route",
+    "path": "/v1/admin/config/memory/entry",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "_memory_raw_route",
+    "path": "/v1/admin/config/memory/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "_memory_raw_put_route",
+    "path": "/v1/admin/config/memory/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_nodes",
+    "path": "/v1/admin/config/nodes",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "create_node",
+    "path": "/v1/admin/config/nodes",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "delete_node",
+    "path": "/v1/admin/config/nodes/{node_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_node_raw",
+    "path": "/v1/admin/config/nodes/{node_id}/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_node_raw",
+    "path": "/v1/admin/config/nodes/{node_id}/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_policy",
+    "path": "/v1/admin/config/policy/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_policy",
+    "path": "/v1/admin/config/policy/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_runtime",
+    "path": "/v1/admin/config/runtime/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_runtime",
+    "path": "/v1/admin/config/runtime/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_schedules",
+    "path": "/v1/admin/config/schedules/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_schedules",
+    "path": "/v1/admin/config/schedules/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "_skill_pins_get_route",
+    "path": "/v1/admin/config/skill_pins",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "_skill_pins_put_route",
+    "path": "/v1/admin/config/skill_pins",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "_skills_list_route",
+    "path": "/v1/admin/config/skills",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "_skills_create_route",
+    "path": "/v1/admin/config/skills",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "_skills_delete_route",
+    "path": "/v1/admin/config/skills/{name}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "_skills_raw_route",
+    "path": "/v1/admin/config/skills/{name}/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "_skills_update_route",
+    "path": "/v1/admin/config/skills/{name}/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_tools",
+    "path": "/v1/admin/config/tools",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "create_tool",
+    "path": "/v1/admin/config/tools",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "delete_tool",
+    "path": "/v1/admin/config/tools/{name}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_tool_raw",
+    "path": "/v1/admin/config/tools/{name}/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_tool_raw",
+    "path": "/v1/admin/config/tools/{name}/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "admin_remote_workers",
+    "path": "/v1/admin/remote/workers",
+    "response_model": "list[RemoteWorkerInfo]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "admin_restart",
+    "path": "/v1/admin/restart",
+    "response_model": "RestartOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "admin_state",
+    "path": "/v1/admin/state",
+    "response_model": "AdminStateOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "admin_active_tasks",
+    "path": "/v1/admin/tasks/active",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "usage_pricing",
+    "path": "/v1/admin/usage/pricing",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "update_usage_pricing",
+    "path": "/v1/admin/usage/pricing",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "usage_stats",
+    "path": "/v1/admin/usage/stats",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "approval_request",
+    "path": "/v1/approvals/request",
+    "response_model": "Approval"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "approval_get",
+    "path": "/v1/approvals/{approval_id}",
+    "response_model": "Approval"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "approval_decide",
+    "path": "/v1/approvals/{approval_id}",
+    "response_model": "Approval"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "async_tool_register",
+    "path": "/v1/async_tools",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "async_tools_pending_cancels",
+    "path": "/v1/async_tools/pending_cancels",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "async_tool_finish",
+    "path": "/v1/async_tools/{async_id}/finish",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "attachment_file_legacy",
+    "path": "/v1/attachments/file",
+    "response_model": ""
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "upload_attachment",
+    "path": "/v1/attachments/upload",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "synthesize_audio",
+    "path": "/v1/audio/synthesize",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "transcribe_audio",
+    "path": "/v1/audio/transcribe",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_config",
+    "path": "/v1/config",
+    "response_model": "AppConfigPublic"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_channels",
+    "path": "/v1/config/channels",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "pull_channel_models",
+    "path": "/v1/config/channels/models",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "delete_channel",
+    "path": "/v1/config/channels/{channel_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "upsert_channel",
+    "path": "/v1/config/channels/{channel_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_fallbacks",
+    "path": "/v1/config/fallbacks",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "set_main_model",
+    "path": "/v1/config/main-model",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_mimo_audio_config",
+    "path": "/v1/config/mimo-audio",
+    "response_model": "MimoAudioConfigPublic"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "update_mimo_audio_config",
+    "path": "/v1/config/mimo-audio",
+    "response_model": "MimoAudioConfigPublic"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_mimo_audio_config_secret",
+    "path": "/v1/config/mimo-audio/secret",
+    "response_model": "MimoAudioConfigSecret"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "set_model_vision",
+    "path": "/v1/config/model-vision",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_node_model",
+    "path": "/v1/config/node-models/{node_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "reload_config",
+    "path": "/v1/config/reload",
+    "response_model": "ConfigReloadOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "conversation_reset",
+    "path": "/v1/conversations/reset",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "engine_register",
+    "path": "/v1/engine/register",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "global_events",
+    "path": "/v1/events",
+    "response_model": "list[Event]"
+   },
+   {
+    "auth": "public",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "health",
+    "path": "/v1/health",
+    "response_model": "HealthOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "inbound",
+    "path": "/v1/inbound",
+    "response_model": "InboundMessageOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "inbound_next",
+    "path": "/v1/inbound/next",
+    "response_model": "InboundWorkItem"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "inbound_ack",
+    "path": "/v1/inbound/{inbound_seq}/ack",
+    "response_model": "InboundAckOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "ops_request",
+    "path": "/v1/ops/request",
+    "response_model": "OpRequestOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_registered_plugins",
+    "path": "/v1/plugins",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "name": "_serve_static",
+    "path": "/v1/plugins/knowledge_inject/web/{file_path:path}",
+    "response_model": ""
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "name": "_serve_static",
+    "path": "/v1/plugins/mcp/web/{file_path:path}",
+    "response_model": ""
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "remote_call_create",
+    "path": "/v1/remote/calls",
+    "response_model": "RemoteCallCreateOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "remote_call_cancel",
+    "path": "/v1/remote/calls/{call_id}/cancel",
+    "response_model": "RemoteCallCancelOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "remote_call_result",
+    "path": "/v1/remote/calls/{call_id}/result",
+    "response_model": "RemoteCallResultOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "remote_tools",
+    "path": "/v1/remote/tools",
+    "response_model": "RemoteToolsOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_sessions",
+    "path": "/v1/sessions",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "get_or_create_session",
+    "path": "/v1/sessions/get_or_create",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "delete_session",
+    "path": "/v1/sessions/{session_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_active_node",
+    "path": "/v1/sessions/{session_id}/active_node",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_async_tool_result",
+    "path": "/v1/sessions/{session_id}/async_tool_result",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_cancel",
+    "path": "/v1/sessions/{session_id}/cancel",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_cancel_clear",
+    "path": "/v1/sessions/{session_id}/cancel/clear",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_cancel_active_tasks",
+    "path": "/v1/sessions/{session_id}/cancel_active_tasks",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_cancelled",
+    "path": "/v1/sessions/{session_id}/cancelled",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_children",
+    "path": "/v1/sessions/{session_id}/children",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_compact",
+    "path": "/v1/sessions/{session_id}/compact",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_context_window",
+    "path": "/v1/sessions/{session_id}/context_window",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_events",
+    "path": "/v1/sessions/{session_id}/events",
+    "response_model": "list[Event]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_event",
+    "path": "/v1/sessions/{session_id}/events",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_file",
+    "path": "/v1/sessions/{session_id}/file",
+    "response_model": ""
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_history",
+    "path": "/v1/sessions/{session_id}/history",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_messages",
+    "path": "/v1/sessions/{session_id}/messages",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_outbound",
+    "path": "/v1/sessions/{session_id}/outbound",
+    "response_model": "OutboundMessageOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_pending_approvals",
+    "path": "/v1/sessions/{session_id}/pending_approvals",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "session_provider_override_delete",
+    "path": "/v1/sessions/{session_id}/provider_override",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_provider_override_get",
+    "path": "/v1/sessions/{session_id}/provider_override",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "session_provider_override_put",
+    "path": "/v1/sessions/{session_id}/provider_override",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "retry_session_inbound",
+    "path": "/v1/sessions/{session_id}/retry",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_running_tasks",
+    "path": "/v1/sessions/{session_id}/running_tasks",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_switch_node",
+    "path": "/v1/sessions/{session_id}/switch_node",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_task_by_node",
+    "path": "/v1/sessions/{session_id}/tasks/by-node/{node_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "session_workspace_delete",
+    "path": "/v1/sessions/{session_id}/workspace",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_workspace_get",
+    "path": "/v1/sessions/{session_id}/workspace",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "session_workspace_put",
+    "path": "/v1/sessions/{session_id}/workspace",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "ws_closed_4003",
+    "kind": "ws",
+    "methods": [],
+    "name": "session_ws",
+    "path": "/v1/sessions/{session_id}/ws"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "global_task_by_node",
+    "path": "/v1/tasks/active-by-node/{node_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "dispatch_async",
+    "path": "/v1/tasks/dispatch-async",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "task_next",
+    "path": "/v1/tasks/next",
+    "response_model": "Task"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "task_cancel",
+    "path": "/v1/tasks/{task_id}/cancel",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "task_cancelled",
+    "path": "/v1/tasks/{task_id}/cancelled",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "task_complete",
+    "path": "/v1/tasks/{task_id}/complete",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "task_preempt",
+    "path": "/v1/tasks/{task_id}/preempt",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "task_preempt_consumed",
+    "path": "/v1/tasks/{task_id}/preempt_consumed",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "task_preempted",
+    "path": "/v1/tasks/{task_id}/preempted",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "renew_lease",
+    "path": "/v1/tasks/{task_id}/renew_lease",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "tools_reload_trigger",
+    "path": "/v1/tools/reload",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "tools_reload_seq",
+    "path": "/v1/tools/reload-seq",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "workspace_tree",
+    "path": "/v1/workspace/tree",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "ws_closed_4003",
+    "kind": "ws",
+    "methods": [],
+    "name": "global_ws",
+    "path": "/v1/ws"
+   },
+   {
+    "auth": "ws_worker_hello",
+    "kind": "ws",
+    "methods": [],
+    "name": "worker_ws",
+    "path": "/v1/ws/worker"
+   }
+  ]
+ },
+ "web": {
+  "auth_exempt_paths": [
+   "/v1/admin/auth/login",
+   "/v1/admin/auth/setup",
+   "/v1/admin/auth/status",
+   "/v1/health"
+  ],
+  "match_order": [
+   {
+    "order": [
+     "http POST /v1/approvals/request",
+     "http POST /v1/approvals/{approval_id}"
+    ],
+    "probe": "POST /v1/approvals/request"
+   }
+  ],
+  "middleware": [
+   "BaseHTTPMiddleware"
+  ],
+  "plugin_routes": [
+   "DELETE /v1/admin/config/memory/entry",
+   "DELETE /v1/admin/config/skills/{name}",
+   "GET /v1/admin/config/mcp-clients",
+   "GET /v1/admin/config/mcp-clients/raw",
+   "GET /v1/admin/config/memory",
+   "GET /v1/admin/config/memory/raw",
+   "GET /v1/admin/config/skill_pins",
+   "GET /v1/admin/config/skills",
+   "GET /v1/admin/config/skills/{name}/raw",
+   "GET /v1/plugins/knowledge_inject/web/{file_path:path}",
+   "GET /v1/plugins/mcp/web/{file_path:path}",
+   "POST /v1/admin/config/skills",
+   "POST /v1/sessions/{session_id}/retry",
+   "PUT /v1/admin/config/mcp-clients/raw",
+   "PUT /v1/admin/config/memory/raw",
+   "PUT /v1/admin/config/skill_pins",
+   "PUT /v1/admin/config/skills/{name}/raw"
+  ],
+  "routes": [
+   {
+    "auth": "public",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "_admin_redirect_to_web",
+    "path": "/admin",
+    "response_model": null
+   },
+   {
+    "auth": "public",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "_admin_redirect_to_web",
+    "path": "/admin/",
+    "response_model": null
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "admin_async_tools",
+    "path": "/v1/admin/async_tools",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "admin_async_tool_cancel",
+    "path": "/v1/admin/async_tools/{async_id}/cancel",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "admin_auth_change_password",
+    "path": "/v1/admin/auth/change-password",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "admin_auth_check",
+    "path": "/v1/admin/auth/check",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "public",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "admin_auth_login",
+    "path": "/v1/admin/auth/login",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "revoke",
+    "path": "/v1/admin/auth/panel-session",
+    "response_model": ""
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "issue",
+    "path": "/v1/admin/auth/panel-session",
+    "response_model": ""
+   },
+   {
+    "auth": "public",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "admin_auth_setup",
+    "path": "/v1/admin/auth/setup",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "public",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "admin_auth_status",
+    "path": "/v1/admin/auth/status",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "all_tool_names",
+    "path": "/v1/admin/config/all-tool-names",
+    "response_model": "list[str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_config_raw",
+    "path": "/v1/admin/config/config/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_config_raw",
+    "path": "/v1/admin/config/config/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_mcp_clients_endpoint",
+    "path": "/v1/admin/config/mcp-clients",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_mcp_clients_raw_endpoint",
+    "path": "/v1/admin/config/mcp-clients/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_mcp_clients_raw_endpoint",
+    "path": "/v1/admin/config/mcp-clients/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "_memory_list_route",
+    "path": "/v1/admin/config/memory",
+    "response_model": "Any"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "_memory_delete_route",
+    "path": "/v1/admin/config/memory/entry",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "_memory_raw_route",
+    "path": "/v1/admin/config/memory/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "_memory_raw_put_route",
+    "path": "/v1/admin/config/memory/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_nodes",
+    "path": "/v1/admin/config/nodes",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "create_node",
+    "path": "/v1/admin/config/nodes",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "delete_node",
+    "path": "/v1/admin/config/nodes/{node_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_node_raw",
+    "path": "/v1/admin/config/nodes/{node_id}/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_node_raw",
+    "path": "/v1/admin/config/nodes/{node_id}/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_policy",
+    "path": "/v1/admin/config/policy/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_policy",
+    "path": "/v1/admin/config/policy/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_runtime",
+    "path": "/v1/admin/config/runtime/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_runtime",
+    "path": "/v1/admin/config/runtime/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_schedules",
+    "path": "/v1/admin/config/schedules/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_schedules",
+    "path": "/v1/admin/config/schedules/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "_skill_pins_get_route",
+    "path": "/v1/admin/config/skill_pins",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "_skill_pins_put_route",
+    "path": "/v1/admin/config/skill_pins",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "_skills_list_route",
+    "path": "/v1/admin/config/skills",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "_skills_create_route",
+    "path": "/v1/admin/config/skills",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "_skills_delete_route",
+    "path": "/v1/admin/config/skills/{name}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "_skills_raw_route",
+    "path": "/v1/admin/config/skills/{name}/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "_skills_update_route",
+    "path": "/v1/admin/config/skills/{name}/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_tools",
+    "path": "/v1/admin/config/tools",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "create_tool",
+    "path": "/v1/admin/config/tools",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "delete_tool",
+    "path": "/v1/admin/config/tools/{name}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_tool_raw",
+    "path": "/v1/admin/config/tools/{name}/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_tool_raw",
+    "path": "/v1/admin/config/tools/{name}/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "admin_remote_workers",
+    "path": "/v1/admin/remote/workers",
+    "response_model": "list[RemoteWorkerInfo]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "admin_restart",
+    "path": "/v1/admin/restart",
+    "response_model": "RestartOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "admin_state",
+    "path": "/v1/admin/state",
+    "response_model": "AdminStateOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "admin_active_tasks",
+    "path": "/v1/admin/tasks/active",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "usage_pricing",
+    "path": "/v1/admin/usage/pricing",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "update_usage_pricing",
+    "path": "/v1/admin/usage/pricing",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "usage_stats",
+    "path": "/v1/admin/usage/stats",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "approval_request",
+    "path": "/v1/approvals/request",
+    "response_model": "Approval"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "approval_get",
+    "path": "/v1/approvals/{approval_id}",
+    "response_model": "Approval"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "approval_decide",
+    "path": "/v1/approvals/{approval_id}",
+    "response_model": "Approval"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "async_tool_register",
+    "path": "/v1/async_tools",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "async_tools_pending_cancels",
+    "path": "/v1/async_tools/pending_cancels",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "async_tool_finish",
+    "path": "/v1/async_tools/{async_id}/finish",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "attachment_file_legacy",
+    "path": "/v1/attachments/file",
+    "response_model": ""
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "upload_attachment",
+    "path": "/v1/attachments/upload",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "synthesize_audio",
+    "path": "/v1/audio/synthesize",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "transcribe_audio",
+    "path": "/v1/audio/transcribe",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_config",
+    "path": "/v1/config",
+    "response_model": "AppConfigPublic"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_channels",
+    "path": "/v1/config/channels",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "pull_channel_models",
+    "path": "/v1/config/channels/models",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "delete_channel",
+    "path": "/v1/config/channels/{channel_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "upsert_channel",
+    "path": "/v1/config/channels/{channel_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_fallbacks",
+    "path": "/v1/config/fallbacks",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "set_main_model",
+    "path": "/v1/config/main-model",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_mimo_audio_config",
+    "path": "/v1/config/mimo-audio",
+    "response_model": "MimoAudioConfigPublic"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "update_mimo_audio_config",
+    "path": "/v1/config/mimo-audio",
+    "response_model": "MimoAudioConfigPublic"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_mimo_audio_config_secret",
+    "path": "/v1/config/mimo-audio/secret",
+    "response_model": "MimoAudioConfigSecret"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "set_model_vision",
+    "path": "/v1/config/model-vision",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_node_model",
+    "path": "/v1/config/node-models/{node_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "reload_config",
+    "path": "/v1/config/reload",
+    "response_model": "ConfigReloadOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "conversation_reset",
+    "path": "/v1/conversations/reset",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "engine_register",
+    "path": "/v1/engine/register",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "global_events",
+    "path": "/v1/events",
+    "response_model": "list[Event]"
+   },
+   {
+    "auth": "public",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "health",
+    "path": "/v1/health",
+    "response_model": "HealthOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "inbound",
+    "path": "/v1/inbound",
+    "response_model": "InboundMessageOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "inbound_next",
+    "path": "/v1/inbound/next",
+    "response_model": "InboundWorkItem"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "inbound_ack",
+    "path": "/v1/inbound/{inbound_seq}/ack",
+    "response_model": "InboundAckOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "ops_request",
+    "path": "/v1/ops/request",
+    "response_model": "OpRequestOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_registered_plugins",
+    "path": "/v1/plugins",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "name": "_serve_static",
+    "path": "/v1/plugins/knowledge_inject/web/{file_path:path}",
+    "response_model": ""
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "name": "_serve_static",
+    "path": "/v1/plugins/mcp/web/{file_path:path}",
+    "response_model": ""
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "remote_call_create",
+    "path": "/v1/remote/calls",
+    "response_model": "RemoteCallCreateOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "remote_call_cancel",
+    "path": "/v1/remote/calls/{call_id}/cancel",
+    "response_model": "RemoteCallCancelOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "remote_call_result",
+    "path": "/v1/remote/calls/{call_id}/result",
+    "response_model": "RemoteCallResultOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "remote_tools",
+    "path": "/v1/remote/tools",
+    "response_model": "RemoteToolsOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_sessions",
+    "path": "/v1/sessions",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "get_or_create_session",
+    "path": "/v1/sessions/get_or_create",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "delete_session",
+    "path": "/v1/sessions/{session_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_active_node",
+    "path": "/v1/sessions/{session_id}/active_node",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_async_tool_result",
+    "path": "/v1/sessions/{session_id}/async_tool_result",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_cancel",
+    "path": "/v1/sessions/{session_id}/cancel",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_cancel_clear",
+    "path": "/v1/sessions/{session_id}/cancel/clear",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_cancel_active_tasks",
+    "path": "/v1/sessions/{session_id}/cancel_active_tasks",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_cancelled",
+    "path": "/v1/sessions/{session_id}/cancelled",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_children",
+    "path": "/v1/sessions/{session_id}/children",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_compact",
+    "path": "/v1/sessions/{session_id}/compact",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_context_window",
+    "path": "/v1/sessions/{session_id}/context_window",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_events",
+    "path": "/v1/sessions/{session_id}/events",
+    "response_model": "list[Event]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_event",
+    "path": "/v1/sessions/{session_id}/events",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_file",
+    "path": "/v1/sessions/{session_id}/file",
+    "response_model": ""
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_history",
+    "path": "/v1/sessions/{session_id}/history",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_messages",
+    "path": "/v1/sessions/{session_id}/messages",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_outbound",
+    "path": "/v1/sessions/{session_id}/outbound",
+    "response_model": "OutboundMessageOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_pending_approvals",
+    "path": "/v1/sessions/{session_id}/pending_approvals",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "session_provider_override_delete",
+    "path": "/v1/sessions/{session_id}/provider_override",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_provider_override_get",
+    "path": "/v1/sessions/{session_id}/provider_override",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "session_provider_override_put",
+    "path": "/v1/sessions/{session_id}/provider_override",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "retry_session_inbound",
+    "path": "/v1/sessions/{session_id}/retry",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_running_tasks",
+    "path": "/v1/sessions/{session_id}/running_tasks",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_switch_node",
+    "path": "/v1/sessions/{session_id}/switch_node",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_task_by_node",
+    "path": "/v1/sessions/{session_id}/tasks/by-node/{node_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "session_workspace_delete",
+    "path": "/v1/sessions/{session_id}/workspace",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_workspace_get",
+    "path": "/v1/sessions/{session_id}/workspace",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "session_workspace_put",
+    "path": "/v1/sessions/{session_id}/workspace",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "ws_closed_4003",
+    "kind": "ws",
+    "methods": [],
+    "name": "session_ws",
+    "path": "/v1/sessions/{session_id}/ws"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "global_task_by_node",
+    "path": "/v1/tasks/active-by-node/{node_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "dispatch_async",
+    "path": "/v1/tasks/dispatch-async",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "task_next",
+    "path": "/v1/tasks/next",
+    "response_model": "Task"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "task_cancel",
+    "path": "/v1/tasks/{task_id}/cancel",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "task_cancelled",
+    "path": "/v1/tasks/{task_id}/cancelled",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "task_complete",
+    "path": "/v1/tasks/{task_id}/complete",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "task_preempt",
+    "path": "/v1/tasks/{task_id}/preempt",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "task_preempt_consumed",
+    "path": "/v1/tasks/{task_id}/preempt_consumed",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "task_preempted",
+    "path": "/v1/tasks/{task_id}/preempted",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "renew_lease",
+    "path": "/v1/tasks/{task_id}/renew_lease",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "tools_reload_trigger",
+    "path": "/v1/tools/reload",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "tools_reload_seq",
+    "path": "/v1/tools/reload-seq",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "workspace_tree",
+    "path": "/v1/workspace/tree",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "ws_closed_4003",
+    "kind": "ws",
+    "methods": [],
+    "name": "global_ws",
+    "path": "/v1/ws"
+   },
+   {
+    "auth": "ws_worker_hello",
+    "kind": "ws",
+    "methods": [],
+    "name": "worker_ws",
+    "path": "/v1/ws/worker"
+   },
+   {
+    "auth": "public",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "_web_trailing_slash",
+    "path": "/web",
+    "response_model": null
+   },
+   {
+    "auth": "public",
+    "kind": "mount",
+    "methods": [],
+    "name": "web",
+    "path": "/web"
+   }
+  ]
+ },
+ "web_admin": {
+  "auth_exempt_paths": [
+   "/v1/admin/auth/login",
+   "/v1/admin/auth/setup",
+   "/v1/admin/auth/status",
+   "/v1/health"
+  ],
+  "match_order": [
+   {
+    "order": [
+     "http POST /v1/approvals/request",
+     "http POST /v1/approvals/{approval_id}"
+    ],
+    "probe": "POST /v1/approvals/request"
+   }
+  ],
+  "middleware": [
+   "BaseHTTPMiddleware"
+  ],
+  "plugin_routes": [
+   "DELETE /v1/admin/config/memory/entry",
+   "DELETE /v1/admin/config/skills/{name}",
+   "GET /v1/admin/config/mcp-clients",
+   "GET /v1/admin/config/mcp-clients/raw",
+   "GET /v1/admin/config/memory",
+   "GET /v1/admin/config/memory/raw",
+   "GET /v1/admin/config/skill_pins",
+   "GET /v1/admin/config/skills",
+   "GET /v1/admin/config/skills/{name}/raw",
+   "GET /v1/plugins/knowledge_inject/web/{file_path:path}",
+   "GET /v1/plugins/mcp/web/{file_path:path}",
+   "POST /v1/admin/config/skills",
+   "POST /v1/sessions/{session_id}/retry",
+   "PUT /v1/admin/config/mcp-clients/raw",
+   "PUT /v1/admin/config/memory/raw",
+   "PUT /v1/admin/config/skill_pins",
+   "PUT /v1/admin/config/skills/{name}/raw"
+  ],
+  "routes": [
+   {
+    "auth": "public",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "_admin_trailing_slash",
+    "path": "/admin",
+    "response_model": null
+   },
+   {
+    "auth": "public",
+    "kind": "mount",
+    "methods": [],
+    "name": "admin",
+    "path": "/admin"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "admin_async_tools",
+    "path": "/v1/admin/async_tools",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "admin_async_tool_cancel",
+    "path": "/v1/admin/async_tools/{async_id}/cancel",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "admin_auth_change_password",
+    "path": "/v1/admin/auth/change-password",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "admin_auth_check",
+    "path": "/v1/admin/auth/check",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "public",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "admin_auth_login",
+    "path": "/v1/admin/auth/login",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "revoke",
+    "path": "/v1/admin/auth/panel-session",
+    "response_model": ""
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "issue",
+    "path": "/v1/admin/auth/panel-session",
+    "response_model": ""
+   },
+   {
+    "auth": "public",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "admin_auth_setup",
+    "path": "/v1/admin/auth/setup",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "public",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "admin_auth_status",
+    "path": "/v1/admin/auth/status",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "all_tool_names",
+    "path": "/v1/admin/config/all-tool-names",
+    "response_model": "list[str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_config_raw",
+    "path": "/v1/admin/config/config/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_config_raw",
+    "path": "/v1/admin/config/config/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_mcp_clients_endpoint",
+    "path": "/v1/admin/config/mcp-clients",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_mcp_clients_raw_endpoint",
+    "path": "/v1/admin/config/mcp-clients/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_mcp_clients_raw_endpoint",
+    "path": "/v1/admin/config/mcp-clients/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "_memory_list_route",
+    "path": "/v1/admin/config/memory",
+    "response_model": "Any"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "_memory_delete_route",
+    "path": "/v1/admin/config/memory/entry",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "_memory_raw_route",
+    "path": "/v1/admin/config/memory/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "_memory_raw_put_route",
+    "path": "/v1/admin/config/memory/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_nodes",
+    "path": "/v1/admin/config/nodes",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "create_node",
+    "path": "/v1/admin/config/nodes",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "delete_node",
+    "path": "/v1/admin/config/nodes/{node_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_node_raw",
+    "path": "/v1/admin/config/nodes/{node_id}/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_node_raw",
+    "path": "/v1/admin/config/nodes/{node_id}/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_policy",
+    "path": "/v1/admin/config/policy/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_policy",
+    "path": "/v1/admin/config/policy/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_runtime",
+    "path": "/v1/admin/config/runtime/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_runtime",
+    "path": "/v1/admin/config/runtime/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_schedules",
+    "path": "/v1/admin/config/schedules/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_schedules",
+    "path": "/v1/admin/config/schedules/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "_skill_pins_get_route",
+    "path": "/v1/admin/config/skill_pins",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "_skill_pins_put_route",
+    "path": "/v1/admin/config/skill_pins",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "_skills_list_route",
+    "path": "/v1/admin/config/skills",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "_skills_create_route",
+    "path": "/v1/admin/config/skills",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "_skills_delete_route",
+    "path": "/v1/admin/config/skills/{name}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "_skills_raw_route",
+    "path": "/v1/admin/config/skills/{name}/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "_skills_update_route",
+    "path": "/v1/admin/config/skills/{name}/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_tools",
+    "path": "/v1/admin/config/tools",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "create_tool",
+    "path": "/v1/admin/config/tools",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "delete_tool",
+    "path": "/v1/admin/config/tools/{name}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_tool_raw",
+    "path": "/v1/admin/config/tools/{name}/raw",
+    "response_model": "dict[str, str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_tool_raw",
+    "path": "/v1/admin/config/tools/{name}/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "admin_remote_workers",
+    "path": "/v1/admin/remote/workers",
+    "response_model": "list[RemoteWorkerInfo]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "admin_restart",
+    "path": "/v1/admin/restart",
+    "response_model": "RestartOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "admin_state",
+    "path": "/v1/admin/state",
+    "response_model": "AdminStateOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "admin_active_tasks",
+    "path": "/v1/admin/tasks/active",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "usage_pricing",
+    "path": "/v1/admin/usage/pricing",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "update_usage_pricing",
+    "path": "/v1/admin/usage/pricing",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "usage_stats",
+    "path": "/v1/admin/usage/stats",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "approval_request",
+    "path": "/v1/approvals/request",
+    "response_model": "Approval"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "approval_get",
+    "path": "/v1/approvals/{approval_id}",
+    "response_model": "Approval"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "approval_decide",
+    "path": "/v1/approvals/{approval_id}",
+    "response_model": "Approval"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "async_tool_register",
+    "path": "/v1/async_tools",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "async_tools_pending_cancels",
+    "path": "/v1/async_tools/pending_cancels",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "async_tool_finish",
+    "path": "/v1/async_tools/{async_id}/finish",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "attachment_file_legacy",
+    "path": "/v1/attachments/file",
+    "response_model": ""
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "upload_attachment",
+    "path": "/v1/attachments/upload",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "synthesize_audio",
+    "path": "/v1/audio/synthesize",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "transcribe_audio",
+    "path": "/v1/audio/transcribe",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_config",
+    "path": "/v1/config",
+    "response_model": "AppConfigPublic"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_channels",
+    "path": "/v1/config/channels",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "pull_channel_models",
+    "path": "/v1/config/channels/models",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "delete_channel",
+    "path": "/v1/config/channels/{channel_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "upsert_channel",
+    "path": "/v1/config/channels/{channel_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_fallbacks",
+    "path": "/v1/config/fallbacks",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "set_main_model",
+    "path": "/v1/config/main-model",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_mimo_audio_config",
+    "path": "/v1/config/mimo-audio",
+    "response_model": "MimoAudioConfigPublic"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "update_mimo_audio_config",
+    "path": "/v1/config/mimo-audio",
+    "response_model": "MimoAudioConfigPublic"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_mimo_audio_config_secret",
+    "path": "/v1/config/mimo-audio/secret",
+    "response_model": "MimoAudioConfigSecret"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "set_model_vision",
+    "path": "/v1/config/model-vision",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_node_model",
+    "path": "/v1/config/node-models/{node_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "reload_config",
+    "path": "/v1/config/reload",
+    "response_model": "ConfigReloadOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "conversation_reset",
+    "path": "/v1/conversations/reset",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "engine_register",
+    "path": "/v1/engine/register",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "global_events",
+    "path": "/v1/events",
+    "response_model": "list[Event]"
+   },
+   {
+    "auth": "public",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "health",
+    "path": "/v1/health",
+    "response_model": "HealthOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "inbound",
+    "path": "/v1/inbound",
+    "response_model": "InboundMessageOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "inbound_next",
+    "path": "/v1/inbound/next",
+    "response_model": "InboundWorkItem"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "inbound_ack",
+    "path": "/v1/inbound/{inbound_seq}/ack",
+    "response_model": "InboundAckOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "ops_request",
+    "path": "/v1/ops/request",
+    "response_model": "OpRequestOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_registered_plugins",
+    "path": "/v1/plugins",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "name": "_serve_static",
+    "path": "/v1/plugins/knowledge_inject/web/{file_path:path}",
+    "response_model": ""
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET",
+     "HEAD"
+    ],
+    "name": "_serve_static",
+    "path": "/v1/plugins/mcp/web/{file_path:path}",
+    "response_model": ""
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "remote_call_create",
+    "path": "/v1/remote/calls",
+    "response_model": "RemoteCallCreateOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "remote_call_cancel",
+    "path": "/v1/remote/calls/{call_id}/cancel",
+    "response_model": "RemoteCallCancelOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "remote_call_result",
+    "path": "/v1/remote/calls/{call_id}/result",
+    "response_model": "RemoteCallResultOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "remote_tools",
+    "path": "/v1/remote/tools",
+    "response_model": "RemoteToolsOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_sessions",
+    "path": "/v1/sessions",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "get_or_create_session",
+    "path": "/v1/sessions/get_or_create",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "delete_session",
+    "path": "/v1/sessions/{session_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_active_node",
+    "path": "/v1/sessions/{session_id}/active_node",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_async_tool_result",
+    "path": "/v1/sessions/{session_id}/async_tool_result",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_cancel",
+    "path": "/v1/sessions/{session_id}/cancel",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_cancel_clear",
+    "path": "/v1/sessions/{session_id}/cancel/clear",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_cancel_active_tasks",
+    "path": "/v1/sessions/{session_id}/cancel_active_tasks",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_cancelled",
+    "path": "/v1/sessions/{session_id}/cancelled",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_children",
+    "path": "/v1/sessions/{session_id}/children",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_compact",
+    "path": "/v1/sessions/{session_id}/compact",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_context_window",
+    "path": "/v1/sessions/{session_id}/context_window",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_events",
+    "path": "/v1/sessions/{session_id}/events",
+    "response_model": "list[Event]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_event",
+    "path": "/v1/sessions/{session_id}/events",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_file",
+    "path": "/v1/sessions/{session_id}/file",
+    "response_model": ""
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_history",
+    "path": "/v1/sessions/{session_id}/history",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_messages",
+    "path": "/v1/sessions/{session_id}/messages",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_outbound",
+    "path": "/v1/sessions/{session_id}/outbound",
+    "response_model": "OutboundMessageOut"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_pending_approvals",
+    "path": "/v1/sessions/{session_id}/pending_approvals",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "session_provider_override_delete",
+    "path": "/v1/sessions/{session_id}/provider_override",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_provider_override_get",
+    "path": "/v1/sessions/{session_id}/provider_override",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "session_provider_override_put",
+    "path": "/v1/sessions/{session_id}/provider_override",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "retry_session_inbound",
+    "path": "/v1/sessions/{session_id}/retry",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_running_tasks",
+    "path": "/v1/sessions/{session_id}/running_tasks",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "session_switch_node",
+    "path": "/v1/sessions/{session_id}/switch_node",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_task_by_node",
+    "path": "/v1/sessions/{session_id}/tasks/by-node/{node_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "session_workspace_delete",
+    "path": "/v1/sessions/{session_id}/workspace",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "session_workspace_get",
+    "path": "/v1/sessions/{session_id}/workspace",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "session_workspace_put",
+    "path": "/v1/sessions/{session_id}/workspace",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "ws_closed_4003",
+    "kind": "ws",
+    "methods": [],
+    "name": "session_ws",
+    "path": "/v1/sessions/{session_id}/ws"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "global_task_by_node",
+    "path": "/v1/tasks/active-by-node/{node_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "dispatch_async",
+    "path": "/v1/tasks/dispatch-async",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "task_next",
+    "path": "/v1/tasks/next",
+    "response_model": "Task"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "task_cancel",
+    "path": "/v1/tasks/{task_id}/cancel",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "task_cancelled",
+    "path": "/v1/tasks/{task_id}/cancelled",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "task_complete",
+    "path": "/v1/tasks/{task_id}/complete",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "task_preempt",
+    "path": "/v1/tasks/{task_id}/preempt",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "task_preempt_consumed",
+    "path": "/v1/tasks/{task_id}/preempt_consumed",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "task_preempted",
+    "path": "/v1/tasks/{task_id}/preempted",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "renew_lease",
+    "path": "/v1/tasks/{task_id}/renew_lease",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "tools_reload_trigger",
+    "path": "/v1/tools/reload",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "tools_reload_seq",
+    "path": "/v1/tools/reload-seq",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "workspace_tree",
+    "path": "/v1/workspace/tree",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "ws_closed_4003",
+    "kind": "ws",
+    "methods": [],
+    "name": "global_ws",
+    "path": "/v1/ws"
+   },
+   {
+    "auth": "ws_worker_hello",
+    "kind": "ws",
+    "methods": [],
+    "name": "worker_ws",
+    "path": "/v1/ws/worker"
+   },
+   {
+    "auth": "public",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "_web_trailing_slash",
+    "path": "/web",
+    "response_model": null
+   },
+   {
+    "auth": "public",
+    "kind": "mount",
+    "methods": [],
+    "name": "web",
+    "path": "/web"
+   }
+  ]
+ }
+}

@@ -1,0 +1,7243 @@
+{
+ "components": {
+  "schemas": {
+   "AdminStateOut": {
+    "properties": {
+     "approvals": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Approvals",
+      "type": "object"
+     },
+     "engine_runtime": {
+      "additionalProperties": true,
+      "title": "Engine Runtime",
+      "type": "object"
+     },
+     "pending_approvals": {
+      "items": {
+       "$ref": "#/components/schemas/Approval"
+      },
+      "title": "Pending Approvals",
+      "type": "array"
+     },
+     "sessions": {
+      "title": "Sessions",
+      "type": "integer"
+     },
+     "tasks": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Tasks",
+      "type": "object"
+     }
+    },
+    "required": [
+     "sessions",
+     "approvals"
+    ],
+    "title": "AdminStateOut",
+    "type": "object"
+   },
+   "AppConfigPublic": {
+    "properties": {
+     "channels": {
+      "items": {
+       "$ref": "#/components/schemas/ChannelSummary"
+      },
+      "title": "Channels",
+      "type": "array"
+     },
+     "main_model": {
+      "default": "",
+      "title": "Main Model",
+      "type": "string"
+     },
+     "mimo_audio": {
+      "$ref": "#/components/schemas/MimoAudioConfigPublic"
+     },
+     "version": {
+      "default": 1,
+      "title": "Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "mimo_audio"
+    ],
+    "title": "AppConfigPublic",
+    "type": "object"
+   },
+   "Approval": {
+    "properties": {
+     "approval_id": {
+      "title": "Approval Id",
+      "type": "string"
+     },
+     "comment": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Comment"
+     },
+     "decided_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Decided At"
+     },
+     "decision": {
+      "anyOf": [
+       {
+        "enum": [
+         "allow",
+         "deny"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Decision"
+     },
+     "details": {
+      "additionalProperties": true,
+      "title": "Details",
+      "type": "object"
+     },
+     "fingerprint": {
+      "title": "Fingerprint",
+      "type": "string"
+     },
+     "node_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Node Id"
+     },
+     "operation": {
+      "title": "Operation",
+      "type": "string"
+     },
+     "origin": {
+      "additionalProperties": true,
+      "title": "Origin",
+      "type": "object"
+     },
+     "requested_at": {
+      "format": "date-time",
+      "title": "Requested At",
+      "type": "string"
+     },
+     "session_id": {
+      "title": "Session Id",
+      "type": "string"
+     },
+     "status": {
+      "$ref": "#/components/schemas/ApprovalStatus"
+     },
+     "task_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Task Id"
+     },
+     "tool_call_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tool Call Id"
+     },
+     "trust_level": {
+      "default": "",
+      "title": "Trust Level",
+      "type": "string"
+     }
+    },
+    "required": [
+     "approval_id",
+     "session_id",
+     "operation",
+     "status",
+     "fingerprint",
+     "requested_at"
+    ],
+    "title": "Approval",
+    "type": "object"
+   },
+   "ApprovalDecisionIn": {
+    "properties": {
+     "comment": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Comment"
+     },
+     "decision": {
+      "enum": [
+       "allow",
+       "deny"
+      ],
+      "title": "Decision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "decision"
+    ],
+    "title": "ApprovalDecisionIn",
+    "type": "object"
+   },
+   "ApprovalRequestIn": {
+    "properties": {
+     "details": {
+      "additionalProperties": true,
+      "title": "Details",
+      "type": "object"
+     },
+     "node_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Node Id"
+     },
+     "operation": {
+      "title": "Operation",
+      "type": "string"
+     },
+     "session_id": {
+      "title": "Session Id",
+      "type": "string"
+     },
+     "task_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Task Id"
+     },
+     "tool_call_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tool Call Id"
+     }
+    },
+    "required": [
+     "session_id",
+     "operation"
+    ],
+    "title": "ApprovalRequestIn",
+    "type": "object"
+   },
+   "ApprovalStatus": {
+    "enum": [
+     "pending",
+     "allowed",
+     "denied"
+    ],
+    "title": "ApprovalStatus",
+    "type": "string"
+   },
+   "Body_transcribe_audio_v1_audio_transcribe_post": {
+    "properties": {
+     "file": {
+      "contentMediaType": "application/octet-stream",
+      "title": "File",
+      "type": "string"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "title": "Body_transcribe_audio_v1_audio_transcribe_post",
+    "type": "object"
+   },
+   "Body_upload_attachment_v1_attachments_upload_post": {
+    "properties": {
+     "file": {
+      "contentMediaType": "application/octet-stream",
+      "title": "File",
+      "type": "string"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "title": "Body_upload_attachment_v1_attachments_upload_post",
+    "type": "object"
+   },
+   "ChannelModelsIn": {
+    "description": "拉取模型列表：已保存渠道用 channel；表单草稿用 type/base_url/api_key（api_key 空时取 channel 的）",
+    "properties": {
+     "api_key": {
+      "default": "",
+      "title": "Api Key",
+      "type": "string"
+     },
+     "base_url": {
+      "default": "",
+      "title": "Base Url",
+      "type": "string"
+     },
+     "channel": {
+      "default": "",
+      "title": "Channel",
+      "type": "string"
+     },
+     "type": {
+      "default": "",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "title": "ChannelModelsIn",
+    "type": "object"
+   },
+   "ChannelRefUpdateIn": {
+    "description": "node_models.<node>；None 保持不变，空字符串清除",
+    "properties": {
+     "channel": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Channel"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     }
+    },
+    "title": "ChannelRefUpdateIn",
+    "type": "object"
+   },
+   "ChannelSummary": {
+    "description": "渠道方案摘要（不含密钥）",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "model": {
+      "default": "",
+      "title": "Model",
+      "type": "string"
+     },
+     "name": {
+      "default": "",
+      "title": "Name",
+      "type": "string"
+     },
+     "type": {
+      "default": "",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "title": "ChannelSummary",
+    "type": "object"
+   },
+   "ChannelUpdateIn": {
+    "description": "新建/更新渠道（部分更新）；api_key 留空保留原值；enabled=False 关闭该角色",
+    "properties": {
+     "api_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Api Key"
+     },
+     "base_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Base Url"
+     },
+     "clear_api_key": {
+      "default": false,
+      "title": "Clear Api Key",
+      "type": "boolean"
+     },
+     "copy_key_from": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Copy Key From"
+     },
+     "enabled": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Enabled"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "type": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Type"
+     }
+    },
+    "title": "ChannelUpdateIn",
+    "type": "object"
+   },
+   "ConfigReloadOut": {
+    "properties": {
+     "config": {
+      "$ref": "#/components/schemas/AppConfigPublic"
+     },
+     "ok": {
+      "default": true,
+      "title": "Ok",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "config"
+    ],
+    "title": "ConfigReloadOut",
+    "type": "object"
+   },
+   "CreatePayload": {
+    "properties": {
+     "content": {
+      "title": "Content",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "content"
+    ],
+    "title": "CreatePayload",
+    "type": "object"
+   },
+   "Event": {
+    "properties": {
+     "component": {
+      "title": "Component",
+      "type": "string"
+     },
+     "event_id": {
+      "title": "Event Id",
+      "type": "string"
+     },
+     "payload": {
+      "additionalProperties": true,
+      "title": "Payload",
+      "type": "object"
+     },
+     "run_id": {
+      "title": "Run Id",
+      "type": "string"
+     },
+     "schema_version": {
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+     },
+     "seq": {
+      "title": "Seq",
+      "type": "integer"
+     },
+     "session_id": {
+      "title": "Session Id",
+      "type": "string"
+     },
+     "ts": {
+      "format": "date-time",
+      "title": "Ts",
+      "type": "string"
+     },
+     "type": {
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "seq",
+     "event_id",
+     "ts",
+     "run_id",
+     "session_id",
+     "component",
+     "type"
+    ],
+    "title": "Event",
+    "type": "object"
+   },
+   "FallbacksUpdateIn": {
+    "description": "备用链路顺序（渠道 id 列表）",
+    "properties": {
+     "fallbacks": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Fallbacks",
+      "type": "array"
+     }
+    },
+    "required": [
+     "fallbacks"
+    ],
+    "title": "FallbacksUpdateIn",
+    "type": "object"
+   },
+   "HTTPValidationError": {
+    "properties": {
+     "detail": {
+      "items": {
+       "$ref": "#/components/schemas/ValidationError"
+      },
+      "title": "Detail",
+      "type": "array"
+     }
+    },
+    "title": "HTTPValidationError",
+    "type": "object"
+   },
+   "HealthOut": {
+    "properties": {
+     "run_id": {
+      "title": "Run Id",
+      "type": "string"
+     },
+     "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
+     },
+     "status": {
+      "const": "ok",
+      "default": "ok",
+      "title": "Status",
+      "type": "string"
+     },
+     "uptime_seconds": {
+      "title": "Uptime Seconds",
+      "type": "number"
+     },
+     "workspace_root": {
+      "default": "",
+      "title": "Workspace Root",
+      "type": "string"
+     }
+    },
+    "required": [
+     "run_id",
+     "started_at",
+     "uptime_seconds"
+    ],
+    "title": "HealthOut",
+    "type": "object"
+   },
+   "InboundAckIn": {
+    "properties": {
+     "worker_id": {
+      "title": "Worker Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "worker_id"
+    ],
+    "title": "InboundAckIn",
+    "type": "object"
+   },
+   "InboundAckOut": {
+    "properties": {
+     "ok": {
+      "default": true,
+      "title": "Ok",
+      "type": "boolean"
+     }
+    },
+    "title": "InboundAckOut",
+    "type": "object"
+   },
+   "InboundMessageIn": {
+    "properties": {
+     "attachments": {
+      "anyOf": [
+       {
+        "items": {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Attachments"
+     },
+     "channel": {
+      "default": "cli",
+      "title": "Channel",
+      "type": "string"
+     },
+     "conversation_key": {
+      "title": "Conversation Key",
+      "type": "string"
+     },
+     "dispatch_context_mode": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dispatch Context Mode"
+     },
+     "dispatch_fork_from_session": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dispatch Fork From Session"
+     },
+     "dispatch_origin": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dispatch Origin"
+     },
+     "entry_node_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Entry Node Id"
+     },
+     "message_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Message Id"
+     },
+     "platform_auth": {
+      "additionalProperties": true,
+      "title": "Platform Auth",
+      "type": "object"
+     },
+     "provider_override": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provider Override"
+     },
+     "route_hints": {
+      "additionalProperties": true,
+      "title": "Route Hints",
+      "type": "object"
+     },
+     "session_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Session Id"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     },
+     "use_branch": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Use Branch"
+     },
+     "use_context": {
+      "default": true,
+      "title": "Use Context",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "conversation_key",
+     "text"
+    ],
+    "title": "InboundMessageIn",
+    "type": "object"
+   },
+   "InboundMessageOut": {
+    "properties": {
+     "accepted": {
+      "default": true,
+      "title": "Accepted",
+      "type": "boolean"
+     },
+     "inbound_seq": {
+      "default": 0,
+      "title": "Inbound Seq",
+      "type": "integer"
+     },
+     "session_id": {
+      "title": "Session Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "session_id"
+    ],
+    "title": "InboundMessageOut",
+    "type": "object"
+   },
+   "InboundWorkItem": {
+    "properties": {
+     "attachments": {
+      "anyOf": [
+       {
+        "items": {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Attachments"
+     },
+     "channel": {
+      "default": "cli",
+      "title": "Channel",
+      "type": "string"
+     },
+     "conversation_key": {
+      "title": "Conversation Key",
+      "type": "string"
+     },
+     "entry_node_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Entry Node Id"
+     },
+     "inbound_seq": {
+      "title": "Inbound Seq",
+      "type": "integer"
+     },
+     "message_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Message Id"
+     },
+     "session_id": {
+      "title": "Session Id",
+      "type": "string"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     },
+     "use_context": {
+      "default": true,
+      "title": "Use Context",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "inbound_seq",
+     "session_id",
+     "conversation_key",
+     "text"
+    ],
+    "title": "InboundWorkItem",
+    "type": "object"
+   },
+   "MainModelIn": {
+    "description": "修改主模型（聊天命令用）",
+    "properties": {
+     "model": {
+      "title": "Model",
+      "type": "string"
+     }
+    },
+    "required": [
+     "model"
+    ],
+    "title": "MainModelIn",
+    "type": "object"
+   },
+   "MimoAudioConfigPublic": {
+    "properties": {
+     "api_key": {
+      "title": "Api Key",
+      "type": "string"
+     },
+     "api_key_present": {
+      "title": "Api Key Present",
+      "type": "boolean"
+     },
+     "asr_language": {
+      "title": "Asr Language",
+      "type": "string"
+     },
+     "asr_model": {
+      "title": "Asr Model",
+      "type": "string"
+     },
+     "asr_path": {
+      "title": "Asr Path",
+      "type": "string"
+     },
+     "base_url": {
+      "title": "Base Url",
+      "type": "string"
+     },
+     "ffmpeg_path": {
+      "title": "Ffmpeg Path",
+      "type": "string"
+     },
+     "timeout": {
+      "title": "Timeout",
+      "type": "string"
+     },
+     "tts_format": {
+      "title": "Tts Format",
+      "type": "string"
+     },
+     "tts_model": {
+      "title": "Tts Model",
+      "type": "string"
+     },
+     "tts_path": {
+      "title": "Tts Path",
+      "type": "string"
+     },
+     "tts_voice": {
+      "title": "Tts Voice",
+      "type": "string"
+     }
+    },
+    "required": [
+     "base_url",
+     "api_key_present",
+     "api_key",
+     "asr_path",
+     "asr_model",
+     "asr_language",
+     "tts_path",
+     "tts_model",
+     "tts_voice",
+     "tts_format",
+     "timeout",
+     "ffmpeg_path"
+    ],
+    "title": "MimoAudioConfigPublic",
+    "type": "object"
+   },
+   "MimoAudioConfigSecret": {
+    "properties": {
+     "api_key": {
+      "default": "",
+      "title": "Api Key",
+      "type": "string"
+     },
+     "asr_language": {
+      "default": "auto",
+      "title": "Asr Language",
+      "type": "string"
+     },
+     "asr_model": {
+      "default": "mimo-v2.5-asr",
+      "title": "Asr Model",
+      "type": "string"
+     },
+     "asr_path": {
+      "default": "/v1/chat/completions",
+      "title": "Asr Path",
+      "type": "string"
+     },
+     "base_url": {
+      "default": "https://api.xiaomimimo.com",
+      "title": "Base Url",
+      "type": "string"
+     },
+     "ffmpeg_path": {
+      "default": "",
+      "title": "Ffmpeg Path",
+      "type": "string"
+     },
+     "timeout": {
+      "default": "60",
+      "title": "Timeout",
+      "type": "string"
+     },
+     "tts_format": {
+      "default": "wav",
+      "title": "Tts Format",
+      "type": "string"
+     },
+     "tts_model": {
+      "default": "mimo-v2.5-tts",
+      "title": "Tts Model",
+      "type": "string"
+     },
+     "tts_path": {
+      "default": "/v1/chat/completions",
+      "title": "Tts Path",
+      "type": "string"
+     },
+     "tts_voice": {
+      "default": "mimo_default",
+      "title": "Tts Voice",
+      "type": "string"
+     }
+    },
+    "title": "MimoAudioConfigSecret",
+    "type": "object"
+   },
+   "MimoAudioConfigUpdateIn": {
+    "properties": {
+     "api_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Api Key"
+     },
+     "asr_language": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Asr Language"
+     },
+     "asr_model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Asr Model"
+     },
+     "asr_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Asr Path"
+     },
+     "base_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Base Url"
+     },
+     "ffmpeg_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ffmpeg Path"
+     },
+     "timeout": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Timeout"
+     },
+     "tts_format": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tts Format"
+     },
+     "tts_model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tts Model"
+     },
+     "tts_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tts Path"
+     },
+     "tts_voice": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tts Voice"
+     }
+    },
+    "title": "MimoAudioConfigUpdateIn",
+    "type": "object"
+   },
+   "ModelVisionIn": {
+    "description": "设置模型是否可识图（model_capabilities.<model>.vision）",
+    "properties": {
+     "model": {
+      "title": "Model",
+      "type": "string"
+     },
+     "vision": {
+      "title": "Vision",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "model",
+     "vision"
+    ],
+    "title": "ModelVisionIn",
+    "type": "object"
+   },
+   "NodeCreate": {
+    "properties": {
+     "content": {
+      "title": "Content",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "content"
+    ],
+    "title": "NodeCreate",
+    "type": "object"
+   },
+   "OpRequestIn": {
+    "properties": {
+     "node_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Node Id"
+     },
+     "op": {
+      "title": "Op",
+      "type": "string"
+     },
+     "parameters": {
+      "additionalProperties": true,
+      "title": "Parameters",
+      "type": "object"
+     },
+     "session_id": {
+      "title": "Session Id",
+      "type": "string"
+     },
+     "task_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Task Id"
+     },
+     "tool_call_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tool Call Id"
+     },
+     "workspace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Workspace"
+     }
+    },
+    "required": [
+     "session_id",
+     "op"
+    ],
+    "title": "OpRequestIn",
+    "type": "object"
+   },
+   "OpRequestOut": {
+    "properties": {
+     "approval_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Approval Id"
+     },
+     "reason": {
+      "title": "Reason",
+      "type": "string"
+     },
+     "safety_level": {
+      "$ref": "#/components/schemas/SafetyLevel"
+     },
+     "trust_level": {
+      "default": "",
+      "title": "Trust Level",
+      "type": "string"
+     }
+    },
+    "required": [
+     "safety_level",
+     "reason"
+    ],
+    "title": "OpRequestOut",
+    "type": "object"
+   },
+   "OutboundMessageIn": {
+    "properties": {
+     "attachments": {
+      "anyOf": [
+       {
+        "items": {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Attachments"
+     },
+     "llm_request_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Llm Request Id"
+     },
+     "source_inbound_seq": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Inbound Seq"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "text"
+    ],
+    "title": "OutboundMessageIn",
+    "type": "object"
+   },
+   "OutboundMessageOut": {
+    "properties": {
+     "ok": {
+      "default": true,
+      "title": "Ok",
+      "type": "boolean"
+     }
+    },
+    "title": "OutboundMessageOut",
+    "type": "object"
+   },
+   "PanelEntry": {
+    "properties": {
+     "entry": {
+      "maxLength": 2048,
+      "minLength": 1,
+      "title": "Entry",
+      "type": "string"
+     }
+    },
+    "required": [
+     "entry"
+    ],
+    "title": "PanelEntry",
+    "type": "object"
+   },
+   "RawContent": {
+    "properties": {
+     "content": {
+      "title": "Content",
+      "type": "string"
+     }
+    },
+    "required": [
+     "content"
+    ],
+    "title": "RawContent",
+    "type": "object"
+   },
+   "RemoteCallCancelIn": {
+    "properties": {
+     "reason": {
+      "default": "task cancelled",
+      "title": "Reason",
+      "type": "string"
+     }
+    },
+    "title": "RemoteCallCancelIn",
+    "type": "object"
+   },
+   "RemoteCallCancelOut": {
+    "properties": {
+     "call_id": {
+      "title": "Call Id",
+      "type": "string"
+     },
+     "ok": {
+      "default": true,
+      "title": "Ok",
+      "type": "boolean"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "call_id",
+     "status"
+    ],
+    "title": "RemoteCallCancelOut",
+    "type": "object"
+   },
+   "RemoteCallCreateIn": {
+    "properties": {
+     "arguments": {
+      "additionalProperties": true,
+      "title": "Arguments",
+      "type": "object"
+     },
+     "context": {
+      "additionalProperties": true,
+      "title": "Context",
+      "type": "object"
+     },
+     "registered_name": {
+      "title": "Registered Name",
+      "type": "string"
+     },
+     "timeout_sec": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Timeout Sec"
+     }
+    },
+    "required": [
+     "registered_name"
+    ],
+    "title": "RemoteCallCreateIn",
+    "type": "object"
+   },
+   "RemoteCallCreateOut": {
+    "properties": {
+     "call_id": {
+      "title": "Call Id",
+      "type": "string"
+     },
+     "ok": {
+      "default": true,
+      "title": "Ok",
+      "type": "boolean"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "worker_id": {
+      "title": "Worker Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "call_id",
+     "worker_id",
+     "status"
+    ],
+    "title": "RemoteCallCreateOut",
+    "type": "object"
+   },
+   "RemoteCallResultOut": {
+    "properties": {
+     "attachments": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Attachments",
+      "type": "array"
+     },
+     "call_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Call Id"
+     },
+     "cancelled": {
+      "default": false,
+      "title": "Cancelled",
+      "type": "boolean"
+     },
+     "data": {
+      "additionalProperties": true,
+      "title": "Data",
+      "type": "object"
+     },
+     "elapsed_ms": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Elapsed Ms"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "ok": {
+      "default": true,
+      "title": "Ok",
+      "type": "boolean"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "worker_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Worker Id"
+     }
+    },
+    "required": [
+     "status"
+    ],
+    "title": "RemoteCallResultOut",
+    "type": "object"
+   },
+   "RemoteToolInfo": {
+    "properties": {
+     "description": {
+      "title": "Description",
+      "type": "string"
+     },
+     "input_schema": {
+      "additionalProperties": true,
+      "title": "Input Schema",
+      "type": "object"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "remote": {
+      "additionalProperties": true,
+      "title": "Remote",
+      "type": "object"
+     },
+     "timeout_sec": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Timeout Sec"
+     }
+    },
+    "required": [
+     "name",
+     "description"
+    ],
+    "title": "RemoteToolInfo",
+    "type": "object"
+   },
+   "RemoteToolsOut": {
+    "properties": {
+     "ok": {
+      "default": true,
+      "title": "Ok",
+      "type": "boolean"
+     },
+     "tools": {
+      "items": {
+       "$ref": "#/components/schemas/RemoteToolInfo"
+      },
+      "title": "Tools",
+      "type": "array"
+     }
+    },
+    "title": "RemoteToolsOut",
+    "type": "object"
+   },
+   "RemoteWorkerInfo": {
+    "properties": {
+     "capabilities": {
+      "additionalProperties": true,
+      "title": "Capabilities",
+      "type": "object"
+     },
+     "connected_at": {
+      "format": "date-time",
+      "title": "Connected At",
+      "type": "string"
+     },
+     "connection_id": {
+      "title": "Connection Id",
+      "type": "string"
+     },
+     "last_seen_at": {
+      "format": "date-time",
+      "title": "Last Seen At",
+      "type": "string"
+     },
+     "load": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Load"
+     },
+     "max_concurrency": {
+      "default": 1,
+      "title": "Max Concurrency",
+      "type": "integer"
+     },
+     "namespace": {
+      "default": "",
+      "title": "Namespace",
+      "type": "string"
+     },
+     "running_calls": {
+      "default": 0,
+      "title": "Running Calls",
+      "type": "integer"
+     },
+     "stale": {
+      "default": false,
+      "title": "Stale",
+      "type": "boolean"
+     },
+     "tools": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Tools",
+      "type": "array"
+     },
+     "worker_id": {
+      "title": "Worker Id",
+      "type": "string"
+     },
+     "worker_name": {
+      "default": "",
+      "title": "Worker Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "connection_id",
+     "worker_id",
+     "connected_at",
+     "last_seen_at"
+    ],
+    "title": "RemoteWorkerInfo",
+    "type": "object"
+   },
+   "RestartIn": {
+    "properties": {
+     "approval_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Approval Id"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     },
+     "session_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Session Id"
+     },
+     "target": {
+      "enum": [
+       "engine",
+       "all"
+      ],
+      "title": "Target",
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ],
+    "title": "RestartIn",
+    "type": "object"
+   },
+   "RestartOut": {
+    "properties": {
+     "scheduled": {
+      "title": "Scheduled",
+      "type": "boolean"
+     },
+     "target": {
+      "title": "Target",
+      "type": "string"
+     }
+    },
+    "required": [
+     "scheduled",
+     "target"
+    ],
+    "title": "RestartOut",
+    "type": "object"
+   },
+   "SafetyLevel": {
+    "enum": [
+     "auto",
+     "approval_required",
+     "deny"
+    ],
+    "title": "SafetyLevel",
+    "type": "string"
+   },
+   "SessionEventIn": {
+    "properties": {
+     "payload": {
+      "additionalProperties": true,
+      "title": "Payload",
+      "type": "object"
+     },
+     "type": {
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type"
+    ],
+    "title": "SessionEventIn",
+    "type": "object"
+   },
+   "SkillPinsPayload": {
+    "properties": {
+     "pinned": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Pinned",
+      "type": "array"
+     },
+     "session_id": {
+      "title": "Session Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "session_id"
+    ],
+    "title": "SkillPinsPayload",
+    "type": "object"
+   },
+   "Task": {
+    "properties": {
+     "batch_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Batch Id"
+     },
+     "batch_index": {
+      "default": 0,
+      "title": "Batch Index",
+      "type": "integer"
+     },
+     "caller_task_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Caller Task Id"
+     },
+     "cancel_requested": {
+      "default": false,
+      "title": "Cancel Requested",
+      "type": "boolean"
+     },
+     "continuation": {
+      "additionalProperties": true,
+      "title": "Continuation",
+      "type": "object"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "current_detail": {
+      "default": "",
+      "title": "Current Detail",
+      "type": "string"
+     },
+     "current_phase": {
+      "default": "",
+      "title": "Current Phase",
+      "type": "string"
+     },
+     "input": {
+      "additionalProperties": true,
+      "title": "Input",
+      "type": "object"
+     },
+     "kind": {
+      "$ref": "#/components/schemas/TaskKind"
+     },
+     "last_activity_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Activity At"
+     },
+     "lease_expires_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Lease Expires At"
+     },
+     "node_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Node Id"
+     },
+     "output_chain_depth": {
+      "default": 0,
+      "title": "Output Chain Depth",
+      "type": "integer"
+     },
+     "output_chain_entry_task_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Output Chain Entry Task Id"
+     },
+     "output_chain_path": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Output Chain Path",
+      "type": "array"
+     },
+     "output_chain_source_dispatch_origin": {
+      "additionalProperties": true,
+      "title": "Output Chain Source Dispatch Origin",
+      "type": "object"
+     },
+     "output_chain_source_session_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Output Chain Source Session Id"
+     },
+     "output_chain_source_task_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Output Chain Source Task Id"
+     },
+     "preempt_attachments": {
+      "items": {},
+      "title": "Preempt Attachments",
+      "type": "array"
+     },
+     "preempt_message": {
+      "default": "",
+      "title": "Preempt Message",
+      "type": "string"
+     },
+     "preempt_requested": {
+      "default": false,
+      "title": "Preempt Requested",
+      "type": "boolean"
+     },
+     "preempted_context_ref": {
+      "default": "",
+      "title": "Preempted Context Ref",
+      "type": "string"
+     },
+     "result": {
+      "additionalProperties": true,
+      "title": "Result",
+      "type": "object"
+     },
+     "session_generation": {
+      "default": 1,
+      "title": "Session Generation",
+      "type": "integer"
+     },
+     "session_id": {
+      "title": "Session Id",
+      "type": "string"
+     },
+     "source_inbound_seq": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Inbound Seq"
+     },
+     "status": {
+      "$ref": "#/components/schemas/TaskStatus",
+      "default": "pending"
+     },
+     "task_id": {
+      "title": "Task Id",
+      "type": "string"
+     },
+     "tool_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tool Name"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     },
+     "waiting_for_task_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Waiting For Task Id"
+     },
+     "worker_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Worker Id"
+     }
+    },
+    "required": [
+     "task_id",
+     "session_id",
+     "kind",
+     "created_at",
+     "updated_at"
+    ],
+    "title": "Task",
+    "type": "object"
+   },
+   "TaskCompleteIn": {
+    "properties": {
+     "result": {
+      "additionalProperties": true,
+      "title": "Result",
+      "type": "object"
+     },
+     "worker_id": {
+      "title": "Worker Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "worker_id"
+    ],
+    "title": "TaskCompleteIn",
+    "type": "object"
+   },
+   "TaskKind": {
+    "enum": [
+     "node",
+     "tool"
+    ],
+    "title": "TaskKind",
+    "type": "string"
+   },
+   "TaskStatus": {
+    "enum": [
+     "pending",
+     "running",
+     "completed",
+     "failed",
+     "suspended",
+     "cancelled"
+    ],
+    "title": "TaskStatus",
+    "type": "string"
+   },
+   "ValidationError": {
+    "properties": {
+     "ctx": {
+      "title": "Context",
+      "type": "object"
+     },
+     "input": {
+      "title": "Input"
+     },
+     "loc": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "integer"
+        }
+       ]
+      },
+      "title": "Location",
+      "type": "array"
+     },
+     "msg": {
+      "title": "Message",
+      "type": "string"
+     },
+     "type": {
+      "title": "Error Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "loc",
+     "msg",
+     "type"
+    ],
+    "title": "ValidationError",
+    "type": "object"
+   }
+  }
+ },
+ "paths": {
+  "/v1/admin/async_tools": {
+   "get": {
+    "description": "Admin 查询：当前全部异步工具条目（含 running/lost/done/failed/cancelled）。",
+    "operationId": "admin_async_tools_v1_admin_async_tools_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "title": "Response Admin Async Tools V1 Admin Async Tools Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Admin Async Tools"
+   }
+  },
+  "/v1/admin/async_tools/{async_id}/cancel": {
+   "post": {
+    "description": "Admin 请求取消一个 running 的异步工具；engine 轮询消费。",
+    "operationId": "admin_async_tool_cancel_v1_admin_async_tools__async_id__cancel_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "async_id",
+      "required": true,
+      "schema": {
+       "title": "Async Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Admin Async Tool Cancel V1 Admin Async Tools  Async Id  Cancel Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Admin Async Tool Cancel"
+   }
+  },
+  "/v1/admin/auth/change-password": {
+   "post": {
+    "operationId": "admin_auth_change_password_v1_admin_auth_change_password_post",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Admin Auth Change Password V1 Admin Auth Change Password Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Admin Auth Change Password"
+   }
+  },
+  "/v1/admin/auth/check": {
+   "get": {
+    "operationId": "admin_auth_check_v1_admin_auth_check_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Admin Auth Check V1 Admin Auth Check Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Admin Auth Check"
+   }
+  },
+  "/v1/admin/auth/login": {
+   "post": {
+    "operationId": "admin_auth_login_v1_admin_auth_login_post",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Admin Auth Login V1 Admin Auth Login Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Admin Auth Login"
+   }
+  },
+  "/v1/admin/auth/panel-session": {
+   "delete": {
+    "operationId": "revoke_v1_admin_auth_panel_session_delete",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Revoke"
+   },
+   "post": {
+    "operationId": "issue_v1_admin_auth_panel_session_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PanelEntry"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Issue"
+   }
+  },
+  "/v1/admin/auth/setup": {
+   "post": {
+    "operationId": "admin_auth_setup_v1_admin_auth_setup_post",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Admin Auth Setup V1 Admin Auth Setup Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Admin Auth Setup"
+   }
+  },
+  "/v1/admin/auth/status": {
+   "get": {
+    "operationId": "admin_auth_status_v1_admin_auth_status_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Admin Auth Status V1 Admin Auth Status Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Admin Auth Status"
+   }
+  },
+  "/v1/admin/config/all-tool-names": {
+   "get": {
+    "operationId": "all_tool_names_v1_admin_config_all_tool_names_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "type": "string"
+         },
+         "title": "Response All Tool Names V1 Admin Config All Tool Names Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "All Tool Names"
+   }
+  },
+  "/v1/admin/config/config/raw": {
+   "get": {
+    "operationId": "get_config_raw_v1_admin_config_config_raw_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "title": "Response Get Config Raw V1 Admin Config Config Raw Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Get Config Raw"
+   },
+   "put": {
+    "operationId": "update_config_raw_v1_admin_config_config_raw_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RawContent"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Update Config Raw V1 Admin Config Config Raw Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Update Config Raw"
+   }
+  },
+  "/v1/admin/config/mcp-clients": {
+   "get": {
+    "operationId": "list_mcp_clients_endpoint_v1_admin_config_mcp_clients_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "title": "Response List Mcp Clients Endpoint V1 Admin Config Mcp Clients Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Mcp Clients Endpoint"
+   }
+  },
+  "/v1/admin/config/mcp-clients/raw": {
+   "get": {
+    "operationId": "get_mcp_clients_raw_endpoint_v1_admin_config_mcp_clients_raw_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "title": "Response Get Mcp Clients Raw Endpoint V1 Admin Config Mcp Clients Raw Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Get Mcp Clients Raw Endpoint"
+   },
+   "put": {
+    "operationId": "update_mcp_clients_raw_endpoint_v1_admin_config_mcp_clients_raw_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RawContent"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Update Mcp Clients Raw Endpoint V1 Admin Config Mcp Clients Raw Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Update Mcp Clients Raw Endpoint"
+   }
+  },
+  "/v1/admin/config/memory": {
+   "get": {
+    "operationId": "_memory_list_route_v1_admin_config_memory_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "title": "Response  Memory List Route V1 Admin Config Memory Get"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": " Memory List Route"
+   }
+  },
+  "/v1/admin/config/memory/entry": {
+   "delete": {
+    "operationId": "_memory_delete_route_v1_admin_config_memory_entry_delete",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "ns",
+      "required": false,
+      "schema": {
+       "default": "",
+       "title": "Ns",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "book",
+      "required": false,
+      "schema": {
+       "default": "",
+       "title": "Book",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "id",
+      "required": false,
+      "schema": {
+       "default": "",
+       "title": "Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response  Memory Delete Route V1 Admin Config Memory Entry Delete",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": " Memory Delete Route"
+   }
+  },
+  "/v1/admin/config/memory/raw": {
+   "get": {
+    "operationId": "_memory_raw_route_v1_admin_config_memory_raw_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "ns",
+      "required": false,
+      "schema": {
+       "default": "",
+       "title": "Ns",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "book",
+      "required": false,
+      "schema": {
+       "default": "",
+       "title": "Book",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "title": "Response  Memory Raw Route V1 Admin Config Memory Raw Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": " Memory Raw Route"
+   },
+   "put": {
+    "operationId": "_memory_raw_put_route_v1_admin_config_memory_raw_put",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "ns",
+      "required": false,
+      "schema": {
+       "default": "",
+       "title": "Ns",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "book",
+      "required": false,
+      "schema": {
+       "default": "",
+       "title": "Book",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RawContent"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response  Memory Raw Put Route V1 Admin Config Memory Raw Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": " Memory Raw Put Route"
+   }
+  },
+  "/v1/admin/config/nodes": {
+   "get": {
+    "operationId": "list_nodes_v1_admin_config_nodes_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "title": "Response List Nodes V1 Admin Config Nodes Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Nodes"
+   },
+   "post": {
+    "operationId": "create_node_v1_admin_config_nodes_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NodeCreate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Create Node V1 Admin Config Nodes Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Node"
+   }
+  },
+  "/v1/admin/config/nodes/{node_id}": {
+   "delete": {
+    "operationId": "delete_node_v1_admin_config_nodes__node_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "node_id",
+      "required": true,
+      "schema": {
+       "title": "Node Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Delete Node V1 Admin Config Nodes  Node Id  Delete",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Node"
+   }
+  },
+  "/v1/admin/config/nodes/{node_id}/raw": {
+   "get": {
+    "operationId": "get_node_raw_v1_admin_config_nodes__node_id__raw_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "node_id",
+      "required": true,
+      "schema": {
+       "title": "Node Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "title": "Response Get Node Raw V1 Admin Config Nodes  Node Id  Raw Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Node Raw"
+   },
+   "put": {
+    "operationId": "update_node_raw_v1_admin_config_nodes__node_id__raw_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "node_id",
+      "required": true,
+      "schema": {
+       "title": "Node Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RawContent"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Update Node Raw V1 Admin Config Nodes  Node Id  Raw Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Update Node Raw"
+   }
+  },
+  "/v1/admin/config/policy/raw": {
+   "get": {
+    "operationId": "get_policy_v1_admin_config_policy_raw_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "title": "Response Get Policy V1 Admin Config Policy Raw Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Get Policy"
+   },
+   "put": {
+    "operationId": "update_policy_v1_admin_config_policy_raw_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RawContent"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Update Policy V1 Admin Config Policy Raw Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Update Policy"
+   }
+  },
+  "/v1/admin/config/runtime/raw": {
+   "get": {
+    "operationId": "get_runtime_v1_admin_config_runtime_raw_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "title": "Response Get Runtime V1 Admin Config Runtime Raw Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Get Runtime"
+   },
+   "put": {
+    "operationId": "update_runtime_v1_admin_config_runtime_raw_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RawContent"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Update Runtime V1 Admin Config Runtime Raw Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Update Runtime"
+   }
+  },
+  "/v1/admin/config/schedules/raw": {
+   "get": {
+    "operationId": "get_schedules_v1_admin_config_schedules_raw_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "title": "Response Get Schedules V1 Admin Config Schedules Raw Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Get Schedules"
+   },
+   "put": {
+    "operationId": "update_schedules_v1_admin_config_schedules_raw_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RawContent"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Update Schedules V1 Admin Config Schedules Raw Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Update Schedules"
+   }
+  },
+  "/v1/admin/config/skill_pins": {
+   "get": {
+    "operationId": "_skill_pins_get_route_v1_admin_config_skill_pins_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "session_id",
+      "required": false,
+      "schema": {
+       "default": "",
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response  Skill Pins Get Route V1 Admin Config Skill Pins Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": " Skill Pins Get Route"
+   },
+   "put": {
+    "operationId": "_skill_pins_put_route_v1_admin_config_skill_pins_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SkillPinsPayload"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response  Skill Pins Put Route V1 Admin Config Skill Pins Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": " Skill Pins Put Route"
+   }
+  },
+  "/v1/admin/config/skills": {
+   "get": {
+    "operationId": "_skills_list_route_v1_admin_config_skills_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "title": "Response  Skills List Route V1 Admin Config Skills Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": " Skills List Route"
+   },
+   "post": {
+    "operationId": "_skills_create_route_v1_admin_config_skills_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CreatePayload"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response  Skills Create Route V1 Admin Config Skills Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": " Skills Create Route"
+   }
+  },
+  "/v1/admin/config/skills/{name}": {
+   "delete": {
+    "operationId": "_skills_delete_route_v1_admin_config_skills__name__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response  Skills Delete Route V1 Admin Config Skills  Name  Delete",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": " Skills Delete Route"
+   }
+  },
+  "/v1/admin/config/skills/{name}/raw": {
+   "get": {
+    "operationId": "_skills_raw_route_v1_admin_config_skills__name__raw_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "title": "Response  Skills Raw Route V1 Admin Config Skills  Name  Raw Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": " Skills Raw Route"
+   },
+   "put": {
+    "operationId": "_skills_update_route_v1_admin_config_skills__name__raw_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RawContent"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response  Skills Update Route V1 Admin Config Skills  Name  Raw Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": " Skills Update Route"
+   }
+  },
+  "/v1/admin/config/tools": {
+   "get": {
+    "operationId": "list_tools_v1_admin_config_tools_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "title": "Response List Tools V1 Admin Config Tools Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Tools"
+   },
+   "post": {
+    "operationId": "create_tool_v1_admin_config_tools_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NodeCreate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Create Tool V1 Admin Config Tools Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Tool"
+   }
+  },
+  "/v1/admin/config/tools/{name}": {
+   "delete": {
+    "operationId": "delete_tool_v1_admin_config_tools__name__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Delete Tool V1 Admin Config Tools  Name  Delete",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Tool"
+   }
+  },
+  "/v1/admin/config/tools/{name}/raw": {
+   "get": {
+    "operationId": "get_tool_raw_v1_admin_config_tools__name__raw_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "title": "Response Get Tool Raw V1 Admin Config Tools  Name  Raw Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Tool Raw"
+   },
+   "put": {
+    "operationId": "update_tool_raw_v1_admin_config_tools__name__raw_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RawContent"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Update Tool Raw V1 Admin Config Tools  Name  Raw Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Update Tool Raw"
+   }
+  },
+  "/v1/admin/remote/workers": {
+   "get": {
+    "operationId": "admin_remote_workers_v1_admin_remote_workers_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/RemoteWorkerInfo"
+         },
+         "title": "Response Admin Remote Workers V1 Admin Remote Workers Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Admin Remote Workers"
+   }
+  },
+  "/v1/admin/restart": {
+   "post": {
+    "operationId": "admin_restart_v1_admin_restart_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RestartIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RestartOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Admin Restart"
+   }
+  },
+  "/v1/admin/state": {
+   "get": {
+    "operationId": "admin_state_v1_admin_state_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AdminStateOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Admin State"
+   }
+  },
+  "/v1/admin/tasks/active": {
+   "get": {
+    "operationId": "admin_active_tasks_v1_admin_tasks_active_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "title": "Response Admin Active Tasks V1 Admin Tasks Active Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Admin Active Tasks"
+   }
+  },
+  "/v1/admin/usage/pricing": {
+   "get": {
+    "operationId": "usage_pricing_v1_admin_usage_pricing_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Usage Pricing V1 Admin Usage Pricing Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Usage Pricing"
+   },
+   "post": {
+    "operationId": "update_usage_pricing_v1_admin_usage_pricing_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "title": "Body",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Update Usage Pricing V1 Admin Usage Pricing Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Update Usage Pricing"
+   }
+  },
+  "/v1/admin/usage/stats": {
+   "get": {
+    "operationId": "usage_stats_v1_admin_usage_stats_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "range",
+      "required": false,
+      "schema": {
+       "default": "today",
+       "pattern": "^(today|7d|30d|all)$",
+       "title": "Range",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "tz_offset",
+      "required": false,
+      "schema": {
+       "default": 480,
+       "maximum": 1439,
+       "minimum": -1439,
+       "title": "Tz Offset",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Usage Stats V1 Admin Usage Stats Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Usage Stats"
+   }
+  },
+  "/v1/approvals/request": {
+   "post": {
+    "operationId": "approval_request_v1_approvals_request_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ApprovalRequestIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Approval"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Approval Request"
+   }
+  },
+  "/v1/approvals/{approval_id}": {
+   "get": {
+    "operationId": "approval_get_v1_approvals__approval_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "approval_id",
+      "required": true,
+      "schema": {
+       "title": "Approval Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Approval"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Approval Get"
+   },
+   "post": {
+    "operationId": "approval_decide_v1_approvals__approval_id__post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "approval_id",
+      "required": true,
+      "schema": {
+       "title": "Approval Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ApprovalDecisionIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Approval"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Approval Decide"
+   }
+  },
+  "/v1/async_tools": {
+   "post": {
+    "description": "Engine 调用：登记一个异步工具启动。",
+    "operationId": "async_tool_register_v1_async_tools_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "title": "Body",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Async Tool Register V1 Async Tools Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Async Tool Register"
+   }
+  },
+  "/v1/async_tools/pending_cancels": {
+   "get": {
+    "description": "Engine 轮询：拉取并清空该 worker 的待消费取消队列。内部端点，不鉴权。",
+    "operationId": "async_tools_pending_cancels_v1_async_tools_pending_cancels_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "worker_id",
+      "required": true,
+      "schema": {
+       "title": "Worker Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Async Tools Pending Cancels V1 Async Tools Pending Cancels Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Async Tools Pending Cancels"
+   }
+  },
+  "/v1/async_tools/{async_id}/finish": {
+   "post": {
+    "description": "Engine 调用：标记异步工具完成或失败。",
+    "operationId": "async_tool_finish_v1_async_tools__async_id__finish_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "async_id",
+      "required": true,
+      "schema": {
+       "title": "Async Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "title": "Body",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Async Tool Finish V1 Async Tools  Async Id  Finish Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Async Tool Finish"
+   }
+  },
+  "/v1/attachments/file": {
+   "get": {
+    "description": "Legacy endpoint — redirects to /v1/sessions/{session_id}/file.",
+    "operationId": "attachment_file_legacy_v1_attachments_file_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "path",
+      "required": true,
+      "schema": {
+       "title": "Path",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "session_id",
+      "required": false,
+      "schema": {
+       "default": "",
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Attachment File Legacy"
+   }
+  },
+  "/v1/attachments/upload": {
+   "post": {
+    "description": "Upload a file attachment. Returns path relative to workspace root.",
+    "operationId": "upload_attachment_v1_attachments_upload_post",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "conversation_key",
+      "required": false,
+      "schema": {
+       "default": "default",
+       "title": "Conversation Key",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_upload_attachment_v1_attachments_upload_post"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Upload Attachment V1 Attachments Upload Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Upload Attachment"
+   }
+  },
+  "/v1/audio/synthesize": {
+   "post": {
+    "description": "使用已配置的 TTS 后端，把文本转为音频附件。",
+    "operationId": "synthesize_audio_v1_audio_synthesize_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "title": "Body",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Synthesize Audio V1 Audio Synthesize Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Synthesize Audio"
+   }
+  },
+  "/v1/audio/transcribe": {
+   "post": {
+    "description": "调用 Mimo 语音识别，把音频文件转为文本。",
+    "operationId": "transcribe_audio_v1_audio_transcribe_post",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "language",
+      "required": false,
+      "schema": {
+       "default": "",
+       "title": "Language",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "model",
+      "required": false,
+      "schema": {
+       "default": "",
+       "title": "Model",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_transcribe_audio_v1_audio_transcribe_post"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Transcribe Audio V1 Audio Transcribe Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Transcribe Audio"
+   }
+  },
+  "/v1/config": {
+   "get": {
+    "operationId": "get_config_v1_config_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AppConfigPublic"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Get Config"
+   }
+  },
+  "/v1/config/channels": {
+   "get": {
+    "operationId": "get_channels_v1_config_channels_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Get Channels V1 Config Channels Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Get Channels"
+   }
+  },
+  "/v1/config/channels/models": {
+   "post": {
+    "operationId": "pull_channel_models_v1_config_channels_models_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChannelModelsIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Pull Channel Models V1 Config Channels Models Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Pull Channel Models"
+   }
+  },
+  "/v1/config/channels/{channel_id}": {
+   "delete": {
+    "operationId": "delete_channel_v1_config_channels__channel_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "channel_id",
+      "required": true,
+      "schema": {
+       "title": "Channel Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Delete Channel V1 Config Channels  Channel Id  Delete",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Channel"
+   },
+   "put": {
+    "operationId": "upsert_channel_v1_config_channels__channel_id__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "channel_id",
+      "required": true,
+      "schema": {
+       "title": "Channel Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChannelUpdateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Upsert Channel V1 Config Channels  Channel Id  Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Upsert Channel"
+   }
+  },
+  "/v1/config/fallbacks": {
+   "put": {
+    "operationId": "update_fallbacks_v1_config_fallbacks_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FallbacksUpdateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Update Fallbacks V1 Config Fallbacks Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Update Fallbacks"
+   }
+  },
+  "/v1/config/main-model": {
+   "put": {
+    "description": "Change the main model (used by !model / /切换模型).",
+    "operationId": "set_main_model_v1_config_main_model_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MainModelIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Set Main Model V1 Config Main Model Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Set Main Model"
+   }
+  },
+  "/v1/config/mimo-audio": {
+   "get": {
+    "operationId": "get_mimo_audio_config_v1_config_mimo_audio_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MimoAudioConfigPublic"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Get Mimo Audio Config"
+   },
+   "post": {
+    "operationId": "update_mimo_audio_config_v1_config_mimo_audio_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MimoAudioConfigUpdateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MimoAudioConfigPublic"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Update Mimo Audio Config"
+   }
+  },
+  "/v1/config/mimo-audio/secret": {
+   "get": {
+    "operationId": "get_mimo_audio_config_secret_v1_config_mimo_audio_secret_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MimoAudioConfigSecret"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Get Mimo Audio Config Secret"
+   }
+  },
+  "/v1/config/model-vision": {
+   "put": {
+    "operationId": "set_model_vision_v1_config_model_vision_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ModelVisionIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Set Model Vision V1 Config Model Vision Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Set Model Vision"
+   }
+  },
+  "/v1/config/node-models/{node_id}": {
+   "put": {
+    "operationId": "update_node_model_v1_config_node_models__node_id__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "node_id",
+      "required": true,
+      "schema": {
+       "title": "Node Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChannelRefUpdateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Update Node Model V1 Config Node Models  Node Id  Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Update Node Model"
+   }
+  },
+  "/v1/config/reload": {
+   "post": {
+    "operationId": "reload_config_v1_config_reload_post",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ConfigReloadOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Reload Config"
+   }
+  },
+  "/v1/conversations/reset": {
+   "post": {
+    "description": "Reset a conversation, forcing next message to create a new session.",
+    "operationId": "conversation_reset_v1_conversations_reset_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "title": "Body",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Conversation Reset V1 Conversations Reset Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Conversation Reset"
+   }
+  },
+  "/v1/engine/register": {
+   "post": {
+    "description": "Engine worker registers itself with a generation ID on startup.\n\nDirection 2: triggers cleanup of orphaned tasks from previous generations.\nDirection 2: triggers cleanup of orphaned tasks from previous generations.",
+    "operationId": "engine_register_v1_engine_register_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "title": "Body",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Engine Register V1 Engine Register Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Engine Register"
+   }
+  },
+  "/v1/events": {
+   "get": {
+    "operationId": "global_events_v1_events_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "after_seq",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "minimum": 0,
+       "title": "After Seq",
+       "type": "integer"
+      }
+     },
+     {
+      "description": "comma-separated event types to filter",
+      "in": "query",
+      "name": "types",
+      "required": false,
+      "schema": {
+       "default": "",
+       "description": "comma-separated event types to filter",
+       "title": "Types",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 5000,
+       "maximum": 5000,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/Event"
+         },
+         "title": "Response Global Events V1 Events Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Global Events"
+   }
+  },
+  "/v1/health": {
+   "get": {
+    "operationId": "health_v1_health_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HealthOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Health"
+   }
+  },
+  "/v1/inbound": {
+   "post": {
+    "operationId": "inbound_v1_inbound_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/InboundMessageIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/InboundMessageOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Inbound"
+   }
+  },
+  "/v1/inbound/next": {
+   "get": {
+    "operationId": "inbound_next_v1_inbound_next_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "worker_id",
+      "required": true,
+      "schema": {
+       "minLength": 1,
+       "title": "Worker Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "lease_sec",
+      "required": false,
+      "schema": {
+       "default": 30.0,
+       "maximum": 600.0,
+       "minimum": 1.0,
+       "title": "Lease Sec",
+       "type": "number"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/InboundWorkItem"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Inbound Next"
+   }
+  },
+  "/v1/inbound/{inbound_seq}/ack": {
+   "post": {
+    "operationId": "inbound_ack_v1_inbound__inbound_seq__ack_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "inbound_seq",
+      "required": true,
+      "schema": {
+       "title": "Inbound Seq",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/InboundAckIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/InboundAckOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Inbound Ack"
+   }
+  },
+  "/v1/ops/request": {
+   "post": {
+    "operationId": "ops_request_v1_ops_request_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/OpRequestIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/OpRequestOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Ops Request"
+   }
+  },
+  "/v1/plugins": {
+   "get": {
+    "operationId": "list_registered_plugins_v1_plugins_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response List Registered Plugins V1 Plugins Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Registered Plugins"
+   }
+  },
+  "/v1/remote/calls": {
+   "post": {
+    "operationId": "remote_call_create_v1_remote_calls_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RemoteCallCreateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RemoteCallCreateOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Remote Call Create"
+   }
+  },
+  "/v1/remote/calls/{call_id}/cancel": {
+   "post": {
+    "operationId": "remote_call_cancel_v1_remote_calls__call_id__cancel_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "call_id",
+      "required": true,
+      "schema": {
+       "title": "Call Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RemoteCallCancelIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RemoteCallCancelOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Remote Call Cancel"
+   }
+  },
+  "/v1/remote/calls/{call_id}/result": {
+   "get": {
+    "operationId": "remote_call_result_v1_remote_calls__call_id__result_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "call_id",
+      "required": true,
+      "schema": {
+       "title": "Call Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "wait_sec",
+      "required": false,
+      "schema": {
+       "default": 0.0,
+       "maximum": 30.0,
+       "minimum": 0.0,
+       "title": "Wait Sec",
+       "type": "number"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RemoteCallResultOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Remote Call Result"
+   }
+  },
+  "/v1/remote/tools": {
+   "get": {
+    "operationId": "remote_tools_v1_remote_tools_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RemoteToolsOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Remote Tools"
+   }
+  },
+  "/v1/sessions": {
+   "get": {
+    "description": "List sessions, optionally filtered by channel/type and paginated.",
+    "operationId": "list_sessions_v1_sessions_get",
+    "parameters": [
+     {
+      "description": "Filter by channel (e.g. 'web')",
+      "in": "query",
+      "name": "channel",
+      "required": false,
+      "schema": {
+       "default": "",
+       "description": "Filter by channel (e.g. 'web')",
+       "title": "Channel",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Session type filter; 'web' is shorthand for channel='web'",
+      "in": "query",
+      "name": "type",
+      "required": false,
+      "schema": {
+       "default": "",
+       "description": "Session type filter; 'web' is shorthand for channel='web'",
+       "title": "Type",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 200,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "description": "Pagination offset applied after filtering and sorting",
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "description": "Pagination offset applied after filtering and sorting",
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "title": "Response List Sessions V1 Sessions Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Sessions"
+   }
+  },
+  "/v1/sessions/get_or_create": {
+   "post": {
+    "description": "Get or create a session by channel + conversation_key. No task created.",
+    "operationId": "get_or_create_session_v1_sessions_get_or_create_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "title": "Body",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Get Or Create Session V1 Sessions Get Or Create Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Or Create Session"
+   }
+  },
+  "/v1/sessions/{session_id}": {
+   "delete": {
+    "description": "Delete a session and its conversation store.",
+    "operationId": "delete_session_v1_sessions__session_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Delete Session V1 Sessions  Session Id  Delete",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Session"
+   }
+  },
+  "/v1/sessions/{session_id}/active_node": {
+   "get": {
+    "description": "查询 session 当前实际使用的入口节点，并返回后端解析后的模型渠道。",
+    "operationId": "session_active_node_v1_sessions__session_id__active_node_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Session Active Node V1 Sessions  Session Id  Active Node Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Active Node"
+   }
+  },
+  "/v1/sessions/{session_id}/async_tool_result": {
+   "post": {
+    "description": "Engine 调用：异步工具完成后注入结果到 session。\n\n复用子节点三级回退：preempt running → 标记 suspended → 创建 inbound。",
+    "operationId": "session_async_tool_result_v1_sessions__session_id__async_tool_result_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Session Async Tool Result V1 Sessions  Session Id  Async Tool Result Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Async Tool Result"
+   }
+  },
+  "/v1/sessions/{session_id}/cancel": {
+   "post": {
+    "operationId": "session_cancel_v1_sessions__session_id__cancel_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Session Cancel V1 Sessions  Session Id  Cancel Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Cancel"
+   }
+  },
+  "/v1/sessions/{session_id}/cancel/clear": {
+   "post": {
+    "operationId": "session_cancel_clear_v1_sessions__session_id__cancel_clear_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Session Cancel Clear V1 Sessions  Session Id  Cancel Clear Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Cancel Clear"
+   }
+  },
+  "/v1/sessions/{session_id}/cancel_active_tasks": {
+   "post": {
+    "description": "取消 session 中所有活跃 task。供 AI 工具调用。",
+    "operationId": "session_cancel_active_tasks_v1_sessions__session_id__cancel_active_tasks_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "exclude_task_id",
+      "required": false,
+      "schema": {
+       "default": "",
+       "title": "Exclude Task Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "node_id",
+      "required": false,
+      "schema": {
+       "default": "",
+       "title": "Node Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Session Cancel Active Tasks V1 Sessions  Session Id  Cancel Active Tasks Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Cancel Active Tasks"
+   }
+  },
+  "/v1/sessions/{session_id}/cancelled": {
+   "get": {
+    "operationId": "session_cancelled_v1_sessions__session_id__cancelled_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Session Cancelled V1 Sessions  Session Id  Cancelled Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Cancelled"
+   }
+  },
+  "/v1/sessions/{session_id}/children": {
+   "get": {
+    "description": "Child sessions for a parent session, used by the web frontend refresh path.",
+    "operationId": "session_children_v1_sessions__session_id__children_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "title": "Response Session Children V1 Sessions  Session Id  Children Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Children"
+   }
+  },
+  "/v1/sessions/{session_id}/compact": {
+   "post": {
+    "description": "手动触发上下文压缩。",
+    "operationId": "session_compact_v1_sessions__session_id__compact_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Session Compact V1 Sessions  Session Id  Compact Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Compact"
+   }
+  },
+  "/v1/sessions/{session_id}/context_window": {
+   "get": {
+    "description": "获取 session 当前上下文窗口的 token 用量信息。",
+    "operationId": "session_context_window_v1_sessions__session_id__context_window_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Session Context Window V1 Sessions  Session Id  Context Window Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Context Window"
+   }
+  },
+  "/v1/sessions/{session_id}/events": {
+   "get": {
+    "operationId": "session_events_v1_sessions__session_id__events_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "after_seq",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "minimum": 0,
+       "title": "After Seq",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 5000,
+       "maximum": 5000,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/Event"
+         },
+         "title": "Response Session Events V1 Sessions  Session Id  Events Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Events"
+   },
+   "post": {
+    "operationId": "session_event_v1_sessions__session_id__events_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SessionEventIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Session Event V1 Sessions  Session Id  Events Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Event"
+   }
+  },
+  "/v1/sessions/{session_id}/file": {
+   "get": {
+    "description": "Serve a file scoped to a session's workspace.\n\nSecurity model:\n  1. Admin token required (same as other session endpoints).\n  2. The file must be inside the session's workspace directory,\n     OR inside workspace_root/data/ (attachments, artifacts, temp).\n  3. Paths outside both scopes are rejected with 403.\n\nThis is the single file-serving endpoint for the web frontend and\nfuture IDE plugins. Files are resolved relative to the session's\nworkspace; absolute paths are also accepted but still checked.",
+    "operationId": "session_file_v1_sessions__session_id__file_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "File path (workspace-relative or absolute)",
+      "in": "query",
+      "name": "path",
+      "required": true,
+      "schema": {
+       "description": "File path (workspace-relative or absolute)",
+       "title": "Path",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session File"
+   }
+  },
+  "/v1/sessions/{session_id}/history": {
+   "get": {
+    "description": "Structured message history from ConversationStore (for web frontend).\n\nReturns {messages: [...], total: N, has_more: bool}.\nWhen limit>0, returns a tail-slice window: the last `limit` messages\nstarting from `offset` from the end.",
+    "operationId": "session_history_v1_sessions__session_id__history_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Max messages to return (0=all). Applied after all processing as a tail slice.",
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "description": "Max messages to return (0=all). Applied after all processing as a tail slice.",
+       "maximum": 10000,
+       "minimum": 0,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "description": "Offset from the end. 0=latest page. offset=50,limit=50 returns messages 50-99 from the end.",
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "description": "Offset from the end. 0=latest page. offset=50,limit=50 returns messages 50-99 from the end.",
+       "maximum": 100000,
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     },
+     {
+      "description": "Filter messages by source_task_id",
+      "in": "query",
+      "name": "task_id",
+      "required": false,
+      "schema": {
+       "default": "",
+       "description": "Filter messages by source_task_id",
+       "title": "Task Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Session History V1 Sessions  Session Id  History Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session History"
+   }
+  },
+  "/v1/sessions/{session_id}/messages": {
+   "get": {
+    "operationId": "session_messages_v1_sessions__session_id__messages_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 500,
+       "minimum": 0,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "title": "Response Session Messages V1 Sessions  Session Id  Messages Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Messages"
+   }
+  },
+  "/v1/sessions/{session_id}/outbound": {
+   "post": {
+    "operationId": "session_outbound_v1_sessions__session_id__outbound_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/OutboundMessageIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/OutboundMessageOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Outbound"
+   }
+  },
+  "/v1/sessions/{session_id}/pending_approvals": {
+   "get": {
+    "description": "Pending approvals for a session (including entry branches).",
+    "operationId": "session_pending_approvals_v1_sessions__session_id__pending_approvals_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "title": "Response Session Pending Approvals V1 Sessions  Session Id  Pending Approvals Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Pending Approvals"
+   }
+  },
+  "/v1/sessions/{session_id}/provider_override": {
+   "delete": {
+    "description": "清除 session 级 provider 覆盖配置。",
+    "operationId": "session_provider_override_delete_v1_sessions__session_id__provider_override_delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Session Provider Override Delete V1 Sessions  Session Id  Provider Override Delete",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Provider Override Delete"
+   },
+   "get": {
+    "description": "查询 session 级 provider 覆盖配置。",
+    "operationId": "session_provider_override_get_v1_sessions__session_id__provider_override_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Session Provider Override Get V1 Sessions  Session Id  Provider Override Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Provider Override Get"
+   },
+   "put": {
+    "description": "设置 session 级 provider 覆盖配置。",
+    "operationId": "session_provider_override_put_v1_sessions__session_id__provider_override_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "title": "Body",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Session Provider Override Put V1 Sessions  Session Id  Provider Override Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Provider Override Put"
+   }
+  },
+  "/v1/sessions/{session_id}/retry": {
+   "post": {
+    "description": "重试用户消息：取消活跃任务，截断对话到该消息之前，重新提交。\n\n[2026-08-20] 凭证两种: message_id(JSONL 消息 UUID, 通用) / source_inbound_seq(次选)。\n不依赖内存 _inbound_events / tasks, supervisor 重启后仍可重试任意历史消息。\n[plugin-admin 2026-08-23] 从 api.py 内联端点迁移为 routes face 插件；\n行为逐行保持一致，仅状态来源从闭包 app.state.state 改为 request.app.state.state。",
+    "operationId": "retry_session_inbound_v1_sessions__session_id__retry_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "title": "Body",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Retry Session Inbound V1 Sessions  Session Id  Retry Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Retry Session Inbound"
+   }
+  },
+  "/v1/sessions/{session_id}/running_tasks": {
+   "get": {
+    "description": "Bot 查询当前 session 中 running/pending 状态的 task 列表。\n自动收割 lease 过期超过 grace period 的僵尸 task。\n跳过 session 中存在 pending approval 的 task（等审批不算僵尸）。",
+    "operationId": "session_running_tasks_v1_sessions__session_id__running_tasks_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Session Running Tasks V1 Sessions  Session Id  Running Tasks Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Running Tasks"
+   }
+  },
+  "/v1/sessions/{session_id}/switch_node": {
+   "post": {
+    "description": "AI 或外部调用：设置/清除 session 级入口节点覆盖。",
+    "operationId": "session_switch_node_v1_sessions__session_id__switch_node_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "title": "Body",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Session Switch Node V1 Sessions  Session Id  Switch Node Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Switch Node"
+   }
+  },
+  "/v1/sessions/{session_id}/tasks/by-node/{node_id}": {
+   "get": {
+    "description": "按 node_id 查找 session 中活跃（running/pending）的 task。",
+    "operationId": "session_task_by_node_v1_sessions__session_id__tasks_by_node__node_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "node_id",
+      "required": true,
+      "schema": {
+       "title": "Node Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Session Task By Node V1 Sessions  Session Id  Tasks By Node  Node Id  Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Task By Node"
+   }
+  },
+  "/v1/sessions/{session_id}/workspace": {
+   "delete": {
+    "description": "清除 session 级工作区配置。",
+    "operationId": "session_workspace_delete_v1_sessions__session_id__workspace_delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Session Workspace Delete V1 Sessions  Session Id  Workspace Delete",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Workspace Delete"
+   },
+   "get": {
+    "description": "查询 session 级工作区配置 {name, path}。",
+    "operationId": "session_workspace_get_v1_sessions__session_id__workspace_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Session Workspace Get V1 Sessions  Session Id  Workspace Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Workspace Get"
+   },
+   "put": {
+    "description": "设置 session 级工作区配置 {name, path}。",
+    "operationId": "session_workspace_put_v1_sessions__session_id__workspace_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "title": "Body",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Session Workspace Put V1 Sessions  Session Id  Workspace Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Session Workspace Put"
+   }
+  },
+  "/v1/tasks/active-by-node/{node_id}": {
+   "get": {
+    "description": "[2026-05-28] 全局查找指定 node_id 的活跃任务（running/pending）。\n\n遍历所有任务，不限定 session。用于跨 session 定位持久节点任务。",
+    "operationId": "global_task_by_node_v1_tasks_active_by_node__node_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "node_id",
+      "required": true,
+      "schema": {
+       "title": "Node Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Global Task By Node V1 Tasks Active By Node  Node Id  Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Global Task By Node"
+   }
+  },
+  "/v1/tasks/dispatch-async": {
+   "post": {
+    "description": "异步委派子节点：创建子任务后立即返回 task_id，父任务不挂起。",
+    "operationId": "dispatch_async_v1_tasks_dispatch_async_post",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Dispatch Async V1 Tasks Dispatch Async Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Dispatch Async"
+   }
+  },
+  "/v1/tasks/next": {
+   "get": {
+    "operationId": "task_next_v1_tasks_next_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "worker_id",
+      "required": true,
+      "schema": {
+       "minLength": 1,
+       "title": "Worker Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "lease_sec",
+      "required": false,
+      "schema": {
+       "default": 120.0,
+       "maximum": 3600.0,
+       "minimum": 1.0,
+       "title": "Lease Sec",
+       "type": "number"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Task"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Task Next"
+   }
+  },
+  "/v1/tasks/{task_id}/cancel": {
+   "post": {
+    "description": "取消单个 task 及其所有子任务链。",
+    "operationId": "task_cancel_v1_tasks__task_id__cancel_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "task_id",
+      "required": true,
+      "schema": {
+       "title": "Task Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Task Cancel V1 Tasks  Task Id  Cancel Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Task Cancel"
+   }
+  },
+  "/v1/tasks/{task_id}/cancelled": {
+   "get": {
+    "operationId": "task_cancelled_v1_tasks__task_id__cancelled_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "task_id",
+      "required": true,
+      "schema": {
+       "title": "Task Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Task Cancelled V1 Tasks  Task Id  Cancelled Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Task Cancelled"
+   }
+  },
+  "/v1/tasks/{task_id}/complete": {
+   "post": {
+    "operationId": "task_complete_v1_tasks__task_id__complete_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "task_id",
+      "required": true,
+      "schema": {
+       "title": "Task Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TaskCompleteIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Task Complete V1 Tasks  Task Id  Complete Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Task Complete"
+   }
+  },
+  "/v1/tasks/{task_id}/preempt": {
+   "post": {
+    "description": "Bot 调用：标记单个 task 为 preempt_requested。",
+    "operationId": "task_preempt_v1_tasks__task_id__preempt_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "task_id",
+      "required": true,
+      "schema": {
+       "title": "Task Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Task Preempt V1 Tasks  Task Id  Preempt Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Task Preempt"
+   }
+  },
+  "/v1/tasks/{task_id}/preempt_consumed": {
+   "post": {
+    "description": "Engine 读取完 preempt message 后调用，清空 message 防止重复注入。\n\n[2026-09-13] 可选 body 携带实际消费内容。Why: 无条件全清会丢失消费期间\n并发追加的消息（异步工具结果/子任务回调）。How: engine 传 consumed_message\n与 consumed_attachment_count，旧调用不带 body 时退化为全清保持兼容。",
+    "operationId": "task_preempt_consumed_v1_tasks__task_id__preempt_consumed_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "task_id",
+      "required": true,
+      "schema": {
+       "title": "Task Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Task Preempt Consumed V1 Tasks  Task Id  Preempt Consumed Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Task Preempt Consumed"
+   }
+  },
+  "/v1/tasks/{task_id}/preempted": {
+   "get": {
+    "description": "Engine 查询：task 是否被请求 preempt。",
+    "operationId": "task_preempted_v1_tasks__task_id__preempted_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "task_id",
+      "required": true,
+      "schema": {
+       "title": "Task Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Task Preempted V1 Tasks  Task Id  Preempted Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Task Preempted"
+   }
+  },
+  "/v1/tasks/{task_id}/renew_lease": {
+   "post": {
+    "operationId": "renew_lease_v1_tasks__task_id__renew_lease_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "task_id",
+      "required": true,
+      "schema": {
+       "title": "Task Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": true,
+        "title": "Body",
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Renew Lease V1 Tasks  Task Id  Renew Lease Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Renew Lease"
+   }
+  },
+  "/v1/tools/reload": {
+   "post": {
+    "operationId": "tools_reload_trigger_v1_tools_reload_post",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Tools Reload Trigger V1 Tools Reload Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Tools Reload Trigger"
+   }
+  },
+  "/v1/tools/reload-seq": {
+   "get": {
+    "operationId": "tools_reload_seq_v1_tools_reload_seq_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Tools Reload Seq V1 Tools Reload Seq Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Tools Reload Seq"
+   }
+  },
+  "/v1/workspace/tree": {
+   "get": {
+    "description": "Get workspace file tree. Resolves workspace from session or explicit path.",
+    "operationId": "workspace_tree_v1_workspace_tree_get",
+    "parameters": [
+     {
+      "description": "Session ID to resolve workspace from",
+      "in": "query",
+      "name": "session_id",
+      "required": false,
+      "schema": {
+       "default": "",
+       "description": "Session ID to resolve workspace from",
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Workspace path override (admin only)",
+      "in": "query",
+      "name": "path",
+      "required": false,
+      "schema": {
+       "default": "",
+       "description": "Workspace path override (admin only)",
+       "title": "Path",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Subdirectory within workspace",
+      "in": "query",
+      "name": "sub_path",
+      "required": false,
+      "schema": {
+       "default": "",
+       "description": "Subdirectory within workspace",
+       "title": "Sub Path",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Max depth (1-10)",
+      "in": "query",
+      "name": "depth",
+      "required": false,
+      "schema": {
+       "default": 2,
+       "description": "Max depth (1-10)",
+       "maximum": 10,
+       "minimum": 1,
+       "title": "Depth",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Workspace Tree V1 Workspace Tree Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Workspace Tree"
+   }
+  }
+ }
+}

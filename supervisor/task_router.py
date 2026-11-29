@@ -1070,6 +1070,8 @@ class TaskRouterMixin:
 
     def _route_fail_locked(self, task: Task, action: dict[str, Any]) -> None:
         error = str(action.get("error") or "unknown error").strip()
+        if task.input.get("_output_committed"):
+            return
         # [2026-08-26] 失败落盘：错误同步写入 conversation JSONL（message_type=error）。
         # 此前错误只进 event log（outbound_message），刷新后历史加载时失败轮凭空
         # 消失，schedule 会话更是完全无人可见。写入与 outbound 同一路由 session，
@@ -1206,7 +1208,27 @@ class TaskRouterMixin:
         action_type: str = "",
         delivery_task: Task | None = None,
     ) -> None:
-        """尝试恢复 caller 节点。如果没有 caller，把 fallback_result 输出给用户。"""
+        """尝试恢复 caller 节点。如果没有 caller，把 fallback_result 输出给用户。
+
+        本次完成的输出一旦交付（恢复 caller / 回调 / outbound）即记 _output_committed，
+        路由抛异常后同一 worker 重交时不再重复输出（见 complete_task）。
+        """
+        if task.input.get("_output_committed"):
+            return
+        self._deliver_caller_or_output_locked(
+            task, resume_data, fallback_result, action_type=action_type, delivery_task=delivery_task,
+        )
+        task.input["_output_committed"] = True
+
+    def _deliver_caller_or_output_locked(
+        self,
+        task: Task,
+        resume_data: dict[str, Any],
+        fallback_result: dict[str, Any],
+        *,
+        action_type: str = "",
+        delivery_task: Task | None = None,
+    ) -> None:
         # 优先尝试直接唤醒 suspended 的 caller
         caller_id = (task.caller_task_id or "").strip()
         if caller_id:

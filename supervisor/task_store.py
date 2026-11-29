@@ -898,6 +898,7 @@ class TaskStoreMixin:
                 task.worker_id = wid
                 task.updated_at = now
                 task.lease_expires_at = now + timedelta(seconds=lease_val)
+                task.input.pop("_route_pending", None)
                 self._event_task_snapshot("task_started", task)
                 return task.model_dump(mode="json")
             return None
@@ -911,6 +912,15 @@ class TaskStoreMixin:
             task = self.tasks.get(tid)
             if task is None:
                 return None
+            # 上次完成已记下结果但路由抛异常（engine 收到 500 会重交）：只允许
+            # 同一 worker 用已保存的结果重新路由；已提交的输出由 _output_committed 跳过。
+            route_pending = str(task.input.get("_route_pending") or "")
+            if route_pending:
+                if route_pending != wid:
+                    return None
+                self._route_completed_task_locked(task)
+                task.input.pop("_route_pending", None)
+                return task
             if self._task_terminal(task):
                 return task
             if task.worker_id and task.worker_id != wid and task.lease_expires_at and task.lease_expires_at > _now():
@@ -950,5 +960,8 @@ class TaskStoreMixin:
             # 在任务被裁剪/重启丢失后仍能报终态。见 SupervisorState._mark_child_session_terminal。
             self._mark_child_session_terminal(task)
             self._event_task_snapshot("task_completed", task, component="engine")
+            task.input.pop("_output_committed", None)
+            task.input["_route_pending"] = wid
             self._route_completed_task_locked(task)
+            task.input.pop("_route_pending", None)
             return task

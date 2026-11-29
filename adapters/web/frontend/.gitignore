@@ -3,6 +3,8 @@ node_modules/
 
 # Build output and caches
 dist/
+# 部署时保留的上一版/待切换产物（dist.prev、dist.new 等）
+dist.*/
 .vite/
 coverage/
 *.tsbuildinfo

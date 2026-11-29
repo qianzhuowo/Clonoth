@@ -687,12 +687,13 @@ async def handle_model_command(rt: Any, message: discord.Message, raw_text: str)
                 _prov_resp = await _http.get(f"{_base}/v1/config/channels")
                 if _prov_resp.status_code == 200:
                     _prov = _prov_resp.json()
-                    _fbs = _prov.get("fallbacks", [])
+                    _models = {c.get("id"): c.get("model", "") for c in _prov.get("channels") or []}
+                    _fbs = (_prov.get("fallbacks") or {}).get("main") or []
                     if _fbs:
                         lines.append("")
                         lines.append("🔄 **Fallback chain**")
                         for _i, _fb in enumerate(_fbs):
-                            _fb_label = " / ".join(x for x in (_fb.get("channel", ""), _fb.get("model", "")) if x) or str(_fb)
+                            _fb_label = " / ".join(x for x in (_fb, _models.get(_fb, "")) if x)
                             lines.append(f"{_i + 1}. `{_fb_label}`")
             except Exception:
                 pass

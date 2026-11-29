@@ -205,7 +205,7 @@ def test_fallback_moves_past_a_cooling_channel(tmp_path, sleeps, signals, monkey
     created = {"http://a": FakeProvider([_ok("from a")], model="a-model"),
                "http://b": FakeProvider([_ok("from b")], model="b-model")}
     monkeypatch.setattr(fp.chn, "load_config", lambda root: {})
-    monkeypatch.setattr(fp.chn, "fallback_channels", lambda cfg, root=None: chain)
+    monkeypatch.setattr(fp.chn, "fallback_channels", lambda cfg, role, root=None: chain if role == chn.MAIN else [])
     monkeypatch.setattr(fp, "load_runtime_config", lambda root: {})
 
     def fake_create(rp, *, llm_http, provider_options):

@@ -8,8 +8,10 @@ data/config.yaml::
       - {id: fallback-1, ...}
       - {id: image, ..., enabled: false}  # enabled: false = the role is off, its settings are kept
       - {id: draw, ...}                   # other channels, picked by node_models / draw presets
-    fallbacks:                 # fallback channels, tried in order when the primary request fails
-      - {channel: fallback-1}
+    fallbacks:                 # per role: fallback channels tried in order when its channel fails
+      main: [{channel: fallback-1}]        # every LLM call
+      image: [{channel: image-fallback-1}] # Gemini image generation
+      image_gpt: []                        # GPT image generation
     node_models:               # per-node choice made in the WebUI; empty channel = main
       draw.novelai_planner: {channel: draw}
 
@@ -20,8 +22,8 @@ channel, image / image_gpt are unavailable.
 Every reader (engine, fallback chain, roles, vision, supervisor header, chat
 commands) resolves through this module. ``migrate`` converts earlier layouts
 (top-level provider blocks, ``provider:``, ``active_channel`` + shared schemes
-referenced by ``system_models`` / fallbacks, model fields inside node YAML) once;
-nothing reads an old layout.
+referenced by ``system_models`` / fallbacks, a single ``fallbacks`` list, model fields
+inside node YAML) once; nothing reads an old layout.
 """
 from __future__ import annotations
 
@@ -40,7 +42,7 @@ from clonoth_fs import atomic_write_text, atomic_write_yaml
 OPTION_KEYS = ("reasoning_field", "reasoning_effort", "max_tokens", "max_completion_tokens", "thought_summary", "sticky_session")
 
 MAIN = "main"
-# Role channel id -> label. Fallback channels are listed in ``fallbacks``.
+# Role channel id -> label. Fallback channels are listed per role in ``fallbacks``.
 ROLE_CHANNELS = {
     MAIN: "主模型",
     "vision": "识图模型",
@@ -57,6 +59,19 @@ SYSTEM_NODE_MODEL_SLOTS = {
     "system.turn_summarizer": "summary",
     "system.memory_extractor": "memory",
 }
+# Roles with a fallback chain (``fallbacks.<role>``). A channel sits in at most one chain;
+# role channels never do.
+FALLBACK_ROLES = (MAIN, "image", "image_gpt")
+
+
+def fallback_type_ok(role: str, kind: str) -> bool:
+    """Whether a channel of type ``kind`` can serve ``role``'s chain (the image tools speak one format each)."""
+    kind = str(kind or "").strip().lower()
+    if role == "image":
+        return kind.startswith("gemini")
+    if role == "image_gpt":
+        return kind == "openai"
+    return True
 
 
 class ChannelError(ValueError):
@@ -190,14 +205,26 @@ def apply_session_override(cfg: Mapping[str, Any], channel: Channel, override: M
     return replace(channel, **changes) if changes else channel
 
 
-def fallback_ids(cfg: Mapping[str, Any]) -> list[str]:
-    return [cid for cid, _model in (_ref_of(e) for e in cfg.get("fallbacks") or []) if cid]
+def fallback_entries(cfg: Mapping[str, Any], role: str) -> list[dict[str, Any]]:
+    """The raw entries of ``role``'s chain."""
+    block = cfg.get("fallbacks") if isinstance(cfg, Mapping) else None
+    entries = block.get(role) if isinstance(block, Mapping) else None
+    return [e for e in entries if isinstance(e, dict)] if isinstance(entries, list) else []
 
 
-def fallback_channels(cfg: Mapping[str, Any], *, root: Path | str | None = None) -> list[Channel]:
-    """The fallback chain; missing or switched-off channels are skipped."""
+def fallback_ids(cfg: Mapping[str, Any], role: str) -> list[str]:
+    return [cid for cid, _model in (_ref_of(e) for e in fallback_entries(cfg, role)) if cid]
+
+
+def fallback_role_of(cfg: Mapping[str, Any], channel_id: str) -> str:
+    """The role whose chain lists ``channel_id``; empty when it is in none."""
+    return next((role for role in FALLBACK_ROLES if channel_id in fallback_ids(cfg, role)), "")
+
+
+def fallback_channels(cfg: Mapping[str, Any], role: str, *, root: Path | str | None = None) -> list[Channel]:
+    """``role``'s fallback chain; missing or switched-off channels are skipped."""
     out: list[Channel] = []
-    for entry in cfg.get("fallbacks") or []:
+    for entry in fallback_entries(cfg, role):
         channel_id, _model = _ref_of(entry)
         try:
             ch = get_channel(cfg, channel_id, root=root)
@@ -214,7 +241,7 @@ def role_of(cfg: Mapping[str, Any], channel_id: str) -> str:
     """``main`` / a role name / ``fallback`` / ``other``."""
     if channel_id in ROLE_CHANNELS:
         return channel_id
-    return "fallback" if channel_id in fallback_ids(cfg) else "other"
+    return "fallback" if fallback_role_of(cfg, channel_id) else "other"
 
 
 def references(cfg: Mapping[str, Any], channel_id: str) -> list[str]:
@@ -414,6 +441,9 @@ def migrate(data: Mapping[str, Any], *, root: Path | str | None = None) -> tuple
         changed = True
     if _to_roles(data, root):
         changed = True
+    if isinstance(data.get("fallbacks"), list):  # the single chain becomes the main role's chain
+        data["fallbacks"] = {MAIN: data["fallbacks"]}
+        changed = True
     if not changed:
         return data, False
 
@@ -430,7 +460,7 @@ def _to_roles(data: dict[str, Any], root: Path | str | None) -> bool:
     The active scheme becomes ``main``; a role or fallback that pointed at a scheme gets its
     own copy (with the model it named), so editing one role never changes another.
     """
-    fallbacks = [e for e in (data.get("fallbacks") or []) if isinstance(e, dict)]
+    fallbacks = [e for e in data["fallbacks"] if isinstance(e, dict)] if isinstance(data.get("fallbacks"), list) else []
     if not ("active_channel" in data or "system_models" in data or any("model" in e for e in fallbacks)):
         return False
     chans = [dict(c) for c in channel_list(data)]
@@ -512,7 +542,7 @@ def _to_roles(data: dict[str, Any], root: Path | str | None) -> bool:
             copy_as(src, cid, f"备用链路 {i}", model)
         taken.add(cid)
         chain.append({"channel": cid, **options})
-    if "fallbacks" in data:
+    if isinstance(data.get("fallbacks"), list):
         data["fallbacks"] = chain
 
     nodes = data.get("node_models")

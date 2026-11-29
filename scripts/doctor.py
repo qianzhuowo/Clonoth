@@ -282,10 +282,11 @@ def check_channels(report: Report, cfg: dict[str, Any] | None, nodes: dict[str, 
     for message, owners in sorted(failures.items()):
         report.add("channels.nodes", "error", f"{message}（节点：{', '.join(owners)}）")
         problems += 1
-    for cid in clonoth_channels.fallback_ids(cfg):
-        if cid not in ids:
-            report.add(f"channels.fallback.{cid}", "error", f"备用链路引用的渠道不存在：{cid}")
-            problems += 1
+    for role in clonoth_channels.FALLBACK_ROLES:
+        for cid in clonoth_channels.fallback_ids(cfg, role):
+            if cid not in ids:
+                report.add(f"channels.fallback.{role}.{cid}", "error", f"{role} 备用链路引用的渠道不存在：{cid}")
+                problems += 1
     if not problems:
         report.add("channels", "ok")
 

@@ -28,7 +28,7 @@ def test_reports_missing_delegate_and_unknown_channel(tmp_path):
     (tmp_path / "config.example.yaml").write_text(config, encoding="utf-8")
     (tmp_path / "data").mkdir()
     (tmp_path / "data" / "config.yaml").write_text(
-        config + "node_models:\n  t.lead: {channel: nope}\n", encoding="utf-8")
+        config + "node_models:\n  t.lead: {channel: nope}\nfallbacks:\n  image: [{channel: gone}]\n", encoding="utf-8")
     nodes = tmp_path / "config" / "nodes"
     nodes.mkdir(parents=True)
     (nodes / "t.lead.yaml").write_text(
@@ -40,6 +40,7 @@ def test_reports_missing_delegate_and_unknown_channel(tmp_path):
     assert code == 1
     assert "t.lead" in errors["delegates.t.ghost"]
     assert "渠道不存在：nope" in errors["channels.nodes"] and "t.lead" in errors["channels.nodes"]
+    assert "gone" in errors["channels.fallback.image.gone"]
     # 节点文件不能被 migrate 改写
     assert "delegate_targets" in (nodes / "t.lead.yaml").read_text(encoding="utf-8")
 

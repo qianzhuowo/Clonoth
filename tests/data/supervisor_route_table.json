@@ -695,7 +695,7 @@
      "PUT"
     ],
     "name": "update_fallbacks",
-    "path": "/v1/config/fallbacks",
+    "path": "/v1/config/fallbacks/{role}",
     "response_model": "dict[str, typing.Any]"
    },
    {
@@ -2072,7 +2072,7 @@
      "PUT"
     ],
     "name": "update_fallbacks",
-    "path": "/v1/config/fallbacks",
+    "path": "/v1/config/fallbacks/{role}",
     "response_model": "dict[str, typing.Any]"
    },
    {
@@ -3463,7 +3463,7 @@
      "PUT"
     ],
     "name": "update_fallbacks",
-    "path": "/v1/config/fallbacks",
+    "path": "/v1/config/fallbacks/{role}",
     "response_model": "dict[str, typing.Any]"
    },
    {

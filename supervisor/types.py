@@ -361,7 +361,7 @@ class MainModelIn(BaseModel):
 
 
 class FallbacksUpdateIn(BaseModel):
-    """备用链路顺序（渠道 id 列表）"""
+    """某角色备用链路的顺序（渠道 id 列表）"""
     fallbacks: list[str]
 
 

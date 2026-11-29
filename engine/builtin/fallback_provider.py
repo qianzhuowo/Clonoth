@@ -89,7 +89,7 @@ class FallbackProviderHandler:
         if not workspace_root:
             return None
 
-        fallbacks_raw = chn.fallback_channels(chn.load_config(workspace_root), root=workspace_root)
+        fallbacks_raw = chn.fallback_channels(chn.load_config(workspace_root), chn.MAIN, root=workspace_root)
         if not fallbacks_raw:
             return None
         runtime_cfg = load_runtime_config(workspace_root)

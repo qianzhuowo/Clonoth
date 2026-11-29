@@ -591,7 +591,7 @@
     "type": "object"
    },
    "FallbacksUpdateIn": {
-    "description": "备用链路顺序（渠道 id 列表）",
+    "description": "某角色备用链路的顺序（渠道 id 列表）",
     "properties": {
      "fallbacks": {
       "items": {
@@ -4502,9 +4502,20 @@
     "summary": "Check Channel"
    }
   },
-  "/v1/config/fallbacks": {
+  "/v1/config/fallbacks/{role}": {
    "put": {
-    "operationId": "update_fallbacks_v1_config_fallbacks_put",
+    "operationId": "update_fallbacks_v1_config_fallbacks__role__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "role",
+      "required": true,
+      "schema": {
+       "title": "Role",
+       "type": "string"
+      }
+     }
+    ],
     "requestBody": {
      "content": {
       "application/json": {
@@ -4521,7 +4532,7 @@
        "application/json": {
         "schema": {
          "additionalProperties": true,
-         "title": "Response Update Fallbacks V1 Config Fallbacks Put",
+         "title": "Response Update Fallbacks V1 Config Fallbacks  Role  Put",
          "type": "object"
         }
        }

@@ -18,8 +18,10 @@ _CFG = {
         {"id": "fb", "type": "openai", "base_url": "http://gw/v1", "api_key": "k2", "model": "relay-b/g4", "reasoning_effort": "low"},
         {"id": "fb-off", "type": "openai", "base_url": "http://gw/v1", "api_key": "k3", "model": "x", "enabled": False},
         {"id": "draw", "type": "openai", "base_url": "http://gw/v1", "api_key": "kd", "model": "d"},
+        {"id": "img-fb", "type": "gemini", "base_url": "http://gw/v1beta", "api_key": "k4", "model": "img2"},
     ],
-    "fallbacks": [{"channel": "fb", "max_tokens": 9}, {"channel": "gone"}, {"channel": "fb-off"}],
+    "fallbacks": {"main": [{"channel": "fb", "max_tokens": 9}, {"channel": "gone"}, {"channel": "fb-off"}],
+                  "image": [{"channel": "img-fb"}]},
     "node_models": {"draw.image_gen": {"channel": "draw", "model": "draw-m"}},
 }
 
@@ -43,10 +45,14 @@ def test_roles_switches_nodes_and_fallbacks():
     assert chn.node_channel(_CFG, "system.compactor").id == "main"
     assert (chn.node_channel(_CFG, "draw.image_gen").id, chn.node_channel(_CFG, "draw.image_gen").model) == ("draw", "draw-m")
     assert chn.node_channel(_CFG, "qq.orchestrator").id == "main"
-    chain = chn.fallback_channels(_CFG)
+    chain = chn.fallback_channels(_CFG, "main")
     assert [(c.id, c.model) for c in chain] == [("fb", "relay-b/g4")]
     assert chain[0].options == {"reasoning_effort": "low", "max_tokens": 9}
-    assert [chn.role_of(_CFG, c) for c in ("main", "image", "fb", "draw")] == ["main", "image", "fallback", "other"]
+    assert [c.id for c in chn.fallback_channels(_CFG, "image")] == ["img-fb"]
+    assert chn.fallback_channels(_CFG, "image_gpt") == []
+    assert [chn.fallback_role_of(_CFG, c) for c in ("fb", "img-fb", "draw")] == ["main", "image", ""]
+    assert [chn.role_of(_CFG, c) for c in ("main", "image", "fb", "img-fb", "draw")] == [
+        "main", "image", "fallback", "fallback", "other"]
     assert chn.references(_CFG, "draw") == ["节点模型 draw.image_gen"]
 
 
@@ -109,8 +115,8 @@ def test_migrate_gives_every_role_its_own_channel(tmp_path):
     assert (by_id["summary"]["base_url"], by_id["summary"]["model"]) == ("${OPENAI_BASE_URL}", "deepseek-flash")
     assert (by_id["image_gpt"]["base_url"], by_id["image_gpt"]["model"]) == ("http://img/v1", "gpt-image-2")
     # each fallback is its own channel; the first one takes over the scheme that only served it
-    first, second = (by_id[e["channel"]] for e in data["fallbacks"])
-    assert data["fallbacks"] == [{"channel": first["id"]}, {"channel": second["id"]}]
+    first, second = (by_id[e["channel"]] for e in data["fallbacks"]["main"])
+    assert data["fallbacks"] == {"main": [{"channel": first["id"]}, {"channel": second["id"]}]}
     assert (first["base_url"], first["model"]) == ("${OPENAI_BASE_URL}", "relay-b/g4")
     assert (second["base_url"], second["model"], second["name"]) == ("${OPENAI_BASE_URL}", "relay-a/g4", "备用链路 2")
     # both draw nodes point at one 「绘图分析」 channel; node files lose their model lines
@@ -126,7 +132,7 @@ def test_migrate_gives_every_role_its_own_channel(tmp_path):
     # resolving through the migrated config gives the same endpoints as before
     assert chn.slot_channel(data, "summary", root=tmp_path).api_key == "sk-oa"
     assert chn.node_channel(data, "draw.novelai_planner", root=tmp_path).api_key == "sk-draw"
-    assert [c.model for c in chn.fallback_channels(data, root=tmp_path)] == ["relay-b/g4", "relay-a/g4"]
+    assert [c.model for c in chn.fallback_channels(data, "main", root=tmp_path)] == ["relay-b/g4", "relay-a/g4"]
     again, changed = chn.migrate(data, root=tmp_path)
     assert not changed and again == data
 
@@ -147,9 +153,17 @@ def test_migrate_active_channel_layout(tmp_path):
     assert data["node_models"]["x.node"] == {"channel": "main"}
     assert (by_id["summary"]["base_url"], by_id["summary"]["model"]) == ("u2", "flash")
     assert by_id["image"]["model"] == "relay-a/g"
-    assert data["fallbacks"] == [{"channel": "fallback-1"}, {"channel": "fallback-2"}]
+    assert data["fallbacks"] == {"main": [{"channel": "fallback-1"}, {"channel": "fallback-2"}]}
     assert by_id["fallback-1"]["model"] == "relay-b/g"
     assert (by_id["fallback-2"]["base_url"], by_id["fallback-2"]["model"]) == ("u1", "relay-a/g")
+
+
+def test_migrate_single_chain_becomes_main_chain():
+    cfg = {"version": 1, "channels": [{"id": "main", "type": "openai"}, {"id": "fb", "type": "openai"}],
+           "fallbacks": [{"channel": "fb", "reasoning_effort": "low"}]}
+    data, changed = chn.migrate(cfg)
+    assert changed and data["fallbacks"] == {"main": [{"channel": "fb", "reasoning_effort": "low"}]}
+    assert chn.migrate(data) == (data, False)
 
 
 def test_migrate_empty_config_has_no_default_channel():

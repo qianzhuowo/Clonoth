@@ -1,4 +1,4 @@
-"""/v1/config/channels*、main-model、fallbacks、model-vision、node-models：渠道与模型路由配置（data/config.yaml）。"""
+"""/v1/config/channels*、main-model、fallbacks/{role}、model-vision、node-models：渠道与模型路由配置（data/config.yaml）。"""
 from __future__ import annotations
 
 from pathlib import Path
@@ -126,14 +126,15 @@ async def check_channel(
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.put("/v1/config/fallbacks")
+@router.put("/v1/config/fallbacks/{role}")
 async def update_fallbacks(
+    role: str,
     body: FallbacksUpdateIn,
     cs: ConfigStore = Depends(get_config_store),
     st: SupervisorState = Depends(get_state),
 ) -> dict[str, Any]:
-    out = _config_call(cs.update_fallbacks, body.fallbacks)
-    _log_channel_change(st, "fallbacks")
+    out = _config_call(cs.update_fallbacks, role, body.fallbacks)
+    _log_channel_change(st, f"fallbacks {role}")
     return _channels_out(out)
 
 

@@ -117,7 +117,7 @@ class ConfigStore:
                 })
             return {
                 "channels": channels,
-                "fallbacks": chn.fallback_ids(data),
+                "fallbacks": {role: chn.fallback_ids(data, role) for role in chn.FALLBACK_ROLES},
                 "roles": dict(chn.ROLE_CHANNELS),
                 "node_models": {k: self._ref_public(data, "node_models", k)
                                 for k in (data.get("node_models") or {})},
@@ -186,9 +186,9 @@ class ConfigStore:
             if used:
                 raise ValueError(f"渠道「{channel_id}」正在使用：{'、'.join(used)}；请先改掉这些引用")
             data["channels"] = [c for c in chn.channel_list(data) if str(c["id"]) != channel_id]
-            if "fallbacks" in data:
-                data["fallbacks"] = [e for e in (data.get("fallbacks") or [])
-                                     if not (isinstance(e, dict) and e.get("channel") == channel_id)]
+            if isinstance(data.get("fallbacks"), dict):
+                data["fallbacks"] = {role: [e for e in chn.fallback_entries(data, role) if e.get("channel") != channel_id]
+                                     for role in data["fallbacks"]}
             self._save_raw(data)
             return self.get_channels_public()
 
@@ -210,21 +210,30 @@ class ConfigStore:
 
     # ---- fallbacks / capabilities ----
 
-    def update_fallbacks(self, channel_ids: list[str]) -> dict[str, Any]:
-        """Set the fallback order. Options already on an entry are kept."""
+    def update_fallbacks(self, role: str, channel_ids: list[str]) -> dict[str, Any]:
+        """Set ``role``'s fallback order. Options already on an entry are kept."""
+        role = (role or "").strip()
+        if role not in chn.FALLBACK_ROLES:
+            raise ValueError(f"「{role or '（空）'}」没有备用链路，可选：{'、'.join(chn.FALLBACK_ROLES)}")
         with self._lock:
             data = self._load_raw()
-            ids = {str(c["id"]) for c in chn.channel_list(data)}
-            old = {str(e.get("channel")): e for e in (data.get("fallbacks") or []) if isinstance(e, dict)}
+            types = {str(c["id"]): str(c.get("type") or "") for c in chn.channel_list(data)}
+            old = {str(e.get("channel")): e for e in chn.fallback_entries(data, role)}
             chain: list[dict[str, Any]] = []
             for cid in channel_ids:
                 cid = str(cid or "").strip()
-                if cid not in ids:
+                if cid not in types:
                     raise ValueError(f"备用链路引用了不存在的渠道：{cid or '（空）'}")
                 if cid in chn.ROLE_CHANNELS:
                     raise ValueError(f"「{chn.ROLE_CHANNELS[cid]}」不能当作备用链路")
+                if not chn.fallback_type_ok(role, types[cid]):
+                    raise ValueError(f"渠道「{cid}」的格式 {types[cid] or '（空）'} 不能用作「{chn.ROLE_CHANNELS[role]}」的备用链路")
+                other = chn.fallback_role_of(data, cid)
+                if (other and other != role) or any(e["channel"] == cid for e in chain):
+                    raise ValueError(f"渠道「{cid}」已在「{chn.ROLE_CHANNELS[other or role]}」的备用链路里")
                 chain.append({**old.get(cid, {}), "channel": cid})
-            data["fallbacks"] = chain
+            block = data.get("fallbacks") if isinstance(data.get("fallbacks"), dict) else {}
+            data["fallbacks"] = {**block, role: chain}
             self._save_raw(data)
             return self.get_channels_public()
 

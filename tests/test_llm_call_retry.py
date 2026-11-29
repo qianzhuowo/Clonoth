@@ -206,7 +206,14 @@ def test_fallback_moves_past_a_cooling_channel(tmp_path, sleeps, signals, monkey
                "http://b": FakeProvider([_ok("from b")], model="b-model")}
     monkeypatch.setattr(fp.chn, "load_config", lambda root: {})
     monkeypatch.setattr(fp.chn, "fallback_channels", lambda cfg, root=None: chain)
-    monkeypatch.setattr(fp, "_create_fallback_provider", lambda **kw: created[kw["base_url"]])
+    monkeypatch.setattr(fp, "load_runtime_config", lambda root: {})
+
+    def fake_create(rp, *, llm_http, provider_options):
+        provider = created[rp.base_url]
+        provider.channel_id, provider.cooldown_scope = rp.channel_id, rp.cooldown_scope
+        return provider
+
+    monkeypatch.setattr(fp, "create_provider", fake_create)
 
     primary = _scoped([], scope="main/m")
     ls = make_state(tmp_path, primary, cooldowns=store)
@@ -221,3 +228,28 @@ def test_fallback_moves_past_a_cooling_channel(tmp_path, sleeps, signals, monkey
     assert result is not None and ctx.response.ok and ctx.response.text == "from b"
     assert created["http://a"].calls == 0 and created["http://b"].calls == 1
     assert created["http://b"].cooldown_scope == "fb-b/b-model"
+
+def test_fallback_provider_uses_shared_construction(monkeypatch):
+    """备用渠道与主路径同一构造：runtime 全局 options < 节点 options < 渠道 options，粘性会话随本次会话。"""
+    import clonoth_channels as chn
+    from engine.builtin import fallback_provider as fp
+
+    seen = {}
+
+    def fake_create(rp, *, llm_http, provider_options):
+        seen.update(rp=rp, po=provider_options, http=llm_http)
+        return object()
+
+    monkeypatch.setattr(fp, "create_provider", fake_create)
+    ch = chn.Channel(id="fb", name="", type="openai", base_url="http://fb", api_key="k", model="",
+                     options={"temperature": 0.2, "sticky_session": {"enabled": True}})
+    runtime_cfg = {"providers": {"openai": {"options": {"temperature": 1.0, "timeout_hint": 9}}}}
+    node = SimpleNamespace(provider_options={"reasoning_effort": "low", "timeout_hint": 5})
+    rctx = SimpleNamespace(sticky_session_id="", parent_session_id="parent-1", session_id="child-1")
+    fp._fallback_provider(ch, "orig-model", runtime_cfg=runtime_cfg, node=node, rctx=rctx, llm_http="H")
+
+    rp, po = seen["rp"], seen["po"]
+    assert rp.model == "orig-model" and rp.cooldown_scope == "fb/orig-model" and rp.channel_id == "fb"
+    assert po["temperature"] == 0.2 and po["timeout_hint"] == 5 and po["reasoning_effort"] == "low"
+    assert po["_sticky_session_id"] == "parent-1" and po["_provider_sticky_session"] == {"enabled": True}
+    assert seen["http"] == "H"

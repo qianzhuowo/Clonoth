@@ -29,8 +29,7 @@ from .loop_state import _LoopState, _persist_ctx, _short
 # message_to_llm 反序列化：在发送 LLM 前做格式转换（role 修正 + 内部字段剥离）
 from .tool_format import build_llm_messages, sanitize_control_tool_history
 from ..hooks import HookContext, hook_registry
-from .history_budget import bound_tool_history, get_history_tool_budget
-from ..context_window import meter
+from ..context_window import meter, request_view
 # Phase 1: Signal System — 引入信号总线，用于 LLM 调用的可观测性
 # 在 while True 循环前发射 llm.call.start，在 return resp 前发射 llm.call.end，
 # 在重试路径发射 llm.retry，在不可重试失败时发射 llm.error。
@@ -164,8 +163,8 @@ async def call_provider_once(ls: _LoopState, step: int, provider: Any, *, messag
     call = replace(ls, provider=provider, messages=ls.messages if messages is None else messages,
                    use_stream=ls.use_stream, retry_max=0,
                    replaces_request_id=ls.rctx.current_llm_request_id)
-    # A replacement call does not start another reactive-compaction attempt.
-    call._reactive_compact_done = True
+    # A replacement call does not tighten the request limit again.
+    call._context_tightened = True
     # Image policy of a replacement call follows the replacement model's capability.
     call._replacement_call = True
     try:
@@ -181,12 +180,21 @@ async def call_provider_once(ls: _LoopState, step: int, provider: Any, *, messag
 
 
 async def _llm_messages_for_call(ls: _LoopState) -> list[dict[str, Any]]:
-    """Provider-ready messages: format, apply the image policy, then resolve file:// images.
+    """Provider-ready messages: request view, format, image policy, then file:// images.
 
-    Models that cannot see images get them replaced by vision-model descriptions
-    (engine.vision) before any base64 encoding happens.
+    engine.context_window.request_view keeps the request under the hard limit
+    without touching ls.messages. Models that cannot see images get them replaced
+    by vision-model descriptions (engine.vision) before any base64 encoding happens.
     """
-    formatted = _build_messages_for_provider(ls.messages, ls.formatter, ls.provider)
+    scope = meter.scope_of(ls.provider)
+    meter.restore(scope, ls.messages)
+    view, report = request_view.apply(ls, ls.messages, scope)
+    request_view.task_state(ls)["report"] = report
+    if report is not None and report.changed:
+        await ls.rctx.emit_event("context_request_view", {
+            "node_id": ls.node.id, "task_id": ls.rctx.task_id, **report.event_payload(),
+        })
+    formatted = _build_messages_for_provider(view, ls.formatter, ls.provider)
     model = str(getattr(ls.provider, "model", "") or "")
     if not images_allowed(ls.node, model, ls.rctx.workspace_root,
                           replacement_call=getattr(ls, "_replacement_call", False)):
@@ -194,26 +202,9 @@ async def _llm_messages_for_call(ls: _LoopState) -> list[dict[str, Any]]:
     return prepare_messages_for_llm(formatted, ls.rctx.workspace_root)
 
 
-async def _call_llm_with_retry(ls: _LoopState, step: int):
-    """LLM 调用（含重试）。
-
-    返回值：
-      - ProviderResponse: 正常完成
-      - TaskAction(CANCELLED): 被取消
-      - None: 思考阶段被 preempt 截断，partial message 已丢弃
-    """
-    from engine.builtin.preempt import is_preempt_deferred_for_output_reject
-
-    tools_arg = ls.openai_tools if ls.openai_tools else None
-    # 反序列化方向：先用 build_llm_messages 做格式转换（修正跨模式 role、剥离 _meta 等内部字段），
-    # 再按图片策略处理图片，最后用 prepare_messages_for_llm 解析 file:// → base64。
-    # build_llm_messages 会跳过 _ephemeral 消息（retry hint 等），但保留 _dynamic（动态上下文）。
-    # 注意：不能修改 ls.messages 本身，它是运行时状态。
-    # [2026-10-26] Disabled bound_tool_history in-place truncation of historical tool results:
-    # single-step tool outputs are already capped at creation time by tool_trace.max_inline_chars,
-    # and mutating mid-history tool messages on every step invalidates the Prefix KV Cache.
+async def _request_messages(ls: _LoopState, step: int):
+    """The messages of one provider request, after before_llm_call; or the hook's TaskAction."""
     llm_messages = await _llm_messages_for_call(ls)
-
     # [AutoC 2026-08-24] before_llm_call：请求级消息变换点。
     # Why: @文件引用等内容需要“落库保持字面量、出站前展开”的语义，此前没有
     # 这个时机（before_prompt_build 只在初始组装时触发一次）。How: 在 L2
@@ -238,11 +229,28 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
     _llm_hook_result = await hook_registry.afire("before_llm_call", _llm_hook_ctx)
     if _llm_hook_result.action is not None:
         return _llm_hook_result.action
-    llm_messages = _llm_hook_ctx.messages
+    return _llm_hook_ctx.messages
+
+
+async def _call_llm_with_retry(ls: _LoopState, step: int):
+    """LLM 调用（含重试）。
+
+    返回值：
+      - ProviderResponse: 正常完成
+      - TaskAction(CANCELLED): 被取消
+      - None: 思考阶段被 preempt 截断，partial message 已丢弃
+    """
+    from engine.builtin.preempt import is_preempt_deferred_for_output_reject
+
+    tools_arg = ls.openai_tools if ls.openai_tools else None
+    # 注意：不能修改 ls.messages 本身，它是运行时状态；请求视图、格式转换、
+    # 图片策略都只作用于本次请求的副本。
+    llm_messages = await _request_messages(ls, step)
+    if isinstance(llm_messages, TaskAction):
+        return llm_messages
     # engine.context_window: estimate what is actually sent (after before_llm_call)
     # so the provider's prompt_tokens calibrates the same quantity.
     _ctx_scope = meter.scope_of(ls.provider)
-    meter.restore(_ctx_scope, ls.messages)
     _ctx_est = meter.estimate(llm_messages, tools_arg)
 
     resp = None
@@ -488,7 +496,10 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
         failure = classify(resp)
         if failure is None:
             meter.observe(_ctx_scope, _ctx_est, (resp.usage or {}).get("prompt_tokens"))
-            ls.plugin_data.setdefault("context", {})["request"] = {"est": _ctx_est, "folded": 0, "scope": _ctx_scope}
+            _report = request_view.task_state(ls).get("report")
+            request_view.task_state(ls)["request"] = {
+                "est": _ctx_est, "folded": _report.folded if _report is not None else 0, "scope": _ctx_scope,
+            }
         if _audit is not None:
             await _audit.finish(resp, failure, first_output_ms=deadline.first_output_ms())
         if _scope:
@@ -584,30 +595,21 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
             resp = None
             continue
 
-        # ---------------------------------------------------------------
-        # P5a Reactive Compact: TOO_LONG（413 / context_length_exceeded 等）时，
-        # 剥离旧 tool_result 内容并重试一次，而不是直接报错给用户。
-        # 只尝试一次（_reactive_compact_done 标记），避免无限循环。
-        # ---------------------------------------------------------------
-        if failure is not None and failure.kind == TOO_LONG:
-            if not getattr(ls, '_reactive_compact_done', False):
-                ls._reactive_compact_done = True  # 只尝试一次
-                # 从尾部往前找 tool_result，保留最近 3 个，清除其余
-                from engine.compact import microcompact_messages
-                _, _rc_cleared = microcompact_messages(
-                    ls.messages, gap_minutes=0, keep_recent=3, min_tool_results=1,
-                )
-                if _rc_cleared:
-                    await ls.rctx.emit_event("reactive_compact", {
-                        "node_id": ls.node.id, "step": step,
-                        "cleared": _rc_cleared, "error": resp.error or "",
-                    })
-                    # 重建 llm_messages：microcompact 原地修改了 ls.messages，
-                    # 需要重新走格式转换 + 图片策略 + prepare 流程
-                    llm_messages = await _llm_messages_for_call(ls)
-                    _ctx_est = meter.estimate(llm_messages, tools_arg)
-                    resp = None
-                    continue  # 重试
+        # TOO_LONG: cap this channel/model at 85% of the rejected request (process
+        # memory, 1 h) and rebuild the request view once per task; only resend when
+        # the view actually shrank.
+        if failure is not None and failure.kind == TOO_LONG and not ls._context_tightened:
+            ls._context_tightened = True
+            request_view.tighten(_ctx_scope, meter.calibrated(_ctx_scope, _ctx_est))
+            rebuilt = await _request_messages(ls, step)
+            if isinstance(rebuilt, TaskAction):
+                return rebuilt
+            _report = request_view.task_state(ls).get("report")
+            if _report is not None and _report.changed:
+                llm_messages = rebuilt
+                _ctx_est = meter.estimate(llm_messages, tools_arg)
+                resp = None
+                continue
 
         break  # 成功或不可重试，退出重试循环
 

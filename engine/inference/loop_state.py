@@ -144,7 +144,7 @@ class _LoopState:
     _reasoning_started_iso: str = ""
     _reasoning_ended_iso: str = ""
     _cache_warm_fork: bool = False
-    _reactive_compact_done: bool = False
+    _context_tightened: bool = False  # TOO_LONG 后已收紧请求上限（每任务一次）
     # Thought signatures were stripped after a bad_signature failure (once per task).
     _signatures_stripped: bool = False
 

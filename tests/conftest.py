@@ -106,9 +106,12 @@ def _isolated_compact_breaker(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _isolated_context_calibration(monkeypatch):
-    """Per-test token calibration samples (process-global in production)."""
+    """Per-test calibration samples and TOO_LONG limits (process-global in production)."""
     from collections import OrderedDict
 
     import engine.context_window.meter as meter
 
+    import engine.context_window.request_view as request_view
+
     monkeypatch.setattr(meter, "_samples", OrderedDict())
+    monkeypatch.setattr(request_view, "_tightened", {})

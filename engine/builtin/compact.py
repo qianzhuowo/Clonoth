@@ -86,35 +86,23 @@ PLUGIN_META = {
 
 
 class CompactChecker:
-    """Run idle cleanup and automatic context compaction before each step."""
+    """Dispatch automatic context compaction before a step when over the threshold."""
 
     name = "compact_checker"
     priority = 50
 
     async def handle(self, ctx: Any) -> Any | None:
-        """Apply the legacy microcompact, proactive snip, and compact checks.
+        """Dispatch system.compactor when the prompt exceeds the compact threshold.
 
-        Why: ai_step.py contained several context pressure checks inline. How:
-        read loop state from HookContext.extra, run the same first-step cleanup,
-        then dispatch the system compactor when the threshold is exceeded.
-        Purpose: keep context management behavior unchanged while moving it into
-        a before_step handler.
+        Per-request limits (folding, omission, TOO_LONG) belong to
+        engine.context_window.request_view, which never rewrites history.
         """
         ls = ctx.extra.get("loop_state")
         if ls is None:
             return None
 
-        modified = False
-        step_count = int(ctx.extra.get("step_count", 0) or 0)
-        if ctx.step == step_count:
-            modified = await _run_idle_cleanup(ctx, ls) or modified
-
         action = await _check_and_compact(ctx, ls)
-        # Why: snip-based compaction mutates messages but intentionally does not
-        # dispatch the LLM compactor. How: _check_and_compact marks this in
-        # ctx.extra, and the handler folds it into the returned HookResult.
-        # Purpose: callers can observe non-terminal compaction mutations.
-        modified = bool(ctx.extra.pop("compact_modified", False)) or modified
+        modified = bool(ctx.extra.pop("compact_modified", False))
         if action is not None:
             return hook_result(action=action, modified=modified)
         if modified:
@@ -134,11 +122,6 @@ def _compact_target_session_id(ls: Any) -> str:
         return child_sid
     # [AutoC 2026-05-13] entry branch 场景：prefer parent_session_id over branch session
     return str(getattr(ls.rctx, "parent_session_id", "") or ls.rctx.session_id or "").strip()
-
-
-async def _run_idle_cleanup(ctx: Any, ls: Any) -> bool:
-    """Idle cleanup hook (microcompact and proactive snip disabled to preserve Prefix KV Cache)."""
-    return False
 
 
 async def _check_and_compact(ctx: Any, ls: Any) -> TaskAction | None:

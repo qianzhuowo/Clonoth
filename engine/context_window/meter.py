@@ -38,6 +38,7 @@ _lock = threading.Lock()
 class ContextPolicy:
     compact_threshold: int
     compact_keep_recent: int
+    request_max_tokens: int  # 0 = no request limit
 
 
 def context_policy(cfg: dict[str, Any]) -> ContextPolicy:
@@ -45,9 +46,13 @@ def context_policy(cfg: dict[str, Any]) -> ContextPolicy:
     from clonoth_runtime import DEFAULT_RUNTIME_CONFIG, get_int
 
     defaults = DEFAULT_RUNTIME_CONFIG["engine"]["compact"]
+    threshold = get_int(cfg, "engine.compact.threshold_tokens", defaults["threshold_tokens"], min_value=0)
+    request_max = get_int(cfg, "engine.context.request_max_tokens",
+                          DEFAULT_RUNTIME_CONFIG["engine"]["context"]["request_max_tokens"], min_value=0)
     return ContextPolicy(
-        compact_threshold=get_int(cfg, "engine.compact.threshold_tokens", defaults["threshold_tokens"], min_value=0),
+        compact_threshold=threshold,
         compact_keep_recent=get_int(cfg, "engine.compact.keep_recent", defaults["keep_recent"], min_value=2, max_value=50),
+        request_max_tokens=request_max or int(threshold * 1.25),
     )
 
 
@@ -157,15 +162,20 @@ def observe(scope: str, est: int, actual: Any) -> None:
             _samples.popitem(last=False)
 
 
-def calibrated(scope: str, est: int) -> int:
-    """Conservative token count for ``est``: max(P90, latest) x 1.08, or x 1.15 cold."""
+def factor(scope: str) -> float:
+    """Calibration factor: max(P90, latest) x 1.08, or 1.15 before the first sample."""
     with _lock:
         samples = list(_samples.get(scope) or ())
     if not samples:
-        return int(est * _COLD_FACTOR)
+        return _COLD_FACTOR
     ordered = sorted(samples)
     p90 = ordered[min(len(ordered) - 1, int(len(ordered) * 0.9))]
-    return int(est * max(p90, samples[-1]) * _MARGIN)
+    return max(p90, samples[-1]) * _MARGIN
+
+
+def calibrated(scope: str, est: int) -> int:
+    """Conservative token count for raw estimate ``est``."""
+    return int(est * factor(scope))
 
 
 def restore(scope: str, messages: list[Any]) -> None:

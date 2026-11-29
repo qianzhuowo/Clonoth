@@ -16,6 +16,14 @@ engine:
     threshold_tokens: 256000   # prompt token 数超过此值时触发自动压缩（优先用 LLM 返回的真实值，无则用 engine/context_window/meter 估算：ASCII ÷3、非 ASCII ×1.5、每图 1600）
     keep_recent: 6             # 压缩时保留最近的消息条数
 
+  # 单次请求上限（engine/context_window/request_view.py，只改发出的请求视图，不改历史与 JSONL）。
+  # 估算按渠道/模型用 provider 返回的 usage 校准（只在进程内存）；超上限时先把旧工具结果
+  # （≥2000 字、最近 2 轮除外）折叠成前 600 字，仍超再省略当前任务之前的完整任务，
+  # 都裁到上限 80% 以下，并在本任务内冻结（之后每次请求逐字节相同）。
+  # 上游报 TOO_LONG 时，该渠道/模型 1 小时内上限收紧为被拒请求的 85%，每任务重试一次。
+  context:
+    request_max_tokens: 0      # 0 = compact.threshold_tokens × 1.25；compact.threshold_tokens 也为 0 时不设上限
+
   # Child Session 隔离：dispatch 子节点使用独立 session，替代 node_contexts snapshot 机制
   child_session:
     ttl_hours: 24              # child session 不活跃超过此时间后过期

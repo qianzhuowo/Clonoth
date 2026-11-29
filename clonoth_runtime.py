@@ -47,6 +47,8 @@ DEFAULT_RUNTIME_CONFIG: dict[str, Any] = {
             "threshold_tokens": 256000,
             "keep_recent": 6,
         },
+        # Request view hard limit; 0 = compact.threshold_tokens x 1.25.
+        "context": {"request_max_tokens": 0},
         "retry": {
             "max_retries": 3,
             "initial_delay_sec": 1.0,

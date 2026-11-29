@@ -1279,7 +1279,7 @@ async def run_ai_node(
     # ---- 推理循环 ----
     for step in range(step_count, max_steps):
         # Phase 3 Hook System：循环顶部统一触发 before_step。
-        # 原因：取消、preempt 注入、microcompact、proactive snip 和自动压缩都属于
+        # 原因：取消、preempt 注入和自动压缩都属于
         # prompt 生成前的可插拔检查。做法：把完整 loop state 放入 HookContext.extra，
         # 由 PreemptChecker 与 CompactChecker 按优先级执行。目的：减少 ai_step.py
         # 中的硬编码控制流，同时保持旧行为顺序不变。

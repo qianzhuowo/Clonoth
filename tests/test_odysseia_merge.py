@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from io import StringIO
 from threading import RLock
 from types import SimpleNamespace
@@ -57,32 +57,6 @@ def test_gemini_prompt_not_double_counted_and_reasoning_preserved():
         "cached_prompt_tokens": 40,
     }
     assert "reasoning_tokens" not in _parse_usage({"thoughtsTokenCount": "7"})
-
-
-def test_microcompact_runtime_and_store_have_identical_content():
-    old = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
-    content = "long tool output\n" * 100
-    messages = [{"role": "assistant", "content": "ok", "_meta": {"timestamp": old}}]
-    stored = []
-    for _ in range(3):
-        messages.append({
-            "role": "tool",
-            "name": "search",
-            "content": content,
-            "_meta": {"usage": {"prompt_tokens": 1000}},
-        })
-        stored.append(SimpleNamespace(
-            role="tool",
-            name="search",
-            content=content,
-            meta={"usage": {"prompt_tokens": 1000}},
-        ))
-    _, count = compact.microcompact_messages(messages, keep_recent=1)
-    _, stored_count = compact.microcompact_store(stored, keep_recent=1)
-    assert count == stored_count == 2
-    assert messages[1]["content"] == stored[0].content
-    assert stored[0].meta["usage"]["_compacted_stale"] is True
-    assert stored[-1].content == content
 
 
 def test_reasoning_survives_formatter_boundary():

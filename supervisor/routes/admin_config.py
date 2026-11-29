@@ -9,6 +9,8 @@ import yaml
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from clonoth_fs import atomic_write_text, remove_file
+
 from ._deps import get_workspace_root
 
 router = APIRouter(prefix="/v1/admin/config")
@@ -49,12 +51,6 @@ def _read_text(p: Path) -> dict[str, str]:
     if not p.exists():
         raise HTTPException(status_code=404, detail="File not found")
     return {"content": p.read_text(encoding="utf-8")}
-
-
-def _write_text(p: Path, content: str) -> dict[str, Any]:
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(content, encoding="utf-8")
-    return {"ok": True}
 
 
 def _extract_tool_spec_ast(py_path: Path) -> tuple[dict[str, Any] | None, float | None]:
@@ -179,7 +175,8 @@ def update_node_raw(
     workspace_root: Path = Depends(get_workspace_root),
 ) -> dict[str, Any]:
     p = _resolve_node_path(workspace_root, node_id)
-    return _write_text(p, payload.content)
+    atomic_write_text(p, payload.content)
+    return {"ok": True}
 
 
 @router.post("/nodes")
@@ -190,7 +187,8 @@ def create_node(
     p = _safe_path(workspace_root / "config" / "nodes", payload.id, ".yaml")
     if p.exists():
         raise HTTPException(status_code=409, detail="Node already exists")
-    return _write_text(p, payload.content)
+    atomic_write_text(p, payload.content)
+    return {"ok": True}
 
 
 @router.delete("/nodes/{node_id}")
@@ -204,8 +202,7 @@ def delete_node(node_id: str, workspace_root: Path = Depends(get_workspace_root)
             detail="node is declared by a plugin; manage it via the owning plugin",
         )
     p = _safe_path(workspace_root / "config" / "nodes", node_id, ".yaml")
-    if p.exists():
-        p.unlink()
+    remove_file(p)
     return {"ok": True}
 
 # ----- Runtime config -----
@@ -222,7 +219,8 @@ def update_config_raw(
     workspace_root: Path = Depends(get_workspace_root),
 ) -> dict[str, Any]:
     p = workspace_root / "data" / "config.yaml"
-    return _write_text(p, payload.content)
+    atomic_write_text(p, payload.content)
+    return {"ok": True}
 
 # ----- Runtime -----
 @router.get("/runtime/raw")
@@ -237,7 +235,8 @@ def update_runtime(
     workspace_root: Path = Depends(get_workspace_root),
 ) -> dict[str, Any]:
     p = workspace_root / "config" / "runtime.yaml"
-    return _write_text(p, payload.content)
+    atomic_write_text(p, payload.content)
+    return {"ok": True}
 
 # ----- Policy -----
 @router.get("/policy/raw")
@@ -254,7 +253,8 @@ def update_policy(
     workspace_root: Path = Depends(get_workspace_root),
 ) -> dict[str, Any]:
     p = workspace_root / "data" / "policy.yaml"
-    return _write_text(p, payload.content)
+    atomic_write_text(p, payload.content)
+    return {"ok": True}
 
 # ----- Schedules -----
 @router.get("/schedules/raw")
@@ -271,7 +271,8 @@ def update_schedules(
     workspace_root: Path = Depends(get_workspace_root),
 ) -> dict[str, Any]:
     p = workspace_root / "data" / "schedules.yaml"
-    return _write_text(p, payload.content)
+    atomic_write_text(p, payload.content)
+    return {"ok": True}
 
 # ----- Tools (external scripts) -----
 @router.get("/tools")
@@ -311,7 +312,8 @@ def update_tool_raw(
     workspace_root: Path = Depends(get_workspace_root),
 ) -> dict[str, Any]:
     p = _safe_path(workspace_root / "tools", name, ".py")
-    return _write_text(p, payload.content)
+    atomic_write_text(p, payload.content)
+    return {"ok": True}
 
 
 @router.post("/tools")
@@ -322,14 +324,14 @@ def create_tool(
     p = _safe_path(workspace_root / "tools", payload.id, ".py")
     if p.exists():
         raise HTTPException(status_code=409, detail="Tool already exists")
-    return _write_text(p, payload.content)
+    atomic_write_text(p, payload.content)
+    return {"ok": True}
 
 
 @router.delete("/tools/{name}")
 def delete_tool(name: str, workspace_root: Path = Depends(get_workspace_root)) -> dict[str, Any]:
     p = _safe_path(workspace_root / "tools", name, ".py")
-    if p.exists():
-        p.unlink()
+    remove_file(p)
     return {"ok": True}
 
 # ----- MCP Clients -----

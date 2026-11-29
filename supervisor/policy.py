@@ -9,8 +9,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-import yaml
-
+from clonoth_fs import atomic_write_yaml
 from clonoth_runtime import classify_path, load_yaml_dict, parse_extra_roots
 
 from .types import SafetyLevel
@@ -244,9 +243,7 @@ class PolicyEngine:
         if self._policy_path.exists():
             return
         try:
-            self._policy_path.parent.mkdir(parents=True, exist_ok=True)
-            text = yaml.safe_dump(_default_policy_dict(), sort_keys=False, allow_unicode=True)
-            self._policy_path.write_text(text, encoding="utf-8")
+            atomic_write_yaml(self._policy_path, _default_policy_dict())
         except Exception:
             pass
 

@@ -17,6 +17,8 @@ from typing import Any, Awaitable, Callable
 
 import yaml
 
+from clonoth_fs import atomic_write_yaml
+
 from .eventlog import SYSTEM_SESSION_ID, EventLog
 
 logger = logging.getLogger(__name__)
@@ -190,9 +192,8 @@ class RemoteWorkerManager:
         # web Admin Token. How: load data/remote_workers.yaml, creating an empty
         # default file when it is absent. Purpose: deployments start locked down until
         # explicit token hashes and tool allow-lists are configured.
-        self.config_path.parent.mkdir(parents=True, exist_ok=True)
         if not self.config_path.exists():
-            self.config_path.write_text(yaml.safe_dump(self._default_config(), sort_keys=False), encoding="utf-8")
+            atomic_write_yaml(self.config_path, self._default_config())
 
         try:
             raw = yaml.safe_load(self.config_path.read_text(encoding="utf-8")) or {}

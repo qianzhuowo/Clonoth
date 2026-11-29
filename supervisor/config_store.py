@@ -8,6 +8,7 @@ from typing import Any
 import yaml
 
 import clonoth_channels as chn
+from clonoth_fs import atomic_write_yaml
 
 from .types import (
     AppConfigPublic,
@@ -66,7 +67,7 @@ class ConfigStore:
         return data if isinstance(data, dict) else {"version": 1}
 
     def _save_raw(self, data: dict[str, Any]) -> None:
-        self.path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        atomic_write_yaml(self.path, data)
 
     def reload(self) -> dict[str, Any]:
         with self._lock:

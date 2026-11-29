@@ -19,18 +19,18 @@ session 信息仍可从此文件完整恢复。
 
 写入策略：
 - 内存中维护完整 registry 副本，写入时直接序列化内存数据
-- 原子写入：先写临时文件，再 os.replace 覆盖目标文件
+- 原子写入：clonoth_fs.atomic_write_json
 - 线程安全：所有写入方法由调用方在 SupervisorState._lock 内调用
 """
 from __future__ import annotations
 
 import json
 import logging
-import os
-import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable
+
+from clonoth_fs import atomic_write_json
 
 from ._helpers import SessionInfo, _now
 
@@ -350,29 +350,8 @@ class SessionStore:
     # ------------------------------------------------------------------ #
 
     def _flush(self) -> None:
-        """将内存 registry 原子写入 sessions.json。
-
-        策略：先写临时文件，再 os.replace 覆盖目标文件。
-        即使写入过程中进程崩溃，也不会损坏已有文件。
-        """
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path: str | None = None
+        """将内存 registry 原子写入 sessions.json；失败只记日志，已有文件不受影响。"""
         try:
-            fd, tmp_path = tempfile.mkstemp(
-                dir=str(self._path.parent),
-                prefix=".sessions_",
-                suffix=".tmp",
-            )
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(self._registry, f, ensure_ascii=False, indent=2)
-                f.write("\n")
-            os.replace(tmp_path, str(self._path))
-            tmp_path = None  # rename 成功，不需要清理
+            atomic_write_json(self._path, self._registry, indent=2)
         except Exception as exc:
             logger.error("sessions.json: atomic write failed: %s", exc)
-        finally:
-            if tmp_path is not None:
-                try:
-                    os.unlink(tmp_path)
-                except OSError:
-                    pass

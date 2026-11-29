@@ -194,6 +194,7 @@ def test_sdk_external_path_classification(tmp_path):
 def test_health_workspace_and_reset_clear_context_usage(tmp_path):
     from fastapi.testclient import TestClient
     from supervisor.api import create_app
+    from supervisor.auth import get_admin_token
     from supervisor.eventlog import EventLog
     from supervisor.policy import PolicyEngine
 
@@ -214,7 +215,7 @@ def test_health_workspace_and_reset_clear_context_usage(tmp_path):
     with TestClient(app) as client:
         assert client.get("/v1/health").json()["workspace_root"] == ""
         assert client.get("/openapi.json").status_code == 404
-        token = (data / ".admin_token").read_text(encoding="utf-8").strip()
+        token = get_admin_token()
         assert client.get("/v1/health", headers={"Authorization": f"Bearer {token}"}).json()["workspace_root"] == str(tmp_path)
     assert state.policy.evaluate_read_file(path="data/.admin_token").safety_level.value == "deny"
     assert state.policy.evaluate_read_file(path="data/web_auth.json").safety_level.value == "deny"
@@ -225,7 +226,7 @@ def test_health_workspace_and_reset_clear_context_usage(tmp_path):
     active_session_id = state.get_or_create_session(channel="test", conversation_key="test:reset")
 
     async def _call_context_window():
-        token = (data / ".admin_token").read_text(encoding="utf-8").strip()
+        token = get_admin_token()
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://supervisor",

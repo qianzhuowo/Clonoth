@@ -1,13 +1,14 @@
 """/v1/admin/state、/v1/admin/tasks/active、/v1/admin/restart：运维视图与重启。"""
 from __future__ import annotations
 
-import json
 import threading
 import time
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
+
+from clonoth_fs import atomic_write_json
 
 from .._helpers import _now
 from ..process_manager import ProcessManager
@@ -199,14 +200,14 @@ async def admin_restart(
                 _restart_checkpointed += st._checkpoint_branch_task_locked(_art)
                 if _all_restart_src_seq is None and _art.source_inbound_seq:
                     _all_restart_src_seq = _art.source_inbound_seq
-            _pending_path.write_text(json.dumps({
+            atomic_write_json(_pending_path, {
                 "session_id": inp.session_id,
                 "target": "all",
                 "conversation_key": _si.conversation_key if _si else "",
                 "channel": _si.channel if _si else "",
                 "checkpointed_messages": _restart_checkpointed,
                 "ts": _now().isoformat(),
-            }), encoding="utf-8")
+            })
         _all_restart_payload: dict[str, Any] = {"text": "✅ 已触发全量重启，系统即将重启..."}
         if _all_restart_src_seq:
             _all_restart_payload["source_inbound_seq"] = _all_restart_src_seq

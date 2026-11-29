@@ -21,6 +21,7 @@ from typing import Any, TYPE_CHECKING
 
 import yaml
 
+from clonoth_fs import atomic_write_yaml
 from engine.context_store import cleanup_old_contexts
 from toolbox._common import safe_subprocess_env
 
@@ -54,10 +55,7 @@ def load_schedules(workspace_root: Path) -> list[dict[str, Any]]:
 
 
 def save_schedules(workspace_root: Path, schedules: list[dict[str, Any]]) -> None:
-    p = _schedules_path(workspace_root)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    text = yaml.safe_dump({"schedules": schedules}, sort_keys=False, allow_unicode=True)
-    p.write_text(text, encoding="utf-8")
+    atomic_write_yaml(_schedules_path(workspace_root), {"schedules": schedules})
 
 
 # ---------------------------------------------------------------------------

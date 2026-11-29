@@ -13,6 +13,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from clonoth_fs import atomic_write_json
+
 _HAS_DEPS = True
 try:
     import bcrypt
@@ -41,13 +43,7 @@ class WebAuthManager:
             self._data = {}
 
     def _save(self) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self._path.with_suffix(".tmp")
-        tmp.write_text(
-            json.dumps(self._data, indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        tmp.replace(self._path)
+        atomic_write_json(self._path, self._data, indent=2)
 
     @property
     def setup_completed(self) -> bool:

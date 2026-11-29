@@ -320,6 +320,7 @@ async def _handle_tool_calls_inner(ls: _LoopState, resp, step: int) -> TaskActio
         thought_summary=getattr(resp, "thought_summary", None) or "",
         inline_data=resp.inline_data or [],
         usage=dict(ls.last_usage) if ls.last_usage else {},
+        context=dict(ls.last_context or {}),
         # [thinking-time 2026-06-01] Persist precise reasoning timing from stream.
         reasoning_started_at=getattr(ls, '_reasoning_started_iso', '') or '',
         reasoning_ended_at=getattr(ls, '_reasoning_ended_iso', '') or '',
@@ -1359,6 +1360,7 @@ async def run_ai_node(
             "usage": dict(resp.usage or {}),
         }
         ls.last_usage = dict(resp.usage or {})
+        ls.last_context = (ls.plugin_data.get("context") or {}).get("request")
         if isinstance(ls.last_usage.get("prompt_tokens"), int):
             ls.last_prompt_tokens = ls.last_usage["prompt_tokens"]
             ls.compacted = False

@@ -30,6 +30,7 @@ from .loop_state import _LoopState, _persist_ctx, _short
 from .tool_format import build_llm_messages, sanitize_control_tool_history
 from ..hooks import HookContext, hook_registry
 from .history_budget import bound_tool_history, get_history_tool_budget
+from ..context_window import meter
 # Phase 1: Signal System — 引入信号总线，用于 LLM 调用的可观测性
 # 在 while True 循环前发射 llm.call.start，在 return resp 前发射 llm.call.end，
 # 在重试路径发射 llm.retry，在不可重试失败时发射 llm.error。
@@ -238,6 +239,11 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
     if _llm_hook_result.action is not None:
         return _llm_hook_result.action
     llm_messages = _llm_hook_ctx.messages
+    # engine.context_window: estimate what is actually sent (after before_llm_call)
+    # so the provider's prompt_tokens calibrates the same quantity.
+    _ctx_scope = meter.scope_of(ls.provider)
+    meter.restore(_ctx_scope, ls.messages)
+    _ctx_est = meter.estimate(llm_messages, tools_arg)
 
     resp = None
     _retry_attempt = 0
@@ -287,6 +293,7 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
             channel_scope=str(getattr(ls.provider, "cooldown_scope", "") or ""),
             provider=str(getattr(ls.provider, "name", "") or type(ls.provider).__name__),
             model=str(getattr(ls.provider, "model", "") or ""),
+            context={"estimated_tokens": _ctx_est, "scope": _ctx_scope},
         ) if ls.audit is not None else None
         _prev_request_id = request_id
         text_buf: _StreamBuffer | None = None
@@ -479,6 +486,9 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
 
         # ---- 重试判定（providers.failure 是唯一的分类入口） ----
         failure = classify(resp)
+        if failure is None:
+            meter.observe(_ctx_scope, _ctx_est, (resp.usage or {}).get("prompt_tokens"))
+            ls.plugin_data.setdefault("context", {})["request"] = {"est": _ctx_est, "folded": 0, "scope": _ctx_scope}
         if _audit is not None:
             await _audit.finish(resp, failure, first_output_ms=deadline.first_output_ms())
         if _scope:
@@ -561,6 +571,7 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
         if failure is not None and failure.kind == BAD_SIGNATURE and not ls._signatures_stripped:
             ls._signatures_stripped = True
             llm_messages, _req_removed = strip_thought_signatures(llm_messages)
+            _ctx_est = meter.estimate(llm_messages, tools_arg)
             _stripped, _ = strip_thought_signatures(ls.messages)
             ls.messages[:] = _stripped
             _sessions, _hist_removed = await _strip_stored_signatures(ls)
@@ -594,6 +605,7 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
                     # 重建 llm_messages：microcompact 原地修改了 ls.messages，
                     # 需要重新走格式转换 + 图片策略 + prepare 流程
                     llm_messages = await _llm_messages_for_call(ls)
+                    _ctx_est = meter.estimate(llm_messages, tools_arg)
                     resp = None
                     continue  # 重试
 

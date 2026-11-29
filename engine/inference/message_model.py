@@ -79,6 +79,9 @@ class MessageMeta:
     # LLM 响应的 token usage，仅 assistant 消息有值
     # {"prompt_tokens": int, "completion_tokens": int, "total_tokens": int}
 
+    context: dict = field(default_factory=dict)
+    # engine.context_window: {"est": 本次请求估算 token, "folded": 折叠数, "scope": 渠道/模型}，
+    # 与 usage.prompt_tokens 配对，重启后加载会话时恢复校准样本，仅 assistant 消息有值
     # [thinking-time 2026-06-01] Precise thinking timing for web frontend.
     # reasoning_started_at: first thinking token wall-clock ISO timestamp.
     # reasoning_ended_at: first text token (= thinking end) ISO timestamp.
@@ -131,6 +134,8 @@ class MessageMeta:
             d["inline_data"] = self.inline_data
         if self.usage:
             d["usage"] = self.usage
+        if self.context:
+            d["context"] = self.context
         if self.reasoning_started_at:
             d["reasoning_started_at"] = self.reasoning_started_at
         if self.reasoning_ended_at:
@@ -184,6 +189,7 @@ class MessageMeta:
             thought_summary=thought_summary,
             inline_data=list(data.get("inline_data") or []),
             usage=dict(data.get("usage") or {}),
+            context=dict(data.get("context") or {}),
             reasoning_started_at=str(data.get("reasoning_started_at") or ""),
             reasoning_ended_at=str(data.get("reasoning_ended_at") or ""),
         )

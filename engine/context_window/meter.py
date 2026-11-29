@@ -1,20 +1,37 @@
-"""The one token estimator, and the context thresholds read from runtime config.
+"""The one token estimator and its calibration, and the context thresholds
+read from runtime config.
 
 Weights: ASCII chars / 3, non-ASCII chars x 1.5, measured over the JSON a
 provider would receive (fields starting with ``_`` and host-only fields
 dropped), plus 1600 tokens per image. Accepts history dicts and
 ConversationStore ``Message`` objects.
+
+Calibration lives in process memory only: per scope (channel/model, else
+provider/model) the last 20 ratios actual/estimated; ``calibrated`` scales by
+max(P90, latest) x 1.08, or x 1.15 before the first sample. A restarted worker
+reseeds a scope from the newest assistant ``_meta.context`` of the same scope.
 """
 from __future__ import annotations
 
 import json
+import threading
+from collections import OrderedDict, deque
 from dataclasses import dataclass
 from typing import Any
 
 IMAGE_TOKENS = 1600
 _IMAGE_PART_TYPES = ("image_url", "image", "input_image")
-_HOST_ONLY_KEYS = frozenset(("response_info", "meta", "message_type", "source_task_id", "source_node_id",
+_HOST_ONLY_KEYS = frozenset(("id", "response_info", "meta", "message_type", "source_task_id", "source_node_id",
                              "created_at", "ephemeral"))
+
+_MAX_SCOPES = 64
+_SAMPLES_PER_SCOPE = 20
+_MIN_SAMPLE_TOKENS = 500
+_RATIO_MIN, _RATIO_MAX = 0.5, 5.0
+_MARGIN = 1.08
+_COLD_FACTOR = 1.15
+_samples: OrderedDict[str, deque[float]] = OrderedDict()
+_lock = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -114,3 +131,60 @@ def estimate(messages: list[Any], tools: list[dict[str, Any]] | None = None, *,
     if tools:
         total += text_tokens(json.dumps(tools, ensure_ascii=False, default=str))
     return total
+
+# ---------------------------------------------------------------------------
+#  Calibration
+# ---------------------------------------------------------------------------
+
+def scope_of(provider: Any) -> str:
+    """Same key as the channel cooldown (channel/model), else provider/model."""
+    scope = str(getattr(provider, "cooldown_scope", "") or "")
+    if scope:
+        return scope
+    return f"{getattr(provider, 'name', '') or type(provider).__name__}/{getattr(provider, 'model', '') or ''}"
+
+
+def observe(scope: str, est: int, actual: Any) -> None:
+    """Record one (estimate, provider prompt_tokens) pair."""
+    if isinstance(actual, bool) or not isinstance(actual, (int, float)) or actual < _MIN_SAMPLE_TOKENS or est <= 0:
+        return
+    ratio = min(_RATIO_MAX, max(_RATIO_MIN, float(actual) / float(est)))
+    with _lock:
+        samples = _samples.pop(scope, None) or deque(maxlen=_SAMPLES_PER_SCOPE)
+        samples.append(ratio)
+        _samples[scope] = samples
+        while len(_samples) > _MAX_SCOPES:
+            _samples.popitem(last=False)
+
+
+def calibrated(scope: str, est: int) -> int:
+    """Conservative token count for ``est``: max(P90, latest) x 1.08, or x 1.15 cold."""
+    with _lock:
+        samples = list(_samples.get(scope) or ())
+    if not samples:
+        return int(est * _COLD_FACTOR)
+    ordered = sorted(samples)
+    p90 = ordered[min(len(ordered) - 1, int(len(ordered) * 0.9))]
+    return int(est * max(p90, samples[-1]) * _MARGIN)
+
+
+def restore(scope: str, messages: list[Any]) -> None:
+    """Seed an empty scope from the newest assistant ``_meta.context`` recorded for it."""
+    with _lock:
+        if scope in _samples:
+            return
+    for message in reversed(messages):
+        if not isinstance(message, dict) or message.get("role") != "assistant":
+            continue
+        meta = message.get("_meta") or {}
+        ctx = meta.get("context") if isinstance(meta, dict) else None
+        usage = meta.get("usage") if isinstance(meta, dict) else None
+        if not isinstance(ctx, dict) or ctx.get("scope") != scope or not isinstance(usage, dict):
+            continue
+        if usage.get("_compacted_stale"):
+            return
+        est = ctx.get("est")
+        if isinstance(est, int) and not isinstance(est, bool):
+            observe(scope, est, usage.get("prompt_tokens"))
+        return
+

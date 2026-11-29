@@ -113,6 +113,7 @@ def _build_implicit_finish(ctx: Any, ls: Any, resp: Any, text: str) -> TaskActio
         has_reasoning=bool(reasoning_text),
         thought_summary=getattr(resp, "thought_summary", None) or "",
         usage=dict(ls.last_usage) if ls.last_usage else {},
+        context=dict(ls.last_context or {}),
     )
     set_message_meta(assistant_msg, implicit_meta)
     ls.messages.append(assistant_msg)

@@ -102,3 +102,13 @@ def _isolated_compact_breaker(monkeypatch):
 
     monkeypatch.setattr(compact, "_BREAKER_PATH", memory)
     monkeypatch.setattr(compact, "atomic_write_json", write)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_context_calibration(monkeypatch):
+    """Per-test token calibration samples (process-global in production)."""
+    from collections import OrderedDict
+
+    import engine.context_window.meter as meter
+
+    monkeypatch.setattr(meter, "_samples", OrderedDict())

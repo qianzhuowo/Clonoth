@@ -583,7 +583,7 @@ def test_ai_step_rejects_ungranted_memory_actions_before_execution(monkeypatch, 
     node = Node(id="reader", type="ai", tool_access=ToolAccess(mode="allowlist", allow=["manage_memory:list"]))
     ls = SimpleNamespace(node=node, messages=[], formatter=NativeToolFormatter(),
         allowed_real_tools={"manage_memory", "save_memory", "list_memories", "delete_memory"},
-        allowed_pseudo_tools=set(), provider=SimpleNamespace(name="test"), last_usage={}, openai_tools=[],
+        allowed_pseudo_tools=set(), provider=SimpleNamespace(name="test"), last_usage={}, last_context=None, openai_tools=[],
         rctx=SimpleNamespace(tool_call_log=[], response_info={}, current_llm_request_id=""),
         _reasoning_started_iso="", _reasoning_ended_iso="")
     tc = SimpleNamespace(id="call", name=name, arguments=args)

@@ -113,6 +113,7 @@ class _LoopState:
     compact_keep_recent: int = 6
     compacted: bool = False
     last_prompt_tokens: int | None = None
+    last_context: dict | None = None  # engine.context_window 本次请求的 {est, folded, scope}，写入 assistant _meta.context
     last_usage: dict | None = None  # 最近一次 LLM resp.usage，用于写入 assistant 消息 meta
 
     # ---- LLM 重试 ----

@@ -71,6 +71,11 @@ export function collectHostThemeCss(): string {
 /** Copy the live host theme onto another same-origin document's root element. */
 export function applyHostTheme(target: Document | null | undefined): void {
   if (!target) return;
+  // 暗色主题以 html.dark 类 + color-scheme 表达；镜像到面板根元素，使面板页的原生控件与
+  // dark 规则和宿主一致。
+  const hostRoot = document.documentElement;
+  target.documentElement.classList.toggle('dark', hostRoot.classList.contains('dark'));
+  target.documentElement.style.colorScheme = hostRoot.style.colorScheme;
   const vars = collectHostCssVariables();
   const rootStyle = target.documentElement.style;
   for (const [name, value] of Object.entries(vars)) {

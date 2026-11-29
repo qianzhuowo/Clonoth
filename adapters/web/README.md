@@ -13,10 +13,10 @@ adapters/web/
     │   │   └── settings/   # 设置面板（节点、工具、模型、MCP 等）
     │   ├── api/            # Supervisor API 客户端
     │   ├── stores/         # Zustand 状态管理
+    │   ├── styles/index.css # Tailwind v4 入口与主题语义变量（浅色 :root / 暗色 html.dark）
     │   └── App.tsx         # 路由入口
     ├── dist/               # 构建产物（由 Supervisor 挂载）
     ├── vite.config.ts      # Vite 配置，base 路径为 /web/
-    ├── tailwind.config.ts  # Tailwind CSS 配置
     ├── package.json
     └── tsconfig.json
 ```

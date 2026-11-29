@@ -10,6 +10,9 @@ export type ApprovalLevel = 'manual' | 'smart' | 'yolo';
 export type TtsReplyMode = 'off' | 'voice-input' | 'always';
 export type TtsBackend = 'mimo' | 'ryza_onnx';
 export type TtsVoicePreset = 'normal_cn' | 'normal_ja' | 'whisper_cn' | 'whisper_ja';
+// [2026-11-29] 主题偏好与其他前端本地偏好同存一个 localStorage 键；index.html 的首屏脚本
+// 直接读取该键的 theme 字段，改名或改值域时两处须同步（theme.test.ts 覆盖）。
+export type ThemePreference = 'light' | 'dark' | 'system';
 
 export interface ClientPrefs {
   // [2026-06-05] Why: automatic approvals now have a top-level safety mode instead
@@ -25,6 +28,7 @@ export interface ClientPrefs {
   ttsBackend: TtsBackend;
   ttsVoicePreset: TtsVoicePreset;
   ttsVolume: number;
+  theme: ThemePreference;
 }
 
 interface ClientPrefsState extends ClientPrefs {
@@ -39,6 +43,7 @@ interface ClientPrefsState extends ClientPrefs {
   setTtsBackend: (backend: TtsBackend) => void;
   setTtsVoicePreset: (preset: TtsVoicePreset) => void;
   setTtsVolume: (volume: number) => void;
+  setTheme: (theme: ThemePreference) => void;
   resetClientPrefs: () => void;
 }
 
@@ -68,6 +73,7 @@ export const DEFAULT_CLIENT_PREFS: ClientPrefs = {
   ttsBackend: 'mimo',
   ttsVoicePreset: 'normal_cn',
   ttsVolume: 0.6,
+  theme: 'system',
 };
 
 function isTitleGenerationMode(value: unknown): value is TitleGenerationMode {
@@ -91,6 +97,10 @@ function isTtsBackend(value: unknown): value is TtsBackend {
 
 function isTtsVoicePreset(value: unknown): value is TtsVoicePreset {
   return value === 'normal_cn' || value === 'normal_ja' || value === 'whisper_cn' || value === 'whisper_ja';
+}
+
+export function isThemePreference(value: unknown): value is ThemePreference {
+  return value === 'light' || value === 'dark' || value === 'system';
 }
 
 function clampTtsVolume(value: unknown): number | undefined {
@@ -122,6 +132,7 @@ function readStoredPrefs(): Partial<ClientPrefs> {
       ttsBackend: isTtsBackend(parsed.ttsBackend) ? parsed.ttsBackend : undefined,
       ttsVoicePreset: isTtsVoicePreset(parsed.ttsVoicePreset) ? parsed.ttsVoicePreset : undefined,
       ttsVolume: clampTtsVolume(parsed.ttsVolume),
+      theme: isThemePreference(parsed.theme) ? parsed.theme : undefined,
     };
   } catch {
     return {};
@@ -157,6 +168,7 @@ function publicPrefs(state: ClientPrefsState): ClientPrefs {
     ttsBackend: state.ttsBackend,
     ttsVoicePreset: state.ttsVoicePreset,
     ttsVolume: state.ttsVolume,
+    theme: state.theme,
   };
 }
 
@@ -240,6 +252,12 @@ export const useClientPrefsStore = create<ClientPrefsState>((set, get) => ({
     const nextState = { ...state, ttsVolume: nextVolume };
     persistPrefs(publicPrefs(nextState));
     return { ttsVolume: nextVolume };
+  }),
+
+  setTheme: (theme) => set((state) => {
+    const nextState = { ...state, theme };
+    persistPrefs(publicPrefs(nextState));
+    return { theme };
   }),
 
   resetClientPrefs: () => {

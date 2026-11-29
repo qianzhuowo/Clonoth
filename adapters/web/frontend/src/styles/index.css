@@ -1,10 +1,19 @@
-/* This stylesheet is added to hold Tailwind CSS v4 and the Duties cream theme variables in one place.
-   It changes the Vite template defaults into a square, minimal chat shell with cream panels and dark text.
-   The purpose is to keep visual tokens reusable while allowing components to use Tailwind utility classes. */
+/* This stylesheet is added to hold Tailwind CSS v4 and the Duties theme variables in one place.
+   It changes the Vite template defaults into a square, minimal chat shell (cream light / charcoal dark).
+   The purpose is to keep visual tokens reusable while allowing components to use Tailwind utility classes.
+
+   [2026-11-29] 主题只走一条路：组件一律引用下方语义变量（bg-[var(--duties-*)]，
+   状态浅底用 bg-[var(--duties-danger)]/10 这类不透明度修饰），浅色值写在 :root，
+   暗色值写在 html.dark 覆盖同名变量。不在组件里写调色板色或 dark: 覆盖。
+   html.dark 由 index.html 首屏脚本与 src/theme.ts 维护（偏好存于 clientPrefsStore）。 */
 @import url('https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
 @import 'tailwindcss';
 
+/* Tailwind v4 默认 dark: 跟随媒体查询；这里改为跟随 html.dark，与用户的主题选择一致。 */
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
+  /* 中性层级：页面底 → 面板 → 弱化块 */
   --duties-bg: #f1f0ee;
   --duties-panel: #e8e7e5;
   /* [2026-06-03] Add a surface token for floating child-node panels.
@@ -13,20 +22,58 @@
      Purpose: the panel receives an explicit background without changing the palette. */
   --duties-surface: var(--duties-panel);
   --duties-muted: #dddcda;
+  /* 浮层卡片（消息元信息弹层等），比面板更亮一级 */
+  --duties-card: #ffffff;
   --duties-text: #252525;
   --duties-secondary: #4a4a4a;
   --duties-tertiary: #6e6e73;
   --duties-border: #ccc;
   --duties-accent: #feaf2c;
+  /* 行悬停底色与选区底色：浅色直接用强调色；暗色改为强调色淡染，保证浅色正文可读 */
+  --duties-hover: var(--duties-accent);
+  --duties-selection: var(--duties-accent);
+  /* 弹窗 / 抽屉遮罩 */
+  --duties-overlay: rgba(0, 0, 0, 0.35);
+  /* 状态色：文字、边框、实心点直接用；浅底用 /10、描边用 /40 等不透明度修饰 */
+  --duties-danger: #dc2626;
+  --duties-warning: #c2410c;
+  --duties-success: #15803d;
+  --duties-info: #1d4ed8;
+  --duties-special: #7c3aed;
   /* Why: browser default scrollbars are visually heavy against the minimal Duties shell.
      How: expose scrollbar-specific tokens derived from the existing theme palette.
      Purpose: let Firefox and WebKit/Blink share one low-contrast, maintainable scrollbar design. */
   --duties-scrollbar-track: transparent;
   --duties-scrollbar-thumb: var(--duties-border);
   --duties-scrollbar-thumb-hover: var(--duties-secondary);
+  color-scheme: light;
   color: var(--duties-text);
   background: var(--duties-bg);
   font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
+}
+
+/* 暗色：暖炭灰底，延续浅色的低饱和中性层级；正文 / 次级 / 三级文字对 bg 的对比度约 14 / 9 / 5:1 */
+html.dark {
+  --duties-bg: #1b1a19;
+  --duties-panel: #242322;
+  --duties-muted: #302e2c;
+  --duties-card: #2c2a28;
+  --duties-text: #e8e6e3;
+  --duties-secondary: #bdbab5;
+  --duties-tertiary: #8f8c87;
+  --duties-border: #3d3b38;
+  --duties-accent: #feaf2c;
+  --duties-hover: rgba(254, 175, 44, 0.16);
+  --duties-selection: rgba(254, 175, 44, 0.4);
+  --duties-overlay: rgba(0, 0, 0, 0.6);
+  --duties-danger: #f87171;
+  --duties-warning: #fb923c;
+  --duties-success: #4ade80;
+  --duties-info: #60a5fa;
+  --duties-special: #a78bfa;
+  --duties-scrollbar-thumb: #4a4845;
+  --duties-scrollbar-thumb-hover: var(--duties-tertiary);
+  color-scheme: dark;
 }
 
 * {
@@ -84,7 +131,7 @@ textarea {
 }
 
 ::selection {
-  background: var(--duties-accent);
+  background: var(--duties-selection);
   color: var(--duties-text);
 }
 
@@ -149,18 +196,18 @@ textarea {
 }
 
 .markdown-body pre code.diff-code-block .diff-line-add {
-  background: rgba(34, 197, 94, 0.12);
-  color: rgb(21, 128, 61);
+  background: color-mix(in oklab, var(--duties-success) 12%, transparent);
+  color: var(--duties-success);
 }
 
 .markdown-body pre code.diff-code-block .diff-line-delete {
-  background: rgba(239, 68, 68, 0.12);
-  color: rgb(185, 28, 28);
+  background: color-mix(in oklab, var(--duties-danger) 12%, transparent);
+  color: var(--duties-danger);
 }
 
 .markdown-body pre code.diff-code-block .diff-line-hunk {
-  background: rgba(59, 130, 246, 0.12);
-  color: rgb(29, 78, 216);
+  background: color-mix(in oklab, var(--duties-info) 12%, transparent);
+  color: var(--duties-info);
 }
 
 .markdown-body table {
@@ -235,12 +282,12 @@ textarea {
   min-width: 132px;
   max-width: 220px;
   padding: 6px 10px 7px;
-  background: var(--duties-card, #ffffff);
+  background: var(--duties-card);
   border: 1px solid var(--duties-border);
   color: var(--duties-secondary);
   font-family: var(--duties-font-mono, ui-monospace, monospace);
   font-size: 0.58rem;
-  box-shadow: 0 4px 14px rgba(0,0,0,0.10);
+  box-shadow: 0 4px 14px color-mix(in oklab, var(--duties-overlay) 30%, transparent);
   pointer-events: none;
 }
 .msg-meta-pop-head {
@@ -257,7 +304,7 @@ textarea {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--duties-accent, #feaf2c);
+  background: var(--duties-accent);
 }
 .msg-meta-pop-row {
   display: flex;

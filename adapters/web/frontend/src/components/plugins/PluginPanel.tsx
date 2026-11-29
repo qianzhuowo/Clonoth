@@ -117,7 +117,13 @@ export const PluginPanel = ({ entry, title, sessionId, onClose, overlayId, chrom
     frame.addEventListener('load', inject);
     // a remounted frame may already be complete before the listener attaches
     if (frame.contentDocument?.readyState === 'complete') inject();
-    return () => frame.removeEventListener('load', inject);
+    // 宿主切换浅/暗主题只改 <html> 的 class / style，监听它以重新注入，已打开的面板同步生效。
+    const themeObserver = new MutationObserver(inject);
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
+    return () => {
+      frame.removeEventListener('load', inject);
+      themeObserver.disconnect();
+    };
   }, [frameKey, panelReady]);
 
   // [AutoC 2026-08-25] Forward the open intent to the panel page.

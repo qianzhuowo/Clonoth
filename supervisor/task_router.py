@@ -2192,6 +2192,12 @@ class TaskRouterMixin:
 
         # 失败路径：记录错误、发通知、恢复父 task
         _fail_sid = target_sid_for_conv or caller.session_id
+        if act == "cancelled":
+            # Engine shut down mid-compaction: not a compactor failure, so no
+            # breaker count and no notice; the next turn's check retries.
+            log.info("compact cancelled for session %s; resuming caller", _fail_sid)
+            self._resume_compact_parent_locked(caller, parent_ctx_ref, success=False)
+            return
         _fail_act = act or "unknown"
         log.warning(
             "compact failed for session %s: compactor returned action=%s",
@@ -2334,11 +2340,16 @@ class TaskRouterMixin:
             # [2026-05-17] Why: callers treat after==before as an unsuccessful
             # compact, so persisting a same-length replacement can mutate durable
             # history while the engine still believes compact failed. How: return
-            # counts without replace_all unless the new message list is shorter.
+            # counts without writing unless the new message list is shorter.
             # Purpose: avoid no-op rewrites and prevent compact retry loops.
             return result
 
-        store.replace_all(target_session_id, new_messages)
+        # Rewrite by id in one atomic replace: rows the engine appended after the
+        # load above are not in removed_ids and survive.
+        removed_ids = {m.id for m in msgs} - {m.id for m in to_keep}
+        if not store.compact_rows(target_session_id, removed_ids, [summary_msg]):
+            log.warning("conv_store compact: write-back gave up for %s (file kept changing)", target_session_id)
+            return {**result, "after": before}
         # Clear stale _session_context_usage entries for target_session_id and its branches
         for usage_key in list(self._session_context_usage):
             usage_session_id, _ = usage_key
@@ -2450,16 +2461,20 @@ class TaskRouterMixin:
             if base_last_id:
                 idx = next((i for i, message in enumerate(branch_msgs) if message.id == base_last_id), None)
             if idx is not None:
-                branch_tail = branch_msgs[idx + 1:]
+                prefix_len = idx + 1
             elif len(branch_msgs) >= base_count:
-                branch_tail = branch_msgs[base_count:]
+                prefix_len = base_count
             else:
                 log.warning(
                     "compact branch sync skipped for %s: anchor %s missing and base_count=%d exceeds len=%d",
                     branch, base_last_id, base_count, len(branch_msgs),
                 )
                 return
-            store.replace_all(branch, list(new_messages) + branch_tail)
+            branch_tail = branch_msgs[prefix_len:]
+            removed_ids = {m.id for m in branch_msgs[:prefix_len]}
+            if not store.compact_rows(branch, removed_ids, list(new_messages)):
+                log.warning("compact branch sync skipped for %s: no rows rewritten", branch)
+                return
             for task in tasks:
                 task.input["base_count"] = len(new_messages)
                 task.input["base_last_id"] = new_messages[-1].id
@@ -2494,7 +2509,10 @@ class TaskRouterMixin:
             if before <= keep_recent + 1:
                 return
             child_keep = child_msgs[-keep_recent:] if keep_recent > 0 else []
-            store.replace_all(child, [self._clone_compact_summary_message(summary_msg)] + child_keep)
+            removed_ids = {m.id for m in child_msgs[:before - len(child_keep)]}
+            if not store.compact_rows(child, removed_ids, [self._clone_compact_summary_message(summary_msg)]):
+                log.warning("compact child sync skipped for %s: no rows rewritten", child)
+                return
             log.info(
                 "compact child sync: %s %d → %d",
                 child,

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from clonoth_fs import commit_temp, discard_temp, open_temp
+from clonoth_fs import atomic_write_text, commit_temp, discard_temp, open_temp
 
 
 # ---------------------------------------------------------------------------
@@ -250,24 +250,28 @@ class ConversationStore:
         self._cache.pop(session_id, None)
 
     def replace_all(self, session_id: str, messages: list[Message]) -> None:
-        """原子替换 session 的全部消息。
+        """Replace the whole session file with ``messages`` in one atomic write.
 
-        Step 2（2026-04-16）修复 compact：主节点/child session 切到 ConversationStore
-        后，压缩需要用 summary 消息替换旧消息，而不是追加。此方法以 delete + append_batch
-        实现。不是真正的文件级 atomic，但 compact 结果写入失败时下次还能重试。
+        For full rewrites (retry truncation, update_message). Rows appended by
+        another process after the caller loaded are lost; compaction uses
+        compact_rows, which keeps them.
         """
-        self.delete(session_id)
-        if messages:
-            self.append_batch(session_id, messages)
+        path = self._data_dir / f"{session_id}.jsonl"
+        atomic_write_text(path, "".join(
+            json.dumps(m.to_dict(), ensure_ascii=False) + "\n" for m in messages if not m.ephemeral
+        ))
+        self._cache.pop(session_id, None)
 
-    def _rewrite_rows(self, session_id: str, transform) -> int:
+    def _rewrite_rows(self, session_id: str, make_transform) -> int:
         """Atomically rewrite a session file row by row; the one in-place edit path.
 
-        ``transform(row) -> (new_row | None, changes)``: ``None`` drops the row,
-        unchanged rows are copied byte for byte. The file goes through a
+        ``make_transform()`` returns a fresh ``transform(row) -> (new_row, changes)``
+        for every pass: ``None`` drops the row, a list writes several rows in its
+        place, unchanged rows are copied byte for byte. The file goes through a
         clonoth_fs temp file and replace. Other writers only append (another
         process may add a line meanwhile), so the rewrite is redone when the
-        file grew while it was being copied. Returns the number of changes.
+        file grew while it was being copied, and given up (returns 0) after five
+        tries. Returns the number of changes.
         """
         path = self._data_dir / f"{session_id}.jsonl"
         if not path.is_file():
@@ -275,6 +279,7 @@ class ConversationStore:
         for _ in range(5):
             size = path.stat().st_size
             changes = 0
+            transform = make_transform()
             dst, tmp = open_temp(path)
             committed = False
             try:
@@ -290,9 +295,10 @@ class ConversationStore:
                                 new_row, n = transform(row)
                                 if n:
                                     changes += n
-                                    if new_row is None:
-                                        continue
-                                    raw = (json.dumps(new_row, ensure_ascii=False) + "\n").encode("utf-8")
+                                    rows = [] if new_row is None else new_row if isinstance(new_row, list) else [new_row]
+                                    raw = "".join(
+                                        json.dumps(r, ensure_ascii=False) + "\n" for r in rows
+                                    ).encode("utf-8")
                         dst.write(raw)
                 if not changes:
                     return 0
@@ -314,7 +320,44 @@ class ConversationStore:
         ids = set(message_ids)
         if not ids:
             return 0
-        return self._rewrite_rows(session_id, lambda row: (None, 1) if row.get("id") in ids else (row, 0))
+
+        def drop(row: dict) -> tuple[Any, int]:
+            return (None, 1) if row.get("id") in ids else (row, 0)
+
+        return self._rewrite_rows(session_id, lambda: drop)
+
+    def compact_rows(self, session_id: str, removed_ids: set[str], inserted: list[Message]) -> int:
+        """Drop ``removed_ids`` and write ``inserted`` where the first of them was.
+
+        Compaction write-back: rows appended after the caller loaded the
+        history are not in ``removed_ids`` and stay. With no ``removed_ids``
+        (an empty branch prefix) ``inserted`` goes before the first row.
+        Returns the number of changed rows; 0 means nothing was written (no row
+        matched, or the file kept growing during the rewrite).
+        """
+        ids = set(removed_ids)
+        new_rows = [m.to_dict() for m in inserted if not m.ephemeral]
+        if not ids and not new_rows:
+            return 0
+
+        def make_transform():
+            placed = False
+
+            def transform(row: dict) -> tuple[Any, int]:
+                nonlocal placed
+                if not ids and not placed:
+                    placed = True
+                    return [*new_rows, row], 1
+                if row.get("id") not in ids:
+                    return row, 0
+                if placed:
+                    return None, 1
+                placed = True
+                return new_rows, 1
+
+            return transform
+
+        return self._rewrite_rows(session_id, make_transform)
 
     def strip_thought_signatures(self, session_id: str) -> int:
         """Remove thought signatures from the stored history (text and tool calls stay).
@@ -324,7 +367,7 @@ class ConversationStore:
         """
         from engine.inference.thought_signatures import strip_message
 
-        return self._rewrite_rows(session_id, strip_message)
+        return self._rewrite_rows(session_id, lambda: strip_message)
 
     def update_message(self, session_id: str, msg_id: str, new_data: dict) -> bool:
         """按 id 替换 session 中的一条消息。

@@ -236,30 +236,26 @@ export function startEventPump(set: StoreSetter, get: StoreGetter): void {
       }
     },
     () => {
-      const wasReconnecting = get().connectionStatus === 'reconnecting';
       set({ connectionStatus: 'open' });
-      if (wasReconnecting) {
-        const state = get();
-        const active = state.conversations.find((conversation) => conversation.id === state.activeConversationId);
-        if (active?.sessionId) {
-          void (async () => {
-            // [AutoC 2026-06-18] Why: reconnect recovery previously fetched pending
-            // approvals while history hydration was still in flight. Synthetic
-            // approval_requested events could then render before their tool cards.
-            // How: rebuild the active session history first, restore running flags
-            // without launching another history reload, then replay pending approvals.
-            // Purpose: WebSocket resubscribe presents approval prompts on the correct
-            // recovered message/tool card.
-            await loadSessionHistoryIntoStore(active.id, active.sessionId, set, get);
-            await restoreGeneratingStateFromBackend(active.id, active.sessionId, set, get, { reloadHistory: false });
-            await replayPendingApprovals(active.sessionId, set, get);
-          })();
-        }
-      }
     },
     () => {
       set({ connectionStatus: 'reconnecting' });
       reconnectTimer = setTimeout(() => startEventPump(set, get), 2000);
+    },
+    () => {
+      // 断线期间的事件由服务端按 last_seq 补发、走上面同一条 onEvent；补不了时（历史已过期、
+      // 还没有游标、事件超过分片上限）重新拉取当前会话。
+      const state = get();
+      const active = state.conversations.find((conversation) => conversation.id === state.activeConversationId);
+      if (!active?.sessionId) return;
+      void (async () => {
+        // [AutoC 2026-06-18] Rebuild history first, then restore running flags without
+        // another history reload, then replay pending approvals, so approval prompts
+        // land on the recovered tool cards.
+        await loadSessionHistoryIntoStore(active.id, active.sessionId, set, get);
+        await restoreGeneratingStateFromBackend(active.id, active.sessionId, set, get, { reloadHistory: false });
+        await replayPendingApprovals(active.sessionId, set, get);
+      })();
     },
   );
 }

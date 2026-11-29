@@ -88,7 +88,7 @@ async def global_ws(websocket: WebSocket, st: SupervisorState = Depends(get_stat
 
     # 初始帧 {"last_seq": N}：N>0 时先订阅再按 seq 补发（带 replayed:true），之后转实时并按 seq
     # 去重；历史覆盖不到时发 stream_gap{history_expired} 并关闭 4010。
-    # Web 前端发 0（靠历史重载）；SDK 发已处理游标，补发中只消费回复类事件。
+    # Web 前端与 SDK 都发已收游标；SDK 在补发中只消费回复类事件。
     last_seq = 0
     try:
         first = await asyncio.wait_for(

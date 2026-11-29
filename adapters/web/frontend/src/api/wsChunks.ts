@@ -1,7 +1,7 @@
 // Supervisor 事件流 WS 分片重组。
 // 服务端 send_ws_json 把 UTF-8 超过 60 KiB 的事件切成 32 KiB 的 event_chunk（data 为 base64），
 // 同一连接上的分片按 index 顺序连续到达；这里收齐后拼接解码出原事件。任何不连续、
-// 超限或解码失败都丢弃当前分片组，该事件靠重连后的历史重载补回。
+// 超限或解码失败都丢弃当前分片组（只会在连接异常时发生），该事件靠重连后的按 seq 补发找回。
 
 export const WS_EVENT_MAX_BYTES = 8 * 1024 * 1024;
 

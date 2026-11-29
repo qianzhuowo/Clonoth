@@ -463,11 +463,26 @@ export async function postInbound(params: {
 let _globalWs: WebSocket | null = null;
 let _globalWsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let _globalWsReconnectDelay = 1000;
+// 补发游标：已收到的最大 seq。重连首帧带上它，服务端补发断线期间的事件（replayed:true），
+// 按实时事件同一条路径交给 onEvent。补发不了的情况（历史已过期、还没有游标、事件超过分片
+// 上限）统一走 onResync：调用方按 HTTP 重新拉取当前会话。
+let _globalWsLastSeq = 0;
+let _globalWsNeedsResync = false;
+
+function closeGlobalSocket(): void {
+  if (_globalWsReconnectTimer) { clearTimeout(_globalWsReconnectTimer); _globalWsReconnectTimer = null; }
+  if (_globalWs) {
+    _globalWs.onclose = null;
+    _globalWs.close();
+    _globalWs = null;
+  }
+}
 
 export function connectGlobalWS(
   onEvent: (event: SupervisorEvent) => void,
   onOpen?: () => void,
   onDisconnect?: () => void,
+  onResync?: () => void,
 ): void {
   // [2026-06-03] Why: loadStartup and sendMessage can both request realtime setup.
   // How: do not open a second socket while one is CONNECTING or OPEN. Purpose:
@@ -477,7 +492,7 @@ export function connectGlobalWS(
     return;
   }
 
-  disconnectGlobalWS();
+  closeGlobalSocket();
 
   const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const _wsToken = getStoredAdminToken();
@@ -487,10 +502,13 @@ export function connectGlobalWS(
   const chunks = new EventChunkAssembler();
 
   ws.onopen = () => {
-    // 前端不消费补发：只收实时，断线期间的状态靠重连后重载当前会话历史补齐。
     _globalWsReconnectDelay = 1000;
-    ws.send(JSON.stringify({ last_seq: 0 }));
+    ws.send(JSON.stringify({ last_seq: _globalWsLastSeq }));
     onOpen?.();
+    if (_globalWsNeedsResync) {
+      _globalWsNeedsResync = false;
+      onResync?.();
+    }
   };
 
   ws.onmessage = (msgEvent) => {
@@ -501,8 +519,17 @@ export function connectGlobalWS(
         if (!data) return;
       }
       if (data.type === 'ping') return;
-      // stream_gap：服务端随后以 4010 关闭，走与断线相同的重连 + 历史重载。
-      if (data.type === 'stream_gap') return;
+      if (data.type === 'stream_gap') {
+        // 服务端随后以 4010 关闭。积压溢出：保留游标，重连后补发找回；历史已过期：
+        // 游标对齐服务端当前 seq（可能比游标小），重连后重新拉取。
+        if (data.reason === 'history_expired') {
+          _globalWsLastSeq = Math.max(0, Number(data.latest_seq) || 0);
+          _globalWsNeedsResync = true;
+        }
+        return;
+      }
+      const seq = Number(data.seq) || 0;
+      if (seq > _globalWsLastSeq) _globalWsLastSeq = seq;
       if (data.type === 'event_too_large') {
         console.warn('[ws] event too large, skipped', data);
         return;
@@ -517,6 +544,8 @@ export function connectGlobalWS(
 
   ws.onclose = () => {
     if (_globalWs === ws) _globalWs = null;
+    // 还没有游标就断线：服务端无从补发，重连后重新拉取。
+    if (_globalWsLastSeq === 0) _globalWsNeedsResync = true;
     onDisconnect?.();
     // [2026-06-03] Reconnect is handled by the store's onDisconnect callback
     // (startGlobalWebSocket). The transport layer only tracks backoff delay.
@@ -532,15 +561,10 @@ export function connectGlobalWS(
 }
 
 export function disconnectGlobalWS(): void {
-  // [2026-06-03] Why: resetState and tests still need an explicit cleanup point.
-  // How: clear the pending reconnect marker and close only the global socket.
-  // Purpose: ordinary task completion never calls this, but full teardown remains safe.
-  if (_globalWsReconnectTimer) { clearTimeout(_globalWsReconnectTimer); _globalWsReconnectTimer = null; }
-  if (_globalWs) {
-    _globalWs.onclose = null;
-    _globalWs.close();
-    _globalWs = null;
-  }
+  // 完整拆除（resetState 等）：关闭连接并丢弃补发游标，下次连接从实时开始。
+  closeGlobalSocket();
+  _globalWsLastSeq = 0;
+  _globalWsNeedsResync = false;
 }
 
 // ── Health ──

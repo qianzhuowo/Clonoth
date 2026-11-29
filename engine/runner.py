@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import inspect
 import json
 import os
 import signal
@@ -23,7 +22,6 @@ from clonoth_runtime import (
     load_yaml_dict,
 )
 import clonoth_channels
-from providers import registry as provider_registry
 from toolbox.context import ToolContext, platform_is_admin_from_task_context, platform_user_id_from_task_context
 from toolbox.registry import ToolRegistry
 
@@ -31,7 +29,7 @@ from .inference import run_ai_node
 from .attachments import build_multimodal_content
 from .context import RunContext
 from .llm_audit import capture_request
-from .model import ResolvedProvider, _current_sticky_sid_var, resolve_provider, wrap_http_with_sticky_session
+from .model import ResolvedProvider, _current_sticky_sid_var, create_provider, provider_options_for, resolve_provider
 from .context_store import load_context_snapshot
 from .inference.tool_format import sanitize_control_tool_history
 
@@ -48,81 +46,6 @@ from .conversation_store import ConversationStore, Message, MessageType, is_dyna
 # 自动转发到 data/signals.jsonl 供监控使用。
 from engine.signals import get_bus
 from engine.signals.bridge import install_event_bridge
-
-
-def _provider_init_kwargs(
-    rp: Any,
-    *,
-    llm_http: httpx.AsyncClient,
-    provider_options: dict[str, Any],
-) -> dict[str, Any]:
-    """Build common constructor kwargs for provider classes."""
-    resolved_api_key = rp.api_key
-    resolved_base_url = rp.base_url or None
-    effective_po = _merge_provider_options(rp.provider_options or {}, provider_options)
-    # Priority for sticky_session: explicit provider_options (session_override > node > runtime)
-    # > config.yaml provider section (_provider_sticky_session).
-    sticky_cfg = effective_po.get("sticky_session")
-    if sticky_cfg is None:
-        sticky_cfg = effective_po.get("_provider_sticky_session")
-    sticky_sid = str(effective_po.get("_sticky_session_id") or _current_sticky_sid_var.get() or "").strip()
-    effective_http = wrap_http_with_sticky_session(llm_http, sticky_cfg, sticky_sid)
-    return {
-        "http": effective_http,
-        "api_key": resolved_api_key,
-        "base_url": resolved_base_url,
-        "model": rp.model,
-        "provider_options": effective_po,
-    }
-
-
-def _merge_provider_options(global_options: dict[str, Any], node_options: dict[str, Any]) -> dict[str, Any]:
-    """Merge global and node provider options, with node values taking priority."""
-    # [AutoC 2026-06-01] Why: provider-wide defaults belong in runtime.yaml, but
-    # individual nodes still need to override a nested option such as reasoning
-    # effort. How: recursively copy dict values from the global layer, then overlay
-    # node-level provider_options. Purpose: pass one complete provider_options dict
-    # to provider adapters without mutating runtime or node configuration objects.
-    merged: dict[str, Any] = dict(global_options or {})
-    for key, value in (node_options or {}).items():
-        base_value = merged.get(key)
-        if isinstance(base_value, dict) and isinstance(value, dict):
-            merged[key] = _merge_provider_options(base_value, value)
-        else:
-            merged[key] = value
-    return merged
-
-
-def _instantiate_provider(provider_cls: type, init_kwargs: dict[str, Any]) -> Any:
-    """Instantiate a provider, passing only kwargs its constructor accepts."""
-    # [provider-registry 2026-05-03] Provider 构造函数目前不完全一致。
-    # 原因：OpenAI 不接收 provider_options，而其他 provider 需要；做法：用签名过滤 kwargs，
-    # 若未来插件声明 **kwargs 则传入完整超集；目的：不强迫 Phase 1 改写所有 provider 构造函数。
-    signature = inspect.signature(provider_cls)
-    parameters = signature.parameters
-    if any(param.kind is inspect.Parameter.VAR_KEYWORD for param in parameters.values()):
-        return provider_cls(**init_kwargs)
-    allowed = {
-        name
-        for name, param in parameters.items()
-        if param.kind in {inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY}
-    }
-    return provider_cls(**{key: value for key, value in init_kwargs.items() if key in allowed})
-
-
-def _create_provider_from_registry(
-    rp: Any,
-    *,
-    llm_http: httpx.AsyncClient,
-    provider_options: dict[str, Any],
-) -> Any:
-    """Instantiate the channel's provider type through ProviderRegistry."""
-    provider_cls = provider_registry.get((rp.provider_type or "").strip().lower())
-    if provider_cls is None:
-        raise clonoth_channels.ChannelError(
-            f"渠道方案「{rp.channel_id}」的类型 '{rp.provider_type}' 未注册（可选：{provider_registry.list()}）")
-    init_kwargs = _provider_init_kwargs(rp, llm_http=llm_http, provider_options=provider_options)
-    return _instantiate_provider(provider_cls, init_kwargs)
 
 
 _NODE_INFO_CACHE: dict[str, tuple[int, dict[str, str]]] = {}
@@ -1169,16 +1092,7 @@ async def _run_node_task(
             rp = resolve_provider(ws_root, node, session_override=session_provider_override)
         except clonoth_channels.ChannelError as exc:
             return {"action": "fail", "node_id": node_id, "error": f"{exc}（节点 {node_id}）"}
-        provider_cfg = (runtime_cfg.get("providers") or {}).get(rp.provider_type)
-        global_provider_options = provider_cfg.get("options") if isinstance(provider_cfg, dict) else {}
-        if not isinstance(global_provider_options, dict):
-            global_provider_options = {}
-        node_provider_options = getattr(node, "provider_options", {}) or {}
-        if not isinstance(node_provider_options, dict):
-            node_provider_options = {}
-        _po = _merge_provider_options(global_provider_options, node_provider_options)
-        if isinstance(getattr(rp, "provider_options", None), dict) and rp.provider_options:
-            _po = _merge_provider_options(_po, rp.provider_options)
+        _po = provider_options_for(runtime_cfg, rp, getattr(node, "provider_options", None))
         # Compute durable sticky session ID (avoiding transient branch_xxxx and fresh child UUIDs)
         _ctx_mode_for_sticky = str(input_data.get("context_mode") or "").strip()
         if input_data.get("_system_task") or str(node.id).startswith("system."):
@@ -1210,11 +1124,9 @@ async def _run_node_task(
         # 原因：旧 if-elif 每新增 provider 都要改 runner；做法：按 rp.provider_type 找类并传统一 kwargs；
         # 目的：保持现有四个 provider 行为不变，同时让 providers/*.py 插件可自动接入。
         try:
-            provider = _create_provider_from_registry(rp, llm_http=llm_http, provider_options=_po)
+            provider = create_provider(rp, llm_http=llm_http, provider_options=_po)
         except clonoth_channels.ChannelError as exc:
             return {"action": "fail", "node_id": node_id, "error": str(exc)}
-        provider.channel_id = rp.channel_id
-        provider.cooldown_scope = rp.cooldown_scope
         # [AutoC 2026-08-01] 在 provider 构造之后检查实际解析出的 key。
         # key 只来自渠道方案（或会话覆盖）。
         _actual_key = getattr(provider, '_api_key', None) or ''

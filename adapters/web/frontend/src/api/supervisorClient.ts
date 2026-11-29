@@ -776,6 +776,26 @@ export async function pullChannelModels(
   return resp.json();
 }
 
+/** Result of POST /config/channels/{id}/test. failure_kind comes from providers/failure.classify. */
+export interface ChannelTestResult {
+  ok: boolean;
+  channel: string;
+  type: string;
+  model: string;
+  stream: boolean;
+  elapsed_ms: number;
+  status_code: number | null;
+  reply?: string;
+  failure_kind?: string;
+  error?: string;
+}
+
+/** One tiny real request on a saved channel (its saved key); a non-empty model tests that model instead. */
+export async function testChannel(token: string, id: string, model = ''): Promise<ChannelTestResult> {
+  const resp = await apiFetch(`/config/channels/${encodeURIComponent(id)}/test`, jsonInit(token, 'POST', { model }));
+  return resp.json();
+}
+
 /** Fallback order (channel ids). */
 export async function updateFallbacks(token: string, fallbacks: string[]): Promise<ChannelsResponse> {
   const resp = await apiFetch('/config/fallbacks', jsonInit(token, 'PUT', { fallbacks }));

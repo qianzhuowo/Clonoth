@@ -14,6 +14,7 @@ import {
 import { useUnsavedChanges } from '../../../hooks/useUnsavedChanges';
 import { errorText, notify } from '../../../store/toastStore';
 import { Button } from '../../common';
+import { ChannelTestButton } from './ChannelTestButton';
 
 export const inputCls =
   'w-full border border-[var(--duties-border)] bg-transparent px-3 py-2 font-mono text-sm text-[var(--duties-text)] outline-none focus:border-[var(--duties-text)]';
@@ -102,6 +103,8 @@ export interface RoleChannelCardProps {
   toggle?: 'follow' | 'enable';
   nameEditable?: boolean;
   showVision?: boolean;
+  /** Show the "测试" button (off for channels that are not chat models, e.g. GPT image). */
+  testable?: boolean;
   actions?: ReactNode;
   onChanged: (resp: ChannelsResponse) => void;
   /** Runs after the channel is first created (e.g. append it to the fallback chain). */
@@ -117,7 +120,7 @@ const draftFor = (p: RoleChannelCardProps): Draft => {
 };
 
 export const RoleChannelCard = (props: RoleChannelCardProps) => {
-  const { token, id, title, description, channel, main, registered, toggle, nameEditable, showVision, actions, onChanged, afterCreate } = props;
+  const { token, id, title, description, channel, main, registered, toggle, nameEditable, showVision, testable = true, actions, onChanged, afterCreate } = props;
   const [draft, setDraft] = useState<Draft>(() => draftFor(props));
   const [opened, setOpened] = useState(false);
   const [models, setModels] = useState<string[]>([]);
@@ -270,6 +273,13 @@ export const RoleChannelCard = (props: RoleChannelCardProps) => {
               {busy === 'save' ? '保存中...' : channel ? '保存' : '创建并启用'}
             </Button>
             {channel?.api_key_present && <Button disabled={!!busy} onClick={clearKey}>清除密钥</Button>}
+            {testable && (
+              <ChannelTestButton
+                blockedReason={!channel ? '先保存渠道再测试' : dirty ? '有未保存的修改，请先保存再测试' : undefined}
+                channelId={id}
+                token={token}
+              />
+            )}
             {showVision && channel?.model && (
               <label className="inline-flex items-center gap-2 text-xs text-[var(--duties-secondary)]">
                 <input checked={channel.vision} disabled={!!busy} onChange={e => toggleVision(e.target.checked)} type="checkbox" />

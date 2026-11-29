@@ -400,6 +400,18 @@
     "title": "ChannelSummary",
     "type": "object"
    },
+   "ChannelTestIn": {
+    "description": "测试已保存的渠道；model 非空时改测该模型（如节点单独指定的模型）。密钥只用已保存的。",
+    "properties": {
+     "model": {
+      "default": "",
+      "title": "Model",
+      "type": "string"
+     }
+    },
+    "title": "ChannelTestIn",
+    "type": "object"
+   },
    "ChannelUpdateIn": {
     "description": "新建/更新渠道（部分更新）；api_key 留空保留原值；enabled=False 关闭该角色",
     "properties": {
@@ -4429,6 +4441,65 @@
      }
     },
     "summary": "Upsert Channel"
+   }
+  },
+  "/v1/config/channels/{channel_id}/test": {
+   "post": {
+    "description": "用已保存的渠道（可换模型）发一次极小的真实请求，返回是否可用（engine.channel_probe）。",
+    "operationId": "check_channel_v1_config_channels__channel_id__test_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "channel_id",
+      "required": true,
+      "schema": {
+       "title": "Channel Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/ChannelTestIn"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Check Channel V1 Config Channels  Channel Id  Test Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Check Channel"
    }
   },
   "/v1/config/fallbacks": {

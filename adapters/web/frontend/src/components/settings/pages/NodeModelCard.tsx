@@ -4,8 +4,10 @@ import { useEffect, useState } from 'react';
 
 import type { ChannelPublic, ChannelRef } from '../../../api/supervisorClient';
 import { useUnsavedChanges } from '../../../hooks/useUnsavedChanges';
+import { useSettingsStore } from '../../../store/settingsStore';
 import { errorText, notify } from '../../../store/toastStore';
 import { Button } from '../../common';
+import { ChannelTestButton } from './ChannelTestButton';
 
 const inputCls =
   'w-full border border-[var(--duties-border)] bg-transparent px-3 py-2 font-mono text-sm text-[var(--duties-text)] outline-none focus:border-[var(--duties-text)]';
@@ -23,6 +25,7 @@ interface Props {
 export const NodeModelCard = ({ title, description, channels, value, emptyLabel, onSave }: Props) => {
   const [edit, setEdit] = useState<ChannelRef>({ channel: '', model: '' });
   const [saving, setSaving] = useState(false);
+  const adminToken = useSettingsStore(s => s.adminToken);
 
   useEffect(() => {
     setEdit({ channel: value?.channel || '', model: value?.model || '' });
@@ -72,10 +75,18 @@ export const NodeModelCard = ({ title, description, channels, value, emptyLabel,
           />
         </div>
       </div>
-      <div className="mt-3 flex items-center gap-3">
+      <div className="mt-3 flex flex-wrap items-center gap-3">
         <Button disabled={saving || !dirty} onClick={save} variant="primary">
           {saving ? '保存中...' : '保存'}
         </Button>
+        {adminToken && (
+          <ChannelTestButton
+            blockedReason={dirty ? '有未保存的修改，请先保存再测试' : undefined}
+            channelId={value?.channel || 'main'}
+            model={value?.model || ''}
+            token={adminToken}
+          />
+        )}
         {dirty && <span className="text-xs text-[var(--duties-tertiary)]">有未保存的修改</span>}
       </div>
     </div>

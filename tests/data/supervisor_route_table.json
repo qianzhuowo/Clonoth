@@ -682,6 +682,16 @@
     "auth": "admin",
     "kind": "http",
     "methods": [
+     "POST"
+    ],
+    "name": "check_channel",
+    "path": "/v1/config/channels/{channel_id}/test",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
      "PUT"
     ],
     "name": "update_fallbacks",
@@ -2050,6 +2060,16 @@
     ],
     "name": "upsert_channel",
     "path": "/v1/config/channels/{channel_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "check_channel",
+    "path": "/v1/config/channels/{channel_id}/test",
     "response_model": "dict[str, typing.Any]"
    },
    {
@@ -3438,6 +3458,16 @@
     ],
     "name": "upsert_channel",
     "path": "/v1/config/channels/{channel_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "check_channel",
+    "path": "/v1/config/channels/{channel_id}/test",
     "response_model": "dict[str, typing.Any]"
    },
    {

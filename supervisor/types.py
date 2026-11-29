@@ -385,6 +385,11 @@ class ChannelModelsIn(BaseModel):
     api_key: str = ""
 
 
+class ChannelTestIn(BaseModel):
+    """测试已保存的渠道；model 非空时改测该模型（如节点单独指定的模型）。密钥只用已保存的。"""
+    model: str = ""
+
+
 class ConfigReloadOut(BaseModel):
     ok: bool = True
     config: AppConfigPublic

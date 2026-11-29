@@ -199,6 +199,7 @@ export const ModelSettingsPage = () => {
           onChanged={apply}
           registered={registered}
           showVision={key === 'main'}
+          testable={key !== 'image_gpt'}
           title={info.title}
           toggle={info.toggle}
           token={token}

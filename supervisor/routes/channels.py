@@ -15,6 +15,7 @@ from ..types import (
     MainModelIn,
     ChannelModelsIn,
     ChannelRefUpdateIn,
+    ChannelTestIn,
     ChannelUpdateIn,
     FallbacksUpdateIn,
     ModelVisionIn,
@@ -103,6 +104,26 @@ async def pull_channel_models(
     except clonoth_model_list.ModelListError as e:
         raise HTTPException(status_code=502, detail=e.message)
     return {"type": kind, "models": models}
+
+
+@router.post("/v1/config/channels/{channel_id}/test")
+async def check_channel(
+    channel_id: str,
+    body: ChannelTestIn | None = None,
+    cs: ConfigStore = Depends(get_config_store),
+) -> dict[str, Any]:
+    """用已保存的渠道（可换模型）发一次极小的真实请求，返回是否可用（engine.channel_probe）。"""
+    import dataclasses
+    from clonoth_runtime import load_runtime_config
+    from engine.channel_probe import probe_channel
+    ch = _config_call(cs.get_channel_secret, channel_id)
+    model = (body.model if body else "").strip()
+    if model:
+        ch = dataclasses.replace(ch, model=model)
+    try:
+        return await probe_channel(ch, runtime_cfg=load_runtime_config(cs.root))
+    except ValueError as e:  # no model / no key / unregistered type
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.put("/v1/config/fallbacks")

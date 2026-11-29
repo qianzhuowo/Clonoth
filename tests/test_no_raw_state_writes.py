@@ -11,7 +11,7 @@ import ast
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCANNED = ("supervisor", "engine", "adapters", "plugins", "tools", "toolbox", "clonoth_channels.py")
+SCANNED = ("supervisor", "engine", "adapters", "plugins", "tools", "toolbox", "clonoth_sdk", "clonoth_channels.py")
 
 # (relative path, kind) -> reason. Keep this list short.
 ALLOWED: dict[tuple[str, str], str] = {

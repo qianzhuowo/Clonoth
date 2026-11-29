@@ -590,7 +590,7 @@ def test_legacy_migration_never_publishes_partial_database(tmp_path: Path) -> No
     with pytest.raises(sqlite3.IntegrityError):
         OutboundStore(legacy)
     assert not legacy.with_suffix(".sqlite3").exists()
-    assert list(tmp_path.glob("*.migrating")) == []
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["legacy.json"]
 
 
 def test_quick_check_requires_every_result_to_be_ok() -> None:

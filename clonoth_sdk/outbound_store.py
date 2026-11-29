@@ -3,14 +3,14 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import sqlite3
 import time
-import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator
+
+from clonoth_fs import commit_temp, discard_temp, open_temp
 
 from .types import Event
 
@@ -218,8 +218,10 @@ class OutboundStore:
             raise
 
     def _publish_legacy_database(self, raw: dict[str, Any]) -> None:
-        """Build/validate a temporary DB, then atomically publish it."""
-        temporary = self.path.with_name(f".{self.path.name}.{os.getpid()}.{uuid.uuid4().hex}.migrating")
+        """Build/validate the DB in a clonoth_fs temp file, then publish it atomically."""
+        # SQLite opens the empty temp file by path (an empty file is an empty DB);
+        # commit_temp fsyncs it, sets the mode and replaces the target.
+        handle, temporary = open_temp(self.path)
         db: sqlite3.Connection | None = None
         try:
             db = self._connect(temporary, wal=False)
@@ -257,12 +259,11 @@ class OutboundStore:
                 raise sqlite3.DatabaseError("legacy migration marker missing")
             db.close()
             db = None
-            os.replace(temporary, self.path)
-        except Exception:
+            commit_temp(handle, temporary, self.path)
+        except BaseException:
             if db is not None:
                 db.close()
-            if temporary.exists():
-                temporary.unlink()
+            discard_temp(handle, temporary)
             raise
 
     @staticmethod

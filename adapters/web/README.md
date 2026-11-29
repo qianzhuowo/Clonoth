@@ -153,23 +153,7 @@ cp -a dist/. /path/to/production/adapters/web/frontend/dist/
 - 刷新时间记在 `sessionStorage`，60 秒内再次失败不再刷新（避免服务器真缺文件时循环刷新），由该区域的错误边界显示错误和“刷新页面”按钮。
 - 有未保存的编辑时，浏览器会先弹出离开确认。
 
-服务器端流程不变，上述处理已足够。如果希望旧页面完全无感（不刷新），可以只在**构建机**上把“退役”的旧 hash 文件保留一段时间，随上面的 `cp -a dist/.` 一并同步过去。保留期按“退役时间”计算（文件不再属于当前版本的时刻），超过一天就删除，避免 `dist/` 无限增长。示例：
-
-```bash
-cd /path/to/clonoth-dev/adapters/web/frontend
-RETIRED="$HOME/.cache/clonoth-web-retired"   # 构建机本地目录，不入库、不在服务器上
-mkdir -p "$RETIRED"
-# 1. 上一版资源即将退役：首次进入保留区时记下当前时间（cp 不带 -p）
-if [ -d dist/assets ]; then
-  for f in dist/assets/*; do [ -e "$RETIRED/$(basename "$f")" ] || cp "$f" "$RETIRED/"; done
-fi
-# 2. 删除退役超过一天的文件
-find "$RETIRED" -type f -mtime +0 -delete
-# 3. 正常构建，再把保留区文件放回（不覆盖同名新文件）
-npm ci && npm run build
-cp -n "$RETIRED"/* dist/assets/ 2>/dev/null || true
-# 4. 按上文整目录同步 dist/
-```
+服务器端流程不变，整目录替换 `dist/` 即可，不需要另外保留旧 hash 文件。
 
 构建机内存不足时可以在构建机上设 `NODE_OPTIONS=--max-old-space-size=<MB>`；不要写进 `package.json` 或服务器脚本。
 

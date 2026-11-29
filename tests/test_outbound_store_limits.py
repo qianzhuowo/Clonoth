@@ -93,3 +93,18 @@ def test_force_replay_restarts_pending_age(tmp_path: Path) -> None:
     assert replayed.status == "pending" and replayed.received_at >= _time.time() - 5
     assert store.expire_pending(max_age=3600) == []
     assert _status(store) == {1: "pending"}
+
+
+def test_latest_replayable_is_most_recent_by_time_not_seq(tmp_path: Path) -> None:
+    """服务端 seq 重置后旧行 seq 更大；陈旧死信也不能盖过之后已送达的回复。"""
+    store = OutboundStore(tmp_path / "o.sqlite3")
+    stale = _enqueue(store, 29700, received_at=1000)
+    store._db.execute("UPDATE outbound SET status='dead_letter' WHERE key=?", (stale.key,))
+    recent = _enqueue(store, 6927, received_at=9000)
+    store._db.execute("UPDATE outbound SET status='sent',sent_at=9001 WHERE key=?", (recent.key,))
+
+    assert store.latest_replayable("qq_group:1").seq == 6927
+
+    newer_dead = _enqueue(store, 6930, received_at=9500)
+    store._db.execute("UPDATE outbound SET status='dead_letter' WHERE key=?", (newer_dead.key,))
+    assert store.latest_replayable("qq_group:1").seq == 6930

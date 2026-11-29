@@ -497,23 +497,23 @@ class OutboundStore:
         return expired
 
     def latest_replayable(self, conversation_key: str) -> OutboundRecord | None:
-        """The newest dead letter of a conversation, else its newest sent final reply."""
+        """The conversation's most recent reply: a dead letter or a sent final reply.
+
+        Ordered by time, not seq: the server seq restarts when its event log is reset,
+        so an old row can carry a larger seq than today's replies. A dead letter older
+        than a later delivered reply is stale and must not win.
+        """
         key = str(conversation_key or "")
         if not key:
             return None
-        for clause in (
-            "status='dead_letter'",
-            "status='sent' AND record_type='outbound_message'",
-        ):
-            row = self._db.execute(
-                f"""SELECT * FROM outbound WHERE {clause}
-                AND json_extract(delivery_json,'$.conversation_key')=?
-                ORDER BY seq DESC,received_at DESC LIMIT 1""",
-                (key,),
-            ).fetchone()
-            if row is not None:
-                return self._record(row)
-        return None
+        row = self._db.execute(
+            """SELECT * FROM outbound
+            WHERE (status='dead_letter' OR (status='sent' AND record_type='outbound_message'))
+            AND json_extract(delivery_json,'$.conversation_key')=?
+            ORDER BY received_at DESC,seq DESC LIMIT 1""",
+            (key,),
+        ).fetchone()
+        return self._record(row) if row is not None else None
 
     def prune_sent(
         self, *, ttl_seconds: float, max_rows: int, now: float | None = None,

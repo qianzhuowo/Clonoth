@@ -189,7 +189,7 @@ class EventRouter:
         return self._after_seq
 
     def latest_replayable(self, conversation_key: str) -> OutboundRecord | None:
-        """The newest dead letter of a conversation, else its newest sent final reply."""
+        """The conversation's most recent reply (dead letter or sent final), by time."""
         return self._outbound_store.latest_replayable(conversation_key)
 
     def force_replay(

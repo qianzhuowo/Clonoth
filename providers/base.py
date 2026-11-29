@@ -10,6 +10,10 @@ from typing import Any, Awaitable, Callable
 _TOOL_ID_CLEAN_RE = re.compile(r'[^a-zA-Z0-9_-]')
 
 
+# Gemini's documented thought-signature placeholder that skips validation.
+SKIP_THOUGHT_SIGNATURE = "skip_thought_signature_validator"
+
+
 def sanitize_tool_call_id(raw_id: str) -> str:
     """将 tool_call id 中不合规的字符替换为下划线。"""
     if not raw_id:

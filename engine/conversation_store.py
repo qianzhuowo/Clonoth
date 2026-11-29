@@ -259,34 +259,69 @@ class ConversationStore:
         if messages:
             self.append_batch(session_id, messages)
 
-    def remove_messages(self, session_id: str, message_ids: set[str] | list[str]) -> int:
-        """Atomically remove targeted rows without truncating a large session's head."""
-        ids = set(message_ids)
+    def _rewrite_rows(self, session_id: str, transform) -> int:
+        """Atomically rewrite a session file row by row; the one in-place edit path.
+
+        ``transform(row) -> (new_row | None, changes)``: ``None`` drops the row,
+        unchanged rows are copied byte for byte. The file goes through a temp
+        file and ``os.replace``. Other writers only append (another process may
+        add a line meanwhile), so the rewrite is redone when the file grew while
+        it was being copied. Returns the number of changes.
+        """
         path = self._data_dir / f"{session_id}.jsonl"
-        if not ids or not path.is_file():
+        if not path.is_file():
             return 0
         tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-        removed = 0
+        changes = 0
         try:
-            with open(path, "r", encoding="utf-8") as src, open(tmp, "w", encoding="utf-8") as dst:
-                for line in src:
-                    if line.strip():
-                        try:
-                            row = json.loads(line)
-                        except json.JSONDecodeError:
-                            row = None
-                        if isinstance(row, dict) and row.get("id") in ids:
-                            removed += 1
-                            continue
-                    dst.write(line)
-            if removed:
-                os.replace(tmp, path)
+            for _ in range(5):
+                size = path.stat().st_size
+                changes = 0
+                with open(path, "rb") as src, open(tmp, "wb") as dst:
+                    for raw in src:
+                        line = raw.decode("utf-8", errors="replace")
+                        if line.strip():
+                            try:
+                                row = json.loads(line)
+                            except json.JSONDecodeError:
+                                row = None
+                            if isinstance(row, dict):
+                                new_row, n = transform(row)
+                                if n:
+                                    changes += n
+                                    if new_row is None:
+                                        continue
+                                    raw = (json.dumps(new_row, ensure_ascii=False) + "\n").encode("utf-8")
+                        dst.write(raw)
+                if not changes:
+                    return 0
+                if path.stat().st_size == size:
+                    os.replace(tmp, path)
+                    break
+            else:
+                return 0
         finally:
             if tmp.exists():
                 tmp.unlink()
-        if removed:
-            self.invalidate_cache(session_id)
-        return removed
+        self.invalidate_cache(session_id)
+        return changes
+
+    def remove_messages(self, session_id: str, message_ids: set[str] | list[str]) -> int:
+        """Atomically remove targeted rows without truncating a large session's head."""
+        ids = set(message_ids)
+        if not ids:
+            return 0
+        return self._rewrite_rows(session_id, lambda row: (None, 1) if row.get("id") in ids else (row, 0))
+
+    def strip_thought_signatures(self, session_id: str) -> int:
+        """Remove thought signatures from the stored history (text and tool calls stay).
+
+        Used after a provider rejected a signature, so later turns do not replay it.
+        Returns the number of signatures removed.
+        """
+        from engine.inference.thought_signatures import strip_message
+
+        return self._rewrite_rows(session_id, strip_message)
 
     def update_message(self, session_id: str, msg_id: str, new_data: dict) -> bool:
         """按 id 替换 session 中的一条消息。

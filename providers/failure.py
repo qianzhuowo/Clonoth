@@ -23,13 +23,17 @@ AUTH = "auth"
 NOT_FOUND = "not_found"
 CONTENT_POLICY = "content_policy"
 BAD_RESPONSE = "bad_response"
+# A thought signature replayed from history was rejected. The inference loop
+# strips all signatures and resends once on the same channel
+# (engine.inference.thought_signatures); if that fails too, the fallback chain.
+BAD_SIGNATURE = "bad_signature"
 TOO_LONG = "too_long"
 INVALID_REQUEST = "invalid_request"
 EMPTY = "empty"
 
 KINDS = frozenset({
     CONNECTION, TIMEOUT, DEADLINE, RATE_LIMIT, DAILY_QUOTA, BILLING, COOLDOWN,
-    UPSTREAM, AUTH, NOT_FOUND, CONTENT_POLICY, BAD_RESPONSE, TOO_LONG, INVALID_REQUEST, EMPTY,
+    UPSTREAM, AUTH, NOT_FOUND, CONTENT_POLICY, BAD_RESPONSE, BAD_SIGNATURE, TOO_LONG, INVALID_REQUEST, EMPTY,
 })
 _RETRY_SAME = frozenset({CONNECTION, TIMEOUT, DEADLINE, RATE_LIMIT, UPSTREAM, EMPTY})
 _STAY = frozenset({TOO_LONG, INVALID_REQUEST})
@@ -72,6 +76,9 @@ _POLICY_MARKERS = (
     "safeguard", "content_filter", "content filter", "refused", "safety", "cyber",
     "not allowed", "community guidelines", "moderation",
 )
+# Gemini rejecting a thought signature, natively ("Corrupted thought signature.",
+# reason INVALID_THOUGHT_SIGNATURE) or through an OpenAI-compatible gateway.
+_SIGNATURE_MARKERS = ("thought signature", "thought_signature", "thoughtsignature")
 # Transient server errors carried inside an HTTP 200 stream.
 _STREAM_UPSTREAM_MARKERS = (
     "429", "503", "overloaded", "capacity", "server_error", "internal_error",
@@ -115,6 +122,8 @@ def classify(resp: Any) -> Failure | None:
         name = str(meta["transport_error"]).lower()
         return _failure(TIMEOUT if "timeout" in name else CONNECTION, retry_after)
 
+    if status < 500 and any(m in err for m in _SIGNATURE_MARKERS):
+        return _failure(BAD_SIGNATURE, retry_after)
     if status in _QUOTA_STATUSES and _DAILY_RE.search(err):
         return _failure(DAILY_QUOTA, retry_after)
     if status == 402 or (status in _QUOTA_STATUSES and _BILLING_RE.search(err)):

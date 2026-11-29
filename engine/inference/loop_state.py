@@ -144,6 +144,8 @@ class _LoopState:
     _reasoning_ended_iso: str = ""
     _cache_warm_fork: bool = False
     _reactive_compact_done: bool = False
+    # Thought signatures were stripped after a bad_signature failure (once per task).
+    _signatures_stripped: bool = False
 
     # ---- 工具格式 ----
     formatter: ToolFormatter | None = None

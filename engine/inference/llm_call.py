@@ -13,11 +13,12 @@ from typing import Any
 
 from .stream_buffer import _StreamBuffer
 from .call_deadline import CallDeadline
+from .thought_signatures import strip_thought_signatures
 # [2026-10-19] DSML 流式过滤：DeepSeek 原生工具标记在未结构化时会混进
 # 正文 token 流，必须在 flush 给前端之前就吞掉，否则用户会看到
 # <｜DSML｜tool_calls> 之类的协议文本。
 from providers.dsml import StreamFilter as _DSMLStreamFilter
-from providers.failure import COOLDOWN, EMPTY, QUOTA_KINDS, TOO_LONG, classify, retry_delay
+from providers.failure import BAD_SIGNATURE, COOLDOWN, EMPTY, QUOTA_KINDS, TOO_LONG, classify, retry_delay
 from providers.base import ProviderResponse
 from ..attachments import prepare_messages_for_llm
 from ..vision import images_allowed, strip_and_describe_images
@@ -43,6 +44,24 @@ _sleep = asyncio.sleep
 # How often a running provider call is checked for cancel / preempt / deadline.
 _POLL_SEC = 0.3
 _clock = time.monotonic
+
+
+async def _strip_stored_signatures(ls: _LoopState) -> tuple[list[str], int]:
+    """Strip thought signatures from the persisted history this task replays:
+    its own session plus the session it was branched or forked from."""
+    store = getattr(ls.rctx, "conversation_store", None)
+    sessions = list(dict.fromkeys(s for s in (
+        getattr(ls.rctx, "child_session_id", ""), ls.rctx.session_id, getattr(ls.rctx, "parent_session_id", ""),
+    ) if s))
+    if store is None or not sessions:
+        return sessions, 0
+    removed = 0
+    for sid in sessions:
+        try:
+            removed += await asyncio.to_thread(store.strip_thought_signatures, sid)
+        except Exception as exc:
+            log.warning("stripping stored thought signatures of %s failed: %s", sid, exc)
+    return sessions, removed
 
 
 def _observing(attempt):
@@ -157,6 +176,7 @@ async def call_provider_once(ls: _LoopState, step: int, provider: Any, *, messag
             ls._reasoning_started_iso = call._reasoning_started_iso
         if call._reasoning_ended_iso:
             ls._reasoning_ended_iso = call._reasoning_ended_iso
+        ls._signatures_stripped = ls._signatures_stripped or call._signatures_stripped
 
 
 async def _llm_messages_for_call(ls: _LoopState) -> list[dict[str, Any]]:
@@ -533,6 +553,25 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
             resp.ok = False
             resp.error = "empty response from provider"
             resp.provider_meta["failure_kind"] = EMPTY
+
+        # A rejected thought signature: strip every signature from this request, the
+        # task's history (shared with fallback calls) and the stored session, then
+        # resend once on this channel. Not counted as a retry: the request differs.
+        # If it fails again the failure stands and the fallback chain takes over.
+        if failure is not None and failure.kind == BAD_SIGNATURE and not ls._signatures_stripped:
+            ls._signatures_stripped = True
+            llm_messages, _req_removed = strip_thought_signatures(llm_messages)
+            _stripped, _ = strip_thought_signatures(ls.messages)
+            ls.messages[:] = _stripped
+            _sessions, _hist_removed = await _strip_stored_signatures(ls)
+            log.warning("thought signature rejected (node=%s step=%s); resending without signatures "
+                        "(request=%d, history=%d)", ls.node.id, step, _req_removed, _hist_removed)
+            _bus.emit(Signal(name="llm.signature.stripped", payload={
+                **_sig_payload, "session_id": _sessions[0] if _sessions else "",
+                "session_ids": _sessions, "request_removed": _req_removed, "history_removed": _hist_removed,
+            }, span_id=_span_id))
+            resp = None
+            continue
 
         # ---------------------------------------------------------------
         # P5a Reactive Compact: TOO_LONG（413 / context_length_exceeded 等）时，

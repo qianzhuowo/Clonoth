@@ -18,7 +18,7 @@ from typing import Any, Awaitable, Callable
 
 import httpx
 
-from .base import BaseProvider, ProviderResponse, ToolCall
+from .base import SKIP_THOUGHT_SIGNATURE, BaseProvider, ProviderResponse, ToolCall
 from .http_meta import http_failure, transport_failure
 
 log = logging.getLogger(__name__)
@@ -103,7 +103,6 @@ class GeminiProvider(BaseProvider):
     def _convert_messages(
         messages: list[dict[str, Any]],
         *,
-        strip_thoughts: bool = False,
         meta_namespaces: tuple[str, ...] = ("gemini-vertex", "gemini"),
     ) -> tuple[str | None, list[dict[str, Any]]]:
         """Convert OpenAI-format messages → Gemini contents + system instruction.
@@ -166,8 +165,6 @@ class GeminiProvider(BaseProvider):
                     _clean_parts = _coalesce_raw_parts(_raw_parts)
                     # [2026-10-25] 绝不将思维链摘要（thought=True）回传给 Gemini；若其携带 thoughtSignature 则转移保留
                     _clean_parts = _strip_thought_summary_parts(_clean_parts)
-                    if strip_thoughts:
-                        _clean_parts = _strip_thought_signatures(_clean_parts)
                     # 同时从 functionCall parts 中提取 tc_id_to_name 映射
                     # 使用独立计数器避免多轮 ID 冲突
                     _fc_idx = 0
@@ -194,7 +191,7 @@ class GeminiProvider(BaseProvider):
                         contents.append({"role": "model", "parts": _clean_parts})
                         continue
 
-                # 无原始 parts（旧消息、非 Gemini provider 历史、或 strip_thoughts 后为空）：从 OpenAI 格式重建
+                # 无原始 parts（旧消息、非 Gemini provider 历史）：从 OpenAI 格式重建
                 parts: list[dict[str, Any]] = []
                 txt = _extract_text(msg)
                 if txt:
@@ -289,13 +286,11 @@ class GeminiProvider(BaseProvider):
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None,
         *,
-        strip_thoughts: bool = False,
         strip_system_role: bool = False,
     ) -> dict[str, Any]:
         is_vertex = self._is_vertex_backend()
         system_text, contents = self._convert_messages(
             messages,
-            strip_thoughts=strip_thoughts,
             meta_namespaces=self._meta_namespaces(),
         )
         if not contents:
@@ -423,19 +418,11 @@ class GeminiProvider(BaseProvider):
 
         if resp.status_code != 200:
             err_resp = _error_from_response(resp)
-            is_sig_err = _is_thought_signature_error(err_resp.error)
-            is_sys_err = _is_system_role_error(err_resp.error)
-            if resp.status_code == 400 and (is_sig_err or is_sys_err):
-                log.warning(
-                    "Gemini 400 (%s); retrying with strip_thoughts=%s, strip_system_role=%s",
-                    err_resp.error, is_sig_err, is_sys_err,
-                )
-                retry_body = self._build_body(
-                    messages,
-                    tools,
-                    strip_thoughts=is_sig_err,
-                    strip_system_role=is_sys_err,
-                )
+            # Thought-signature errors are handled by the inference loop
+            # (providers.failure BAD_SIGNATURE), not here.
+            if resp.status_code == 400 and _is_system_role_error(err_resp.error):
+                log.warning("Gemini 400 (%s); retrying with strip_system_role", err_resp.error)
+                retry_body = self._build_body(messages, tools, strip_system_role=True)
                 try:
                     resp = await self._http.post(
                         self._endpoint(stream=False),
@@ -483,19 +470,9 @@ class GeminiProvider(BaseProvider):
 
         if resp.status_code != 200:
             msg = await _read_stream_error(resp)
-            is_sig_err = _is_thought_signature_error(msg)
-            is_sys_err = _is_system_role_error(msg)
-            if resp.status_code == 400 and (is_sig_err or is_sys_err):
-                log.warning(
-                    "Gemini stream 400 (%s); retrying with strip_thoughts=%s, strip_system_role=%s",
-                    msg, is_sig_err, is_sys_err,
-                )
-                retry_body = self._build_body(
-                    messages,
-                    tools,
-                    strip_thoughts=is_sig_err,
-                    strip_system_role=is_sys_err,
-                )
+            if resp.status_code == 400 and _is_system_role_error(msg):
+                log.warning("Gemini stream 400 (%s); retrying with strip_system_role", msg)
+                retry_body = self._build_body(messages, tools, strip_system_role=True)
                 try:
                     req = self._http.build_request(
                         "POST",
@@ -961,14 +938,6 @@ async def _read_stream_error(resp: httpx.Response) -> str:
         await resp.aclose()
 
 
-def _is_thought_signature_error(err_msg: str | None) -> bool:
-    """Return True if the error indicates a corrupted or invalid thought signature."""
-    if not err_msg:
-        return False
-    low = err_msg.lower()
-    return "thought signature" in low or "thoughtsignature" in low or "thought_signature" in low
-
-
 def _is_system_role_error(err_msg: str | None) -> bool:
     """Return True if an AIS channel rejected role='system' in contents."""
     if not err_msg:
@@ -1046,7 +1015,6 @@ def _drop_empty_parts(parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
 _DATA_KEYS = ("text", "functionCall", "functionResponse", "inlineData", "fileData", "executableCode", "codeExecutionResult")
 
 
-_SKIP_THOUGHT_SIG = "skip_thought_signature_validator"
 
 
 def _filter_unpaired_fc_parts(
@@ -1110,7 +1078,7 @@ def _ensure_fc_thought_signature(parts: list[dict[str, Any]]) -> list[dict[str, 
     """Ensure a model turn with functionCall parts carries a thoughtSignature on its first functionCall."""
     fc_parts = [p for p in parts if isinstance(p, dict) and "functionCall" in p]
     if fc_parts and not any(isinstance(p, dict) and "thoughtSignature" in p for p in parts):
-        fc_parts[0]["thoughtSignature"] = _SKIP_THOUGHT_SIG
+        fc_parts[0]["thoughtSignature"] = SKIP_THOUGHT_SIGNATURE
     return parts
 
 
@@ -1134,15 +1102,3 @@ def _strip_thought_summary_parts(parts: list[dict[str, Any]]) -> list[dict[str, 
         else:
             kept[0]["thoughtSignature"] = orphan_sig
     return kept
-
-
-def _strip_thought_signatures(raw_parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Remove thought parts and replace thoughtSignature with bypass validator for cross-account fallback."""
-    cleaned: list[dict[str, Any]] = []
-    for p in raw_parts:
-        if not isinstance(p, dict) or p.get("thought"):
-            continue
-        cp = {k: v for k, v in p.items() if k != "thoughtSignature"}
-        if cp:
-            cleaned.append(cp)
-    return _ensure_fc_thought_signature(cleaned)

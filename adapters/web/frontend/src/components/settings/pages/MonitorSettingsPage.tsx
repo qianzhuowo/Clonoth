@@ -71,7 +71,7 @@ function FlowDetail({ flow, onAudit }: { flow: MonitorFlow; onAudit: (requestId:
         {flow.tasks.map(task => <li key={task.task_id} className="font-mono text-xs" style={{ paddingLeft: `${task.depth * 1.25}rem` }}>
           <Badge label={task.status} tone={taskTone(task.status)} /> <span>{task.node_id || task.kind}</span>
           <span className="ml-2 text-[var(--duties-tertiary)]">{task.task_id} · {formatDuration(task.duration_ms)}</span>
-          {task.error && <p className="mt-1 break-words text-red-500">{task.error}</p>}
+          {task.error && <p className="mt-1 break-words text-[var(--duties-danger)]">{task.error}</p>}
         </li>)}
       </ul>}
     </section>
@@ -82,7 +82,7 @@ function FlowDetail({ flow, onAudit }: { flow: MonitorFlow; onAudit: (requestId:
         {flow.llm_calls.map((call, index) => <li key={`${call.llm_request_id}-${index}`} className="font-mono text-xs">
           {call.ok
             ? <><Badge label="成功" tone="ok" /> {call.model || '—'} <span className="text-[var(--duties-tertiary)]">In {call.prompt_tokens} / Out {call.completion_tokens} · {formatDuration(call.elapsed_ms)}</span></>
-            : <><Badge label={`重试 #${call.attempt ?? '?'}`} tone="warn" /> <span className="text-[var(--duties-secondary)]">{call.failure_kind || ''} {call.status_code ?? ''}</span> <span className="break-words text-red-500">{call.error}</span></>}
+            : <><Badge label={`重试 #${call.attempt ?? '?'}`} tone="warn" /> <span className="text-[var(--duties-secondary)]">{call.failure_kind || ''} {call.status_code ?? ''}</span> <span className="break-words text-[var(--duties-danger)]">{call.error}</span></>}
           {call.audit && call.llm_request_id && <button type="button" className="ml-2 underline" onClick={() => onAudit(call.llm_request_id as string)}>审计记录</button>}
         </li>)}
       </ul>}
@@ -156,7 +156,7 @@ function FlowsView({ adminToken }: { adminToken: string }) {
       <button type="button" className={buttonClass} disabled={flows.loading} onClick={() => void refresh()}>{flows.loading ? '刷新中…' : '刷新'}</button>
       <label className="flex items-center gap-1 font-mono text-xs text-[var(--duties-secondary)]"><input type="checkbox" checked={auto} onChange={event => setAuto(event.target.checked)} />每 10 秒自动刷新</label>
     </div>
-    {flows.error && <p role="alert" className="border border-red-500/40 p-3 text-sm text-red-500">链路加载失败：{flows.error}</p>}
+    {flows.error && <p role="alert" className="border border-[var(--duties-danger)]/40 p-3 text-sm text-[var(--duties-danger)]">链路加载失败：{flows.error}</p>}
     <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <Card title="最近入站" description="每条入站一行；内部派发不单列。状态取自任务快照与投递回执。">
         {flows.items.length === 0 && !flows.loading ? <p className="text-xs text-[var(--duties-tertiary)]">暂无记录</p> : <ul className="divide-y divide-[var(--duties-border)]">
@@ -175,7 +175,7 @@ function FlowsView({ adminToken }: { adminToken: string }) {
         <TruncatedNote show={flows.truncated} />
       </Card>
       <Card title="链路详情">
-        {detailError ? <p className="text-sm text-red-500">{detailError}</p>
+        {detailError ? <p className="text-sm text-[var(--duties-danger)]">{detailError}</p>
           : flow ? <FlowDetail flow={flow} onAudit={requestId => void openAudit(requestId)} />
             : <p className="text-xs text-[var(--duties-tertiary)]">选择左侧一条入站查看</p>}
       </Card>
@@ -190,7 +190,7 @@ function ChangesView({ adminToken }: { adminToken: string }) {
   const changes = usePaged(loadChanges, changeSeq, Boolean(adminToken));
   return <Card title="配置变更" description="每次成功的配置写入一条：谁、哪个接口、改了哪些键。密钥只记“已修改”，代码与文档类文件只记行数与指纹。">
     <div className="mb-3"><button type="button" className={buttonClass} disabled={changes.loading} onClick={() => void changes.fetchPage(false)}>{changes.loading ? '刷新中…' : '刷新'}</button></div>
-    {changes.error && <p role="alert" className="mb-3 border border-red-500/40 p-3 text-sm text-red-500">变更加载失败：{changes.error}</p>}
+    {changes.error && <p role="alert" className="mb-3 border border-[var(--duties-danger)]/40 p-3 text-sm text-[var(--duties-danger)]">变更加载失败：{changes.error}</p>}
     {changes.items.length === 0 && !changes.loading ? <p className="text-xs text-[var(--duties-tertiary)]">暂无记录</p> : <ul className="divide-y divide-[var(--duties-border)]">
       {changes.items.map(change => <li key={change.seq} className="py-2">
         <p className="font-mono text-xs"><span className="text-[var(--duties-tertiary)]">{formatTime(change.ts)}</span> · {change.actor} · {change.method} {change.path}</p>

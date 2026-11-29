@@ -96,4 +96,4 @@ def test_image_tool_without_slot_fails_naming_the_setting(tmp_path, rel, slot):
     )
     payload = json.loads(proc.stdout.strip().splitlines()[-1])
     assert proc.returncode == 1 and payload["ok"] is False
-    assert "系统模型" in payload["error"] and "生图" in payload["error"]
+    assert "设置 → 模型 → " in payload["error"] and "生图" in payload["error"]

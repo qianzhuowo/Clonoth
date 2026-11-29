@@ -12,7 +12,8 @@ as an attachment path compatible with Clonoth's multimodal pipeline.
   - 图片发送统一交给 supervisor 的 dispatch_attachment 路由（子节点任务完成时
     自动发送），工具本身不再 POST intermediate_reply，避免双发同一张图。
 
-API 渠道：data/config.yaml 的 image 渠道（设置 → 模型 → Gemini 生图，可开关）。
+API 渠道：data/config.yaml 的 image 渠道及其备用链（设置 → 模型 → Gemini 生图，可开关）；
+模型由渠道决定，选路与失败转移见 plugins/draw/channels.py。
 """
 
 SPEC = {
@@ -21,8 +22,7 @@ SPEC = {
     "description": (
         "Generate an image using Gemini (Nano Banana). "
         "Provide a text prompt describing the desired image. "
-        "Optionally specify aspect_ratio (1:1, 3:4, 4:3, 9:16, 16:9) and "
-        "model (gemini-3-pro-image-preview, gemini-2.5-flash-image, gemini-3.1-flash-image-preview). "
+        "Optionally specify aspect_ratio (1:1, 3:4, 4:3, 9:16, 16:9). "
         "The generated image is sent to the user automatically."
     ),
     "input_schema": {
@@ -37,10 +37,6 @@ SPEC = {
                 "description": "Aspect ratio: 1:1, 3:4, 4:3, 9:16, 16:9. Default: 1:1",
                 "enum": ["1:1", "3:4", "4:3", "9:16", "16:9"],
             },
-            "model": {
-                "type": "string",
-                "description": "Gemini image model to use. Default: gemini-3-pro-image-preview",
-            },
             "image_paths": {
                 "type": "array",
                 "items": {"type": "string"},
@@ -51,25 +47,17 @@ SPEC = {
     },
 }
 
-# [2026-07-19] 超时/重试对齐：单次请求 120s，重试 2 次，退避 5s；
-# 内部最坏耗时 ≈ 2×120+5 = 245s < 工具总超时 300s，两个超时对齐。
+# 工具总超时（supervisor 读取）；选路、单次超时与失败转移见 plugins/draw/channels.py。
 TIMEOUT_SEC = 300
-
-# API 请求重试参数（参考 NovelAI：429/5xx/超时/网络错误自动重试）
-_MAX_ATTEMPTS = 2
-_RETRY_BACKOFF_SEC = (5.0,)
-_REQUEST_TIMEOUT = 120
 
 if __name__ == "__main__":
     import json
     import sys
     import os
-    import time
     import base64
     import uuid
     from pathlib import Path
     from urllib import request as urllib_request
-    from urllib.error import HTTPError, URLError
 
     _input = json.loads(sys.stdin.read())
 
@@ -77,26 +65,18 @@ if __name__ == "__main__":
         print(json.dumps(result, ensure_ascii=False))
         sys.exit(0)
 
-    def fail(error):
+    def fail(error, data=None):
         # [AutoC 2026-05-31] Why: image generation errors must be visible through
         # data.result as well as error. How: emit the unified failure wrapper before
         # exiting non-zero. Purpose: let the registry preserve detailed API errors.
-        print(json.dumps({"ok": False, "error": str(error), "data": {"result": f"ERROR: {error}"}}, ensure_ascii=False))
+        print(json.dumps({"ok": False, "error": str(error), "data": {"result": f"ERROR: {error}", **(data or {})}},
+                         ensure_ascii=False))
         sys.exit(1)
 
-    def _slot_channel(slot):
-        """The role channel (设置 → 模型); None when missing or switched off."""
-        import os as _os
-        from pathlib import Path as _Path
-        code_root = _Path(__file__).resolve().parent.parent
-        root = _Path(_os.environ.get("CLONOTH_WORKSPACE") or code_root)
-        if str(code_root) not in sys.path:
-            sys.path.insert(0, str(code_root))
-        import clonoth_channels as chn
-        try:
-            return chn.slot_channel(chn.load_config(root), slot, root=root)
-        except chn.ChannelError as error:
-            fail(f"生图渠道配置错误：{error}")
+    _code_root = Path(__file__).resolve().parent.parent
+    if str(_code_root) not in sys.path:
+        sys.path.insert(0, str(_code_root))
+    from plugins.draw.channels import failure, http_failure, run_image_route
 
     # [2026-07-19] 方案 X：工具不再自己推图，发图统一交给 supervisor 的
     # dispatch_attachment 路由（和 NovelAI 一致），避免与它双发同一张图。
@@ -119,24 +99,6 @@ if __name__ == "__main__":
         image_paths = raw_image_paths
     else:
         image_paths = []
-
-    ch = _slot_channel("image")
-    if ch is None:
-        fail("Gemini 生图未配置：在 设置 → 系统模型 → 生图(Gemini) 选择渠道方案")
-    model = str(args.get("model") or ch.model or "gemini-3-pro-image-preview").strip()
-    api_key = ch.api_key
-    base_url = ch.base_url.rstrip("/")
-    if not api_key:
-        fail(f"渠道方案「{ch.name}」没有 API Key")
-
-    # ---- 构建请求 ----
-    for suffix in ("/v1beta", "/v1"):
-        if base_url.endswith(suffix):
-            base_url = base_url[: -len(suffix)]
-            break
-    if not base_url:
-        base_url = "https://generativelanguage.googleapis.com"
-    url = f"{base_url}/v1beta/models/{model}:generateContent?key={api_key}"
 
     parts = []
     for img_path in image_paths:
@@ -187,54 +149,46 @@ if __name__ == "__main__":
 
     req_data = json.dumps(body).encode("utf-8")
 
-    # ---- 发送请求（带自动重试） ----
-    def _retryable_http(code: int) -> bool:
-        return code in (408, 409, 425, 429, 500, 502, 503, 504)
-
-    resp_data = None
-    last_error = ""
-    for attempt in range(1, _MAX_ATTEMPTS + 1):
-        req = urllib_request.Request(
-            url,
-            data=req_data,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
+    def _request(ch, timeout):
+        """One channel: the response parts that carry an image, or a failure for plugins.draw.channels."""
+        secrets = (ch.api_key,)
+        if not ch.api_key:
+            return failure(f"渠道「{ch.name}」没有 API Key", kind="auth")
+        base_url = ch.base_url.rstrip("/")
+        for suffix in ("/v1beta", "/v1"):
+            if base_url.endswith(suffix):
+                base_url = base_url[: -len(suffix)]
+                break
+        base_url = base_url or "https://generativelanguage.googleapis.com"
+        model = ch.model or "gemini-3-pro-image-preview"
+        url = f"{base_url}/v1beta/models/{model}:generateContent?key={ch.api_key}"
+        req = urllib_request.Request(url, data=req_data, headers={"Content-Type": "application/json"}, method="POST")
         try:
-            with urllib_request.urlopen(req, timeout=_REQUEST_TIMEOUT) as resp:
-                resp_data = json.loads(resp.read().decode("utf-8"))
-            break
-        except HTTPError as e:
-            error_body = ""
-            try:
-                error_body = e.read().decode("utf-8", errors="replace")[:2000]
-            except Exception:
-                pass
-            last_error = f"Gemini API HTTP {e.code}: {error_body}"
-            retryable = _retryable_http(e.code)
-        except URLError as e:
-            last_error = f"Gemini API connection error: {e.reason}"
-            retryable = True
+            with urllib_request.urlopen(req, timeout=timeout) as resp:
+                raw_body = resp.read()
         except Exception as e:
-            last_error = f"Gemini API request failed: {e}"
-            retryable = True
-        else:
-            retryable = False
-        if resp_data is not None:
-            break
-        if attempt < _MAX_ATTEMPTS and retryable:
-            time.sleep(_RETRY_BACKOFF_SEC[min(attempt - 1, len(_RETRY_BACKOFF_SEC) - 1)])
-            continue
-        fail(last_error)
+            return http_failure(e, secrets=secrets)
+        try:
+            resp_data = json.loads(raw_body.decode("utf-8"))
+        except Exception:
+            return failure(f"Response is not JSON: {raw_body[:300]!r}", status=200, secrets=secrets)
+        candidates = resp_data.get("candidates") if isinstance(resp_data, dict) else None
+        if not isinstance(candidates, list) or not candidates:
+            return failure(f"No candidates in response: {json.dumps(resp_data)[:500]}", status=200, secrets=secrets)
+        parts = (candidates[0].get("content") or {}).get("parts") or []
+        if not isinstance(parts, list):
+            parts = []
+        if not any(isinstance(p, dict) and isinstance(p.get("inlineData"), dict) and p["inlineData"].get("data")
+                   for p in parts):
+            text = " ".join(p["text"] for p in parts if isinstance(p, dict) and isinstance(p.get("text"), str))
+            return failure(f"Gemini did not return any image. Text response: {text[:500]}", status=200, secrets=secrets)
+        return parts
 
-    # ---- 解析响应 ----
-    candidates = resp_data.get("candidates")
-    if not isinstance(candidates, list) or not candidates:
-        fail(f"No candidates in response: {json.dumps(resp_data)[:500]}")
-
-    parts = candidates[0].get("content", {}).get("parts", [])
-    if not isinstance(parts, list):
-        fail("No parts in response")
+    _root = Path(os.environ.get("CLONOTH_WORKSPACE") or _code_root)
+    route = run_image_route(_root, "gemini", _request, budget_sec=TIMEOUT_SEC - 15)
+    if route.value is None:
+        fail(route.error, route.data())
+    parts = route.value
 
     text_parts = []
     image_saved = []
@@ -304,12 +258,13 @@ if __name__ == "__main__":
         "data": {
             "result": (
                 "Image generated and will be sent to the user automatically. "
-                "Do NOT resend it via reply/finish."
+                "Do NOT resend it via reply/finish." + route.note()
             ),
             "text": text,
             "attachments": image_saved,
             "image_path": image_saved[0]["path"] if image_saved else "",
             "image_count": len(image_saved),
+            **route.data(),
         },
         "attachments": image_saved,
     })

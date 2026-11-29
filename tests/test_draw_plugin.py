@@ -315,3 +315,116 @@ def test_repo_ships_novelai_example_templates():
 
 def test_channel_check_is_single_source():
     assert draw_channels.IMAGE_GEN_TOOLS == {"gpt_image_2", "gemini_image"}
+
+
+# ------------------------------------------------------------ image route
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.t = 1000.0
+        self.slept: list[float] = []
+
+    def __call__(self) -> float:
+        return self.t
+
+    def sleep(self, sec: float) -> None:
+        self.slept.append(sec)
+        self.t += sec
+
+
+def _route_ws(root: Path, *, image_enabled: bool = True) -> None:
+    import yaml
+    (root / "data").mkdir(exist_ok=True)
+    gem = {"type": "gemini", "base_url": "https://x.test/v1beta", "api_key": "k"}
+    (root / "data" / "config.yaml").write_text(yaml.safe_dump({
+        "channels": [{"id": "main", "type": "openai"},
+                     {"id": "image", "name": "主生图", **gem, "model": "m1", "enabled": image_enabled},
+                     {"id": "img-fb", "name": "备用生图", **gem, "model": "m2"}],
+        "fallbacks": {"image": [{"channel": "img-fb"}]},
+    }, allow_unicode=True), encoding="utf-8")
+
+
+def _run_route(root: Path, replies: dict[str, list], clock: _Clock, budget: float = 285.0):
+    calls: list[tuple[str, float]] = []
+
+    def call(ch, timeout):
+        calls.append((ch.id, timeout))
+        clock.t += 5
+        return replies[ch.id].pop(0)
+
+    out = draw_channels.run_image_route(root, "gemini", call, budget_sec=budget, clock=clock, sleep=clock.sleep)
+    return out, calls
+
+
+def _fail(status: int, error: str = "boom"):
+    return draw_channels.failure(error, status=status)
+
+
+def test_image_route_is_empty_when_primary_is_off(tmp_path):
+    import clonoth_channels as chn
+    _route_ws(tmp_path, image_enabled=False)
+    cfg = chn.load_config(tmp_path)
+    assert draw_channels.image_route(cfg, "gemini", root=tmp_path) == []
+    assert draw_channels.image_channel_availability(tmp_path) == {"gpt": False, "gemini": False}
+    out, calls = _run_route(tmp_path, {}, _Clock())
+    assert out.value is None and calls == [] and "设置 → 模型 → Gemini 生图" in out.error
+
+
+def test_upstream_error_retries_once_then_falls_back(tmp_path):
+    _route_ws(tmp_path)
+    clock = _Clock()
+    out, calls = _run_route(tmp_path, {"image": [_fail(503), _fail(503)], "img-fb": [b"png"]}, clock)
+    assert out.value == b"png" and out.channel.id == "img-fb"
+    assert [(a.channel, a.kind, a.status) for a in out.attempts] == [
+        ("image", "upstream", 503), ("image", "upstream", 503), ("img-fb", "", None)]
+    assert len(clock.slept) == 1 and out.data()["channel"] == "img-fb"
+    assert "备用生图" in out.note() and "api_key" not in str(out.data())
+
+
+@pytest.mark.parametrize("status, tried", [(400, 1), (403, 1), (401, 2)])
+def test_invalid_and_forbidden_stop_auth_moves_on(tmp_path, status, tried):
+    _route_ws(tmp_path)
+    out, calls = _run_route(tmp_path, {"image": [_fail(status)], "img-fb": [b"png"]}, _Clock())
+    assert len(calls) == tried
+    assert (out.value is None) == (tried == 1)
+    if out.value is None:
+        assert out.error.startswith("生图失败，已尝试 1 条渠道：image") and "boom" in out.error
+
+
+def test_daily_quota_cools_the_channel_down(tmp_path):
+    _route_ws(tmp_path)
+    clock = _Clock()
+    out, _ = _run_route(tmp_path, {"image": [_fail(429, "daily quota exhausted")], "img-fb": [b"a"]}, clock)
+    assert out.channel.id == "img-fb" and out.attempts[0].kind == "daily_quota"
+    out, calls = _run_route(tmp_path, {"image": [b"never"], "img-fb": [b"b"]}, clock)
+    assert [c for c, _ in calls] == ["img-fb"] and out.attempts[0].kind == "cooldown"
+
+
+def test_budget_too_small_sends_nothing(tmp_path):
+    _route_ws(tmp_path)
+    out, calls = _run_route(tmp_path, {}, _Clock(), budget=10)
+    assert calls == [] and out.value is None and [a.kind for a in out.attempts] == ["deadline"]
+
+
+def test_request_timeout_is_capped_by_the_budget(tmp_path):
+    _route_ws(tmp_path)
+    _out, calls = _run_route(tmp_path, {"image": [b"x"]}, _Clock(), budget=50)
+    assert calls == [("image", 50)]
+
+
+def test_http_failure_maps_urllib_errors_and_redacts():
+    import io
+    from email.message import Message
+    from urllib.error import HTTPError, URLError
+
+    from providers.failure import classify
+
+    headers = Message()
+    headers["Retry-After"] = "7"
+    err = HTTPError("https://x.test/?key=sk-1", 429, "Too Many", headers, io.BytesIO(b"slow down sk-1"))
+    resp = draw_channels.http_failure(err, secrets=("sk-1",))
+    assert (resp.status_code, resp.provider_meta) == (429, {"http": {"retry_after": 7.0}})
+    assert "sk-1" not in resp.error and classify(resp).kind == "rate_limit"
+    assert classify(draw_channels.http_failure(URLError(TimeoutError("timed out")))).kind == "timeout"
+    assert classify(draw_channels.http_failure(URLError(ConnectionRefusedError()))).kind == "connection"

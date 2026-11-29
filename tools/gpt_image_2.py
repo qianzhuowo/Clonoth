@@ -12,7 +12,8 @@ GPT Image 2 生图工具 (Clonoth external tool)
   - 【重要】工具本身**不再** POST intermediate_reply 推图，否则会与 dispatch_attachment
     双发（同一张图发两次）——这正是 NovelAI 插件当年修复过的坑。
 
-API 渠道：data/config.yaml 的 image_gpt 渠道（设置 → 模型 → GPT 生图，可开关）。
+API 渠道：data/config.yaml 的 image_gpt 渠道及其备用链（设置 → 模型 → GPT 生图，可开关）；
+选路与失败转移见 plugins/draw/channels.py。
 """
 
 SPEC = {
@@ -50,15 +51,8 @@ SPEC = {
     }
 }
 
-# [2026-07-19] 超时/重试对齐：单次请求 120s（正常生图 30-90s，超过基本是挂了），
-# 重试 2 次，退避 5s；内部最坏耗时 ≈ 2×120+5 = 245s < 工具总超时 300s，
-# 两个超时对齐，避免子进程挂死 15 分钟。
+# 工具总超时（supervisor 读取）；选路、单次超时与失败转移见 plugins/draw/channels.py。
 TIMEOUT_SEC = 300.0
-
-# API 请求重试参数（参考 NovelAI：429/5xx/超时/网络错误自动重试）
-_MAX_ATTEMPTS = 2
-_RETRY_BACKOFF_SEC = (5.0,)  # 第 1 次失败后等待秒数
-_REQUEST_TIMEOUT = 120
 
 
 if __name__ == "__main__":
@@ -66,25 +60,17 @@ if __name__ == "__main__":
     # Fix Windows GBK stdin encoding - must read as UTF-8
     _input = json.loads(sys.stdin.buffer.read().decode('utf-8'))
     def output(result): print(json.dumps(result, ensure_ascii=False)); sys.exit(0)
-    def fail(error):
-        print(json.dumps({"ok": False, "error": str(error), "data": {"result": f"ERROR: {error}"}}, ensure_ascii=False)); sys.exit(1)
+    def fail(error, data=None):
+        print(json.dumps({"ok": False, "error": str(error), "data": {"result": f"ERROR: {error}", **(data or {})}},
+                         ensure_ascii=False)); sys.exit(1)
 
-    def _slot_channel(slot):
-        """The role channel (设置 → 模型); None when missing or switched off."""
-        import os as _os
-        from pathlib import Path as _Path
-        code_root = _Path(__file__).resolve().parent.parent
-        root = _Path(_os.environ.get("CLONOTH_WORKSPACE") or code_root)
-        if str(code_root) not in sys.path:
-            sys.path.insert(0, str(code_root))
-        import clonoth_channels as chn
-        try:
-            return chn.slot_channel(chn.load_config(root), slot, root=root)
-        except chn.ChannelError as error:
-            fail(f"生图渠道配置错误：{error}")
     args = _input
-    import base64, json, urllib.request, urllib.error, os, time, hashlib
+    import base64, json, urllib.request, os, time, hashlib, re
     from pathlib import Path
+    _code_root = Path(__file__).resolve().parent.parent
+    if str(_code_root) not in sys.path:
+        sys.path.insert(0, str(_code_root))
+    from plugins.draw.channels import failure, http_failure, run_image_route
 
     # [2026-07-19] 方案 X：工具不再自己推图，发图统一交给 supervisor 的
     # dispatch_attachment 路由（和 NovelAI 一致），避免与它双发同一张图。
@@ -109,27 +95,6 @@ if __name__ == "__main__":
     except ValueError:
         fail(f'Invalid size format: {size}. Use WxH, e.g. 1024x1536')
 
-    ch = _slot_channel("image_gpt")
-    if ch is None:
-        fail("GPT 生图未配置：在 设置 → 系统模型 → 生图(GPT) 选择渠道方案")
-    api_key = ch.api_key
-    base_url = ch.base_url.rstrip("/")
-    model_name = ch.model or "gpt-image-2"
-    if not api_key:
-        fail(f"渠道方案「{ch.name}」没有 API Key")
-    if not base_url:
-        fail(f"渠道方案「{ch.name}」没有地址")
-
-    if base_url.endswith("/chat/completions"):
-        url = base_url
-    else:
-        url = base_url.rstrip("/") + "/chat/completions"
-
-    headers = {
-        'Content-Type': 'application/json',
-        'Authorization': f'Bearer {api_key}'
-    }
-
     # === 构建消息体（支持垫图） ===
     content_parts = []
     for img_path in raw_image_paths:
@@ -153,64 +118,46 @@ if __name__ == "__main__":
 
     msg_content = content_parts if len(content_parts) > 1 else prompt
 
-    payload = {
-        'model': model_name,
-        'messages': [{'role': 'user', 'content': msg_content}],
-        'size': size,
-        'quality': quality
-    }
-    payload_json = json.dumps(payload)
-
-    # === 发起请求（带自动重试） ===
-    def _is_retryable(exc) -> bool:
-        if isinstance(exc, urllib.error.HTTPError):
-            return exc.code in (408, 409, 425, 429, 500, 502, 503, 504)
-        # URLError / timeout / 网络错误 → 可重试
-        return True
-
-    res_data = None
-    last_error = ""
-    for attempt in range(1, _MAX_ATTEMPTS + 1):
-        req = urllib.request.Request(url, data=payload_json.encode('utf-8'), headers=headers, method='POST')
+    def _request(ch, timeout):
+        """One channel: the image bytes, or a failure for plugins.draw.channels."""
+        secrets = (ch.api_key,)
+        base_url = ch.base_url.rstrip("/")
+        if not ch.api_key or not base_url:
+            return failure(f"渠道「{ch.name}」没有{'API Key' if not ch.api_key else '地址'}", kind="auth")
+        url = base_url if base_url.endswith("/chat/completions") else base_url + "/chat/completions"
+        payload = {
+            'model': ch.model or "gpt-image-2",
+            'messages': [{'role': 'user', 'content': msg_content}],
+            'size': size,
+            'quality': quality
+        }
+        req = urllib.request.Request(url, data=json.dumps(payload).encode('utf-8'), method='POST', headers={
+            'Content-Type': 'application/json', 'Authorization': f'Bearer {ch.api_key}'})
         try:
-            resp = urllib.request.urlopen(req, timeout=_REQUEST_TIMEOUT)
-            res_data = json.loads(resp.read().decode('utf-8'))
-            break
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw_body = resp.read()
         except Exception as e:
-            err_body = ''
-            if hasattr(e, 'read'):
-                try:
-                    err_body = e.read().decode()[:500]
-                except Exception:
-                    pass
-            last_error = f'{e} {err_body}'.strip()
-            if attempt < _MAX_ATTEMPTS and _is_retryable(e):
-                wait = _RETRY_BACKOFF_SEC[min(attempt - 1, len(_RETRY_BACKOFF_SEC) - 1)]
-                time.sleep(wait)
-                continue
-            fail(f'API request failed after {attempt} attempt(s): {last_error}')
+            return http_failure(e, secrets=secrets)
+        try:
+            res_data = json.loads(raw_body.decode('utf-8'))
+            msg = res_data.get('choices', [{}])[0].get('message', {})
+        except Exception:
+            return failure(f'Response is not JSON: {raw_body[:300]!r}', status=200, secrets=secrets)
+        # === 从响应中提取图片数据 ===
+        images = msg.get('images', [])
+        if images:
+            raw = images[0]
+            return base64.b64decode(raw.split(',')[-1] if ',' in raw else raw)
+        m = re.search(r'data:image/[^;]+;base64,([A-Za-z0-9+/=]+)', str(msg.get('content', '') or ''))
+        if m:
+            return base64.b64decode(m.group(1))
+        return failure('No image data in response: ' + json.dumps(res_data)[:500], status=200, secrets=secrets)
 
-    if res_data is None:
-        fail(f'API request failed: {last_error}')
-
-    # === 从响应中提取图片数据 ===
-    msg = res_data.get('choices', [{}])[0].get('message', {})
-    images = msg.get('images', [])
-
-    img_data = None
-    if images:
-        raw = images[0]
-        img_data = base64.b64decode(raw.split(',')[-1] if ',' in raw else raw)
-    else:
-        content = msg.get('content', '')
-        if content:
-            import re
-            m = re.search(r'data:image/[^;]+;base64,([A-Za-z0-9+/=]+)', str(content))
-            if m:
-                img_data = base64.b64decode(m.group(1))
-
-    if not img_data:
-        fail('No image data in response: ' + json.dumps(res_data)[:500])
+    _root = Path(os.environ.get("CLONOTH_WORKSPACE") or _code_root)
+    route = run_image_route(_root, "gpt", _request, budget_sec=TIMEOUT_SEC - 15)
+    if route.value is None:
+        fail(route.error, route.data())
+    img_data = route.value
 
     # === 保存图片 ===
     if not filename:
@@ -245,13 +192,14 @@ if __name__ == "__main__":
         'data': {
             'result': (
                 'Image generated and will be sent to the user automatically. '
-                'Do NOT resend it via reply/finish.'
+                'Do NOT resend it via reply/finish.' + route.note()
             ),
             'path': out_path,
             'attachments': [attachment],
             'size': actual_size,
             'quality': quality,
             'bytes': len(img_data),
+            **route.data(),
         },
         'attachments': [attachment]
     })

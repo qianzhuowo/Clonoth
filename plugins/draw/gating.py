@@ -1,7 +1,7 @@
 """生图渠道门控：未配置渠道的生图工具对模型不可见。
 
-- 未显式配置 model 的渠道 → 对应生图工具（gpt_image_2 / gemini_image）从模型
-  可见工具列表与授权集合中移除；
+- 角色渠道（设置 → 模型 → Gemini/GPT 生图）缺失或关闭 → 对应生图工具（gpt_image_2 / gemini_image）
+  从模型可见工具列表与授权集合中移除（判定见 channels.image_channel_availability）；
 - 两个渠道都未配置 → ``draw.image_gen`` 从所有节点的委派目标（dispatch_to）中移除。
 
 通过引擎通用的 tool_visibility 注册面实现（build_node_tool_specs 与 dispatch_to

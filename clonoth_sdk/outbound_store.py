@@ -128,6 +128,13 @@ class OutboundStore:
         row = self._db.execute("SELECT value FROM metadata WHERE key='processed_seq'").fetchone()
         return int(row[0]) if row else 0
 
+    def reset_processed_seq(self, seq: int) -> None:
+        """把持久游标直接设为服务端当前 seq（仅用于 history_expired：服务端 seq 可能比游标小）。"""
+        with self._transaction():
+            self._db.execute(
+                "UPDATE metadata SET value=? WHERE key='processed_seq'", (str(max(0, int(seq))),),
+            )
+
     @staticmethod
     def _create_schema_on(db: sqlite3.Connection) -> None:
         db.execute("CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")

@@ -95,3 +95,18 @@ def test_history_expired_gap_moves_cursor_to_latest(tmp_path: Path) -> None:
 
     assert client.last_seq_requested == [7]
     assert router.after_seq == 50
+
+
+def test_history_expired_gap_rewinds_cursor_when_server_seq_is_lower(tmp_path: Path) -> None:
+    """服务端 seq 比游标小（旧版轮转后重新计数）：游标与持久游标都对齐到服务端，不能反复 gap。"""
+    callbacks = _Callbacks()
+    client = _Client([], StreamGap(reason="history_expired", latest_seq=6927, earliest_seq=6928))
+    router = _router(tmp_path, client, callbacks)
+    router._outbound_store.reset_processed_seq(29700)
+    router._after_seq = 29700
+
+    asyncio.run(router._run_ws())
+
+    assert client.last_seq_requested == [29700]
+    assert router.after_seq == 6927
+    assert router._outbound_store.processed_seq == 6927

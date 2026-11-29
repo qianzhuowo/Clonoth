@@ -316,12 +316,15 @@ class EventRouter:
                 raise ConnectionError("WebSocket stream ended")
         except StreamGap as gap:
             if gap.reason == "history_expired":
-                # 游标之后的历史已轮转掉：期间的回复找不回，跳到服务端当前 seq 重连。
+                # 游标之后的历史已不可得（已轮转，或服务端 seq 比游标小：换了实例/旧版轮转后重新计数）：
+                # 期间的回复找不回，游标与持久游标一并对齐到服务端当前 seq 再重连。
+                # 不能取 max：服务端 seq 更小时游标不变，会反复触发 gap。
                 logger.warning(
                     "outbound_gap_detected after_seq=%s earliest_seq=%s latest_seq=%s",
                     self._after_seq, gap.earliest_seq, gap.latest_seq,
                 )
-                self._after_seq = max(self._after_seq, gap.latest_seq)
+                self._after_seq = max(0, int(gap.latest_seq or 0))
+                self._outbound_store.reset_processed_seq(self._after_seq)
             else:
                 # 本连接积压溢出：保留游标，重连后由补发找回。
                 logger.warning("ws_stream_gap reason=%s after_seq=%s", gap.reason, self._after_seq)

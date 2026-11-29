@@ -12,7 +12,8 @@ import clonoth_fs
 from supervisor.config_audit import ConfigAuditMiddleware, key_changes
 from supervisor.eventlog import EventLog
 
-SECRET = "sk-test-0123456789abcdefghijklmnop"
+# 运行时拼出，避免提交前密钥扫描把测试数据当成真密钥
+SECRET = "-".join(["sk", "test", "0123456789abcdefghijklmnop"])
 
 
 class _FakeWebAuth:

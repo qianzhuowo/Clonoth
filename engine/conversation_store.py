@@ -267,7 +267,9 @@ class ConversationStore:
 
         ``make_transform()`` returns a fresh ``transform(row) -> (new_row, changes)``
         for every pass: ``None`` drops the row, a list writes several rows in its
-        place, unchanged rows are copied byte for byte. The file goes through a
+        place, returning ``row`` itself copies it byte for byte. Only counted
+        changes make the rewrite happen; an uncounted edit (``changes == 0``)
+        is written only alongside counted ones. The file goes through a
         clonoth_fs temp file and replace. Other writers only append (another
         process may add a line meanwhile), so the rewrite is redone when the
         file grew while it was being copied, and given up (returns 0) after five
@@ -293,8 +295,8 @@ class ConversationStore:
                                 row = None
                             if isinstance(row, dict):
                                 new_row, n = transform(row)
-                                if n:
-                                    changes += n
+                                changes += n
+                                if new_row is not row:
                                     rows = [] if new_row is None else new_row if isinstance(new_row, list) else [new_row]
                                     raw = "".join(
                                         json.dumps(r, ensure_ascii=False) + "\n" for r in rows
@@ -327,13 +329,18 @@ class ConversationStore:
         return self._rewrite_rows(session_id, lambda: drop)
 
     def compact_rows(self, session_id: str, removed_ids: set[str], inserted: list[Message]) -> int:
-        """Drop ``removed_ids`` and write ``inserted`` where the first of them was.
+        """Replace the compacted head of the file with ``inserted``.
 
-        Compaction write-back: rows appended after the caller loaded the
-        history are not in ``removed_ids`` and stay. With no ``removed_ids``
-        (an empty branch prefix) ``inserted`` goes before the first row.
-        Returns the number of changed rows; 0 means nothing was written (no row
-        matched, or the file kept growing during the rewrite).
+        Compaction write-back. ``removed_ids`` is a prefix of what the caller
+        loaded; ``inserted`` takes the slot of the first of them. Rows before
+        that slot are dropped too: they exist only when the file was larger
+        than ``_MAX_LOAD_FILE_BYTES``, so ``load`` never returned them and the
+        summary already stands in for everything older. Rows appended after
+        the caller loaded the history are not in ``removed_ids`` and stay.
+        With no ``removed_ids`` (an empty branch prefix) ``inserted`` goes
+        before the first row. The file is streamed row by row, never read
+        whole. Returns the number of changed rows; 0 means nothing was written
+        (no row matched, or the file kept growing during the rewrite).
         """
         ids = set(removed_ids)
         new_rows = [m.to_dict() for m in inserted if not m.ephemeral]
@@ -349,7 +356,9 @@ class ConversationStore:
                     placed = True
                     return [*new_rows, row], 1
                 if row.get("id") not in ids:
-                    return row, 0
+                    # Unloaded head of an oversized file: older than the summary.
+                    # Uncounted, so no matching row means no rewrite at all.
+                    return (row, 0) if placed or not ids else (None, 0)
                 if placed:
                     return None, 1
                 placed = True

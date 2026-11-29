@@ -23,9 +23,26 @@ def test_summary_takes_first_removed_slot_and_late_rows_survive(tmp_path):
     # Appended by another process after the compactor's read.
     store.append_batch("s", [_msg("late-1"), _msg("late-2")])
     summary = Message(id="summary", role="user", content="sum", message_type="summary")
-    assert store.compact_rows("s", {"b", "c"}, [summary]) == 2
-    assert _ids(store, "s") == ["a", "summary", "d", "late-1", "late-2"]
+    assert store.compact_rows("s", {"a", "b"}, [summary]) == 2
+    assert _ids(store, "s") == ["summary", "c", "d", "late-1", "late-2"]
     assert [p.name for p in tmp_path.iterdir()] == ["s.jsonl"]
+
+
+def test_oversized_file_drops_unloaded_head(tmp_path, monkeypatch):
+    # load() reads only the tail of a file over _MAX_LOAD_FILE_BYTES; the head the
+    # compactor never saw must not survive in front of the summary.
+    monkeypatch.setattr(ConversationStore, "_MAX_LOAD_FILE_BYTES", 2000)
+    store = ConversationStore(tmp_path)
+    store.append_batch("s", [_msg(f"m{i:03d}") for i in range(100)])
+    loaded = [m.id for m in store.load("s")]
+    assert loaded[0] != "m000" and loaded[-1] == "m099"
+    summary = Message(id="summary", role="user", content="sum", message_type="summary")
+    assert store.compact_rows("s", set(loaded[:-2]), [summary]) == len(loaded) - 2
+    monkeypatch.setattr(ConversationStore, "_MAX_LOAD_FILE_BYTES", 10 * 1024 * 1024)
+    assert _ids(store, "s") == ["summary", "m098", "m099"]
+    # No removed id present: nothing is rewritten, the head is not touched.
+    assert store.compact_rows("s", {"gone"}, [summary]) == 0
+    assert _ids(store, "s") == ["summary", "m098", "m099"]
 
 
 def test_failed_replace_keeps_original_file(tmp_path, monkeypatch):

@@ -144,6 +144,7 @@ class EventRouter:
         self._outbound_owner = f"router:{uuid.uuid4().hex}"
         self._outbound_retry_wakeup = asyncio.Event()
         self._last_outbound_prune = 0.0
+        self._receipt_tasks: set[asyncio.Task] = set()
         self._running = False
         # [2026-05-29 restart detection fix] Why: request_restart(target=engine)
         # actually triggers a FULL restart (supervisor+engine), wiping supervisor's
@@ -534,15 +535,18 @@ class EventRouter:
                 replay_generation=record.replay_generation,
                 force_replay=record.replay_generation > 0,
             )
+            sent = False
             if event.type == "intermediate_reply":
                 await self._deliver_intermediate_reply(
                     event, record.delivery, delivery_context=delivery_context,
                 )
             else:
-                await self._deliver_outbound_message(
+                sent = await self._deliver_outbound_message(
                     event, record.delivery, delivery_context=delivery_context,
                 )
             self._outbound_store.acknowledge(record, owner=self._outbound_owner)
+            if sent:
+                self._report_delivery(record, "sent")
             self._after_seq = max(self._after_seq, record.seq)
             self._maybe_prune_outbound_sent()
             logger.info(
@@ -570,6 +574,7 @@ class EventRouter:
                     self._outbound_store.mark_dead_letter(
                         record, exc, owner=self._outbound_owner,
                     )
+                    self._report_delivery(record, "dead_letter", ambiguous=ambiguous_ack, error=exc)
                     logger.error(
                         "outbound_delivery_dead_letter", exc_info=True,
                         extra={
@@ -595,6 +600,8 @@ class EventRouter:
                     initial_delay=max(0.05, self._config.outbound_retry_initial),
                     max_delay=max(max(0.05, self._config.outbound_retry_initial), self._config.outbound_retry_max),
                 )
+                if record.attempt == 1:  # 只报首次失败，之后的重试结果由 sent/dead_letter 回执给出
+                    self._report_delivery(record, "retry", ambiguous=ambiguous_ack, error=exc)
             except Exception as persist_exc:
                 logger.critical(
                     "outbound_retry_persist_failed", exc_info=True,
@@ -687,6 +694,43 @@ class EventRouter:
                 },
             )
 
+    def _report_delivery(
+        self, record: OutboundRecord, outcome: str, *,
+        ambiguous: bool = False, error: BaseException | None = None,
+    ) -> None:
+        """Post a ``delivery_receipt`` for a final reply this adapter owns (monitor page).
+
+        Fire-and-forget: a failed report (2 s timeout) is logged at debug and never
+        affects delivery or the outbox. The supervisor relates it to the outbound by
+        ``event_seq``, so a ``/重发`` replay lands on the same reply.
+        """
+        if record.event.get("type") != "outbound_message":
+            return
+        if not self._adapter_owns_conversation_key(str(record.delivery.get("conversation_key") or "")):
+            return
+        event = Event.from_dict(record.event)
+        payload = {
+            "event_seq": record.seq,
+            "task_id": record.task_id,
+            "source_inbound_seq": int(event.payload.get("source_inbound_seq") or 0),
+            "outcome": outcome,
+            "ambiguous": bool(ambiguous),
+            "attempt": record.attempt,
+            "replay_generation": record.replay_generation,
+        }
+        if error is not None:
+            payload["error"] = f"{type(error).__name__}: {error}"[:300]
+        session_id = str(record.delivery.get("session_id") or event.session_id or "")
+        task = asyncio.create_task(self._post_receipt(session_id, payload))
+        self._receipt_tasks.add(task)
+        task.add_done_callback(self._receipt_tasks.discard)
+
+    async def _post_receipt(self, session_id: str, payload: dict[str, Any]) -> None:
+        try:
+            await self._client.post_event(session_id, "delivery_receipt", payload, timeout=2.0)
+        except Exception as exc:
+            logger.debug("delivery_receipt_report_failed seq=%s error=%s", payload.get("event_seq"), exc)
+
     def _maybe_prune_outbound_sent(self, *, force: bool = False) -> int:
         now = time.time()
         interval = max(1.0, self._config.outbound_prune_interval)
@@ -724,6 +768,7 @@ class EventRouter:
                     "last_error": record.last_error, "outcome": "dead_letter",
                 },
             )
+            self._report_delivery(record, "dead_letter", error=error)
             await self._finish_dead_letter_trigger(
                 Event.from_dict(record.event), record, error,
                 route=route, delivery_key=record.key, ambiguous_ack=False,
@@ -1099,8 +1144,11 @@ class EventRouter:
         delivery: dict[str, Any],
         *,
         delivery_context: DeliveryContext | None = None,
-    ) -> None:
-        """Deliver once; mutate trigger state only after callback success."""
+    ) -> bool:
+        """Deliver once; mutate trigger state only after callback success.
+
+        Returns whether a platform send ran (False: internal/empty/other adapter's reply).
+        """
         p = event.payload
         src_seq = int(p.get("source_inbound_seq") or 0)
         context = delivery_context or DeliveryContext(
@@ -1136,7 +1184,7 @@ class EventRouter:
             if self._state.get_main_state(src_seq) is main_state:
                 self._state.remove_main_state(src_seq)
             await self._notify_response_info(event, trigger)
-            return
+            return True
         if trigger is not None:
             # Background entry task (no local user trigger: adapter restart,
             # scheduled run...). Settle its progress UI best-effort, then deliver
@@ -1156,9 +1204,9 @@ class EventRouter:
         # Neither an internal owner nor an internal executor is public output.
         if node_id.startswith("system.") or reply_node_id.startswith("system."):
             logger.debug("Skip system node outbound: %s / %s", node_id, reply_node_id)
-            return
+            return False
         if not text and not attachments:
-            return
+            return False
 
         conv_key = (
             str(delivery.get("conversation_key") or "").strip()
@@ -1173,6 +1221,7 @@ class EventRouter:
             node_id=reply_node_id, delivery_context=context,
         )
         await self._notify_response_info(event)
+        return True
 
     # ------------------------------------------------------------------
     #  intermediate_reply — 中间回复（入口节点 / 子节点）

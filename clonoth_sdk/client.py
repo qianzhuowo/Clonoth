@@ -269,6 +269,17 @@ class ClonothClient:
         resp.raise_for_status()
         return [Event.from_dict(e) for e in resp.json()]
 
+    async def post_event(
+        self, session_id: str, event_type: str, payload: dict[str, Any], *, timeout: float | None = None,
+    ) -> None:
+        """向会话追加一条持久事件（POST /v1/sessions/{id}/events），如投递回执 delivery_receipt。"""
+        resp = await self._http().post(
+            f"{self._base_url}/v1/sessions/{session_id}/events",
+            json={"type": event_type, "payload": payload},
+            timeout=self._timeout if timeout is None else timeout,
+        )
+        resp.raise_for_status()
+
     async def ws_connect(self, last_seq: int = 0) -> AsyncGenerator[dict[str, Any], None]:
         """连接全局 WebSocket 事件流，逐条 yield 解析后的事件字典。
 

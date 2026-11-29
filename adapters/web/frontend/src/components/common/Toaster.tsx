@@ -10,7 +10,7 @@ import { useToastStore, type ToastItem, type ToastKind } from '../../store/toast
 const KIND_STYLE: Record<ToastKind, { box: string; bar: string; icon: string; label: string }> = {
   success: {
     box: 'border-[var(--duties-border)] bg-[var(--duties-panel)] text-[var(--duties-text)]',
-    bar: 'bg-emerald-500',
+    bar: 'bg-[var(--duties-success)]',
     icon: '✓',
     label: '成功',
   },
@@ -21,8 +21,8 @@ const KIND_STYLE: Record<ToastKind, { box: string; bar: string; icon: string; la
     label: '提示',
   },
   error: {
-    box: 'border-red-300 bg-red-50 text-red-700',
-    bar: 'bg-red-500',
+    box: 'border-[var(--duties-danger)]/60 bg-[var(--duties-panel)] text-[var(--duties-danger)]',
+    bar: 'bg-[var(--duties-danger)]',
     icon: '!',
     label: '错误',
   },
@@ -61,7 +61,7 @@ const ToastCard = ({ toast }: { toast: ToastItem }) => {
       <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-1 ${style.bar}`} />
       <span
         aria-hidden="true"
-        className={`mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full font-mono text-[0.6rem] font-bold text-white ${style.bar}`}
+        className={`mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full font-mono text-[0.6rem] font-bold text-[var(--duties-bg)] ${style.bar}`}
       >
         {style.icon}
       </span>
@@ -69,7 +69,7 @@ const ToastCard = ({ toast }: { toast: ToastItem }) => {
       <p className="min-w-0 flex-1 whitespace-pre-wrap break-words">{toast.text}</p>
       <button
         aria-label="关闭通知"
-        className={`-my-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded font-mono text-sm opacity-60 transition-opacity hover:opacity-100 focus:opacity-100 focus:outline-none ${isError ? 'hover:bg-red-100' : 'hover:bg-[var(--duties-muted)]'}`}
+        className={`-my-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded font-mono text-sm opacity-60 transition-opacity hover:opacity-100 focus:opacity-100 focus:outline-none ${isError ? 'hover:bg-[var(--duties-danger)]/15' : 'hover:bg-[var(--duties-muted)]'}`}
         onClick={() => dismiss(toast.id)}
         type="button"
       >

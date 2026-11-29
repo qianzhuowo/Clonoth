@@ -43,8 +43,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     if (!error) return this.props.children;
     if (this.props.fallback) return this.props.fallback(error, this.retry);
     return (
-      <section className="m-3 border border-red-300 bg-red-50/40 p-3 text-xs text-[var(--duties-text)]" role="alert">
-        <p className="mb-1 font-mono font-semibold text-red-600">「{this.props.label}」渲染出错</p>
+      <section className="m-3 border border-[var(--duties-danger)]/40 bg-[var(--duties-danger)]/5 p-3 text-xs text-[var(--duties-text)]" role="alert">
+        <p className="mb-1 font-mono font-semibold text-[var(--duties-danger)]">「{this.props.label}」渲染出错</p>
         <p className="mb-2 break-all font-mono text-[0.7rem] text-[var(--duties-secondary)]">{String(error.message || error)}</p>
         <div className="flex gap-2">
           <button className="border border-[var(--duties-border)] px-2 py-1 hover:bg-[var(--duties-muted)]" onClick={this.retry} type="button">重试</button>

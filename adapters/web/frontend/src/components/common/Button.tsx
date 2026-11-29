@@ -10,14 +10,14 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const variantClassName: Record<ButtonVariant, string> = {
-  primary: 'border-[var(--duties-text)] bg-[var(--duties-text)] text-[var(--duties-bg)] hover:bg-[var(--duties-accent)] hover:text-[var(--duties-text)]',
-  ghost: 'border-[var(--duties-border)] bg-transparent text-[var(--duties-text)] hover:border-[var(--duties-text)] hover:bg-[var(--duties-accent)]',
+  primary: 'border-[var(--duties-text)] bg-[var(--duties-text)] text-[var(--duties-bg)] hover:bg-[var(--duties-hover)] hover:text-[var(--duties-text)]',
+  ghost: 'border-[var(--duties-border)] bg-transparent text-[var(--duties-text)] hover:border-[var(--duties-text)] hover:bg-[var(--duties-hover)]',
   // [2026-06-02] Add an explicit dangerous action style for Settings controls.
   // Why: engine restart and approval denial can interrupt work or reject a pending
   // operation, so they should not look like neutral ghost buttons. How: expose a red
   // variant while preserving the same square Duties button shape. Purpose: callers
   // can mark destructive actions consistently without custom class strings.
-  danger: 'border-red-700 bg-red-950/30 text-red-300 hover:border-red-400 hover:bg-red-900/40 hover:text-red-100',
+  danger: 'border-[var(--duties-danger)] bg-[var(--duties-danger)]/10 text-[var(--duties-danger)] hover:bg-[var(--duties-danger)]/20',
 };
 
 export const Button = ({ children, className = '', variant = 'ghost', type = 'button', ...props }: PropsWithChildren<ButtonProps>) => (

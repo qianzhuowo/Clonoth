@@ -114,7 +114,7 @@ export const GeneralSettingsPage = () => {
       <div className="mb-4 border border-[var(--duties-border)] p-4">
         <p className="mb-2 font-mono text-[0.6rem] uppercase tracking-[0.2em] text-[var(--duties-tertiary)]">连接</p>
         <div className="flex items-center gap-2 text-sm">
-          <span className={`inline-block h-2 w-2 rounded-full ${isConnected ? 'bg-green-500' : 'bg-red-500'}`} />
+          <span className={`inline-block h-2 w-2 rounded-full ${isConnected ? 'bg-[var(--duties-success)]' : 'bg-[var(--duties-danger)]'}`} />
           <span>{isConnected ? '调度器已连接' : '已断开'}</span>
         </div>
       </div>
@@ -124,7 +124,7 @@ export const GeneralSettingsPage = () => {
         {isAuthenticated ? (
           <div>
             <div className="mb-3 flex items-center gap-2 text-sm">
-              <span className="inline-block h-2 w-2 rounded-full bg-green-500" />
+              <span className="inline-block h-2 w-2 rounded-full bg-[var(--duties-success)]" />
               <span>已认证</span>
             </div>
             <Button onClick={handleLogout} variant="ghost">退出登录</Button>
@@ -139,7 +139,7 @@ export const GeneralSettingsPage = () => {
               type="password"
               value={tokenInput}
             />
-            {authError && <p className="mb-2 text-xs text-red-500">{authError}</p>}
+            {authError && <p className="mb-2 text-xs text-[var(--duties-danger)]">{authError}</p>}
             <Button disabled={authLoading} onClick={handleAuth} variant="primary">
               {authLoading ? '验证中...' : '登录'}
             </Button>

@@ -95,7 +95,7 @@ export const AdvancedSettingsPage = () => {
                 <details onToggle={(event) => { if ((event.currentTarget as HTMLDetailsElement).open) setAdvancedFile(file.key); }}>
                   <summary className="-pointer font-mono text-xs font-semibold text-[var(--duties-text)]">{file.title}</summary>
                   <div className="mt-3 space-y-3">
-                    {file.key === 'policy' && <p className="text-xs leading-5 text-orange-400">警告：修改安全策略可能影响系统安全性。</p>}
+                    {file.key === 'policy' && <p className="text-xs leading-5 text-[var(--duties-warning)]">警告：修改安全策略可能影响系统安全性。</p>}
                     <div className="flex flex-wrap gap-2">
                       <Button disabled={state.loading} onClick={() => loadOne(file.key)}>{state.loading ? '处理中...' : '加载'}</Button>
                       <Button disabled={state.loading} onClick={() => saveOne(file.key)} variant="primary">保存</Button>

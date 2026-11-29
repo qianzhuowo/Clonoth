@@ -256,7 +256,7 @@ export const RoleChannelCard = (props: RoleChannelCardProps) => {
               {channel?.base_url_resolved && channel.base_url_resolved !== channel.base_url && (
                 <p className="mt-1 font-mono text-[0.65rem] text-[var(--duties-tertiary)]">实际地址：{channel.base_url_resolved}</p>
               )}
-              {channel?.type_hint && <p className="mt-1 text-xs text-amber-500">{channel.type_hint}</p>}
+              {channel?.type_hint && <p className="mt-1 text-xs text-[var(--duties-warning)]">{channel.type_hint}</p>}
             </div>
             <div className="sm:col-span-2">
               <label className={labelCls}>模型{models.length > 0 && `（已拉取 ${models.length} 个，可选可填）`}</label>

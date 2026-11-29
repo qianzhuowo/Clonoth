@@ -31,14 +31,14 @@ export const ApprovalBlockView = ({ block }: ApprovalBlockViewProps) => {
   };
 
   return (
-    <div className="border-l-2 border-orange-400 pl-3 font-mono text-[0.72rem] text-[var(--duties-secondary)]">
+    <div className="border-l-2 border-[var(--duties-warning)] pl-3 font-mono text-[0.72rem] text-[var(--duties-secondary)]">
       <div className="flex items-center gap-1.5 text-[0.65rem]">
-        <span className="text-orange-500">
+        <span className="text-[var(--duties-warning)]">
           <Icon name="verified_user" size={13} />
         </span>
         <span className="font-semibold">{block.operation || '审批请求'}</span>
         {block.status !== 'pending' && (
-          <span className={`ml-1.5 ${block.status === 'allowed' ? 'text-green-600' : 'text-red-500'}`}>
+          <span className={`ml-1.5 ${block.status === 'allowed' ? 'text-[var(--duties-success)]' : 'text-[var(--duties-danger)]'}`}>
             {block.status === 'allowed' ? '已批准' : '已拒绝'}
           </span>
         )}
@@ -55,7 +55,7 @@ export const ApprovalBlockView = ({ block }: ApprovalBlockViewProps) => {
         <div className="mt-1.5 flex items-center gap-2">
           <button
             type="button"
-            className="inline-flex items-center gap-1 rounded-sm bg-green-50 px-1.5 py-0.5 text-[0.65rem] font-medium text-green-700 hover:bg-green-100 disabled:opacity-60"
+            className="inline-flex items-center gap-1 rounded-sm bg-[var(--duties-success)]/10 px-1.5 py-0.5 text-[0.65rem] font-medium text-[var(--duties-success)] hover:bg-[var(--duties-success)]/15 disabled:opacity-60"
             onClick={() => handleDecision('allow')}
             disabled={loading}
           >
@@ -64,7 +64,7 @@ export const ApprovalBlockView = ({ block }: ApprovalBlockViewProps) => {
           </button>
           <button
             type="button"
-            className="inline-flex items-center gap-1 rounded-sm bg-red-50 px-1.5 py-0.5 text-[0.65rem] font-medium text-red-600 hover:bg-red-100 disabled:opacity-60"
+            className="inline-flex items-center gap-1 rounded-sm bg-[var(--duties-danger)]/10 px-1.5 py-0.5 text-[0.65rem] font-medium text-[var(--duties-danger)] hover:bg-[var(--duties-danger)]/15 disabled:opacity-60"
             onClick={() => handleDecision('deny')}
             disabled={loading}
           >

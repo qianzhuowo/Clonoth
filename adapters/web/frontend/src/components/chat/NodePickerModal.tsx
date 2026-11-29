@@ -29,7 +29,7 @@ export const NodePickerModal = ({ open, onClose, onSwitch }: NodePickerModalProp
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center" onClick={onClose}>
-      <div className="absolute inset-0 bg-black/30" />
+      <div className="absolute inset-0 bg-[var(--duties-overlay)]" />
       <div
         className="relative w-full max-w-sm border border-[var(--duties-border)] bg-[var(--duties-panel)] shadow-lg"
         onClick={e => e.stopPropagation()}
@@ -49,7 +49,7 @@ export const NodePickerModal = ({ open, onClose, onSwitch }: NodePickerModalProp
           {switchable.map(n => (
             <button
               key={n.id}
-              className={`mb-1 flex w-full items-center justify-between px-3 py-2.5 text-left transition-colors hover:bg-[var(--duties-accent)] ${
+              className={`mb-1 flex w-full items-center justify-between px-3 py-2.5 text-left transition-colors hover:bg-[var(--duties-hover)] ${
                 n.id === activeNodeId ? 'bg-[var(--duties-muted)]' : ''
               }`}
               onClick={() => onSwitch(n.id)}

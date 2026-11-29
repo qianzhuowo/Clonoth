@@ -50,8 +50,8 @@ export const ChannelTestButton = ({ token, channelId, model = '', blockedReason 
       {view && (
         <span
           className={`min-w-0 truncate border px-1.5 py-0.5 font-mono text-[0.65rem] ${view.ok
-            ? 'border-emerald-500/50 text-emerald-600'
-            : 'border-red-500/50 text-red-500'}`}
+            ? 'border-[var(--duties-success)]/50 text-[var(--duties-success)]'
+            : 'border-[var(--duties-danger)]/50 text-[var(--duties-danger)]'}`}
           title={view.detail || view.badge}
         >
           {view.badge}{view.detail && <span className="ml-1 text-[var(--duties-tertiary)]">{view.detail}</span>}

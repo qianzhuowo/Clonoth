@@ -158,12 +158,12 @@ export const LoginPage = () => {
             </div>
           </div>
 
-          {error && <p className="mt-3 text-xs text-red-500">{error}</p>}
+          {error && <p className="mt-3 text-xs text-[var(--duties-danger)]">{error}</p>}
 
           {/* Setup mode */}
           {mode === 'setup' && (
             <div className="mt-4 space-y-2">
-              <p className="text-xs text-amber-400 mb-2">首次使用，请创建管理账号</p>
+              <p className="text-xs text-[var(--duties-warning)] mb-2">首次使用，请创建管理账号</p>
               <input
                 autoFocus
                 className="w-full border border-[var(--duties-border)] bg-transparent px-3 py-2 font-mono text-sm text-[var(--duties-text)] outline-none focus:border-[var(--duties-text)]"

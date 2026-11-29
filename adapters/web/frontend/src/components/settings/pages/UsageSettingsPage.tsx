@@ -24,13 +24,13 @@ const priceDraft = (price: UsageModelPricing) => ({
 });
 
 function Progress({ value }: { value: number }) {
-  return <div className="mt-2 h-1.5 w-full bg-[var(--duties-muted)]"><div className="h-full bg-emerald-500" style={{ width: `${Math.min(100, Math.max(0, value * 100))}%` }} /></div>;
+  return <div className="mt-2 h-1.5 w-full bg-[var(--duties-muted)]"><div className="h-full bg-[var(--duties-success)]" style={{ width: `${Math.min(100, Math.max(0, value * 100))}%` }} /></div>;
 }
 
 function Kpi({ label, value, children, accent = false }: { label: string; value: string; children: ReactNode; accent?: boolean }) {
   return <Card>
     <p className="font-mono text-xs text-[var(--duties-secondary)]">{label}</p>
-    <p className={`mt-3 break-all font-mono text-2xl font-semibold tracking-tight ${accent ? 'text-emerald-500' : ''}`}>{value}</p>
+    <p className={`mt-3 break-all font-mono text-2xl font-semibold tracking-tight ${accent ? 'text-[var(--duties-success)]' : ''}`}>{value}</p>
     <div className="mt-3 space-y-1 font-mono text-[0.65rem] leading-5 text-[var(--duties-secondary)]">{children}</div>
   </Card>;
 }
@@ -49,10 +49,10 @@ function UsageTrend({ points }: { points: UsageTimeseriesPoint[] }) {
   const costY = (cost: number) => base - (maxCost > 0 ? cost / maxCost * chartHeight : 0);
   return <>
     <div className="mb-3 flex flex-wrap gap-4 font-mono text-[0.65rem] text-[var(--duties-secondary)]">
-      <span><span className="mr-1 inline-block h-2 w-2 bg-sky-500" />未缓存输入</span>
-      <span><span className="mr-1 inline-block h-2 w-2 bg-emerald-500" />缓存命中</span>
-      <span><span className="mr-1 inline-block h-2 w-2 bg-violet-500" />输出（含思考）</span>
-      <span><span className="mr-1 inline-block h-0.5 w-3 bg-amber-500 align-middle" />费用 USD · 峰值 {money(maxCost)}</span>
+      <span><span className="mr-1 inline-block h-2 w-2 bg-[var(--duties-info)]" />未缓存输入</span>
+      <span><span className="mr-1 inline-block h-2 w-2 bg-[var(--duties-success)]" />缓存命中</span>
+      <span><span className="mr-1 inline-block h-2 w-2 bg-[var(--duties-special)]" />输出（含思考）</span>
+      <span><span className="mr-1 inline-block h-0.5 w-3 bg-[var(--duties-warning)] align-middle" />费用 USD · 峰值 {money(maxCost)}</span>
     </div>
     <div className="overflow-x-auto">
       <svg aria-label="Token 堆叠柱状图与费用趋势线" role="img" viewBox={`0 0 ${width} 220`} className="h-56 w-full" style={{ minWidth: width }}>
@@ -68,13 +68,13 @@ function UsageTrend({ points }: { points: UsageTimeseriesPoint[] }) {
           return <g key={point.bucket} tabIndex={0} role="button" aria-label={`${point.bucket}，${point.request_count} 次请求，${money(point.cost_usd)}`} onFocus={() => setActiveBucket(point.bucket)} onMouseEnter={() => setActiveBucket(point.bucket)} onClick={() => setActiveBucket(point.bucket)} className="cursor-pointer outline-none">
             <title>{`${point.bucket}\n请求 ${number(point.request_count)} · 输入 ${number(point.prompt_tokens)} · 缓存 ${number(point.cached_prompt_tokens)} · 输出 ${number(point.completion_tokens)}\n费用 ${money(point.cost_usd, 6)}`}</title>
             <rect x={x(index) - step / 2} y="16" width={step} height="174" fill={selected.bucket === point.bucket ? 'var(--duties-muted)' : 'transparent'} />
-            <rect x={x(index) - barWidth / 2} y={base - input} width={barWidth} height={input} fill="#0ea5e9" />
-            <rect x={x(index) - barWidth / 2} y={base - input - cache} width={barWidth} height={cache} fill="#10b981" />
-            <rect x={x(index) - barWidth / 2} y={base - input - cache - output} width={barWidth} height={output} fill="#8b5cf6" />
+            <rect x={x(index) - barWidth / 2} y={base - input} width={barWidth} height={input} fill="var(--duties-info)" />
+            <rect x={x(index) - barWidth / 2} y={base - input - cache} width={barWidth} height={cache} fill="var(--duties-success)" />
+            <rect x={x(index) - barWidth / 2} y={base - input - cache - output} width={barWidth} height={output} fill="var(--duties-special)" />
             {(index % Math.ceil(points.length / 8) === 0 || index === points.length - 1) && <text x={x(index)} y="207" textAnchor="middle" fill="var(--duties-secondary)" fontSize="9" fontFamily="monospace">{point.bucket}</text>}
           </g>;
         })}
-        <polyline points={points.map((point, index) => `${x(index)},${costY(point.cost_usd)}`).join(' ')} fill="none" stroke="#f59e0b" strokeWidth="2" pointerEvents="none" />
+        <polyline points={points.map((point, index) => `${x(index)},${costY(point.cost_usd)}`).join(' ')} fill="none" stroke="var(--duties-warning)" strokeWidth="2" pointerEvents="none" />
       </svg>
     </div>
     <div aria-live="polite" className="mt-2 flex flex-wrap gap-x-5 gap-y-1 border-t border-[var(--duties-border)] pt-3 font-mono text-xs text-[var(--duties-secondary)]">
@@ -104,7 +104,7 @@ function DistributionTable({ data, onEdit }: { data: UsageStatsResponse; onEdit:
                 {modelRow.pricing ? `${modelRow.pricing.is_override ? '自定义' : '官方默认'} · In $${modelRow.pricing.input} / Out $${modelRow.pricing.output} / Read $${modelRow.pricing.cache_read} / Write $${modelRow.pricing.cache_write}` : '未配置定价 · 点击设置'}
               </button>
             </> : key}</td>
-            <td className={cellClass}>{number(row.request_count)}</td><td className={cellClass}>{number(row.prompt_tokens)}</td><td className={cellClass}>{number(row.completion_tokens)}</td><td className={`${cellClass} text-emerald-500`}>{number(row.cached_prompt_tokens)}</td><td className={cellClass}>{number(row.reasoning_tokens)}</td>
+            <td className={cellClass}>{number(row.request_count)}</td><td className={cellClass}>{number(row.prompt_tokens)}</td><td className={cellClass}>{number(row.completion_tokens)}</td><td className={`${cellClass} text-[var(--duties-success)]`}>{number(row.cached_prompt_tokens)}</td><td className={cellClass}>{number(row.reasoning_tokens)}</td>
             <td className={`${cellClass} min-w-28`}>{percent(row.cache_hit_rate)}<Progress value={row.cache_hit_rate} /></td>
             {modelRow && <td className={cellClass}>{modelRow.avg_tps.toFixed(1)} tok/s</td>}
             <td className={`${cellClass} font-semibold`}>{money(row.cost_usd)}</td>
@@ -215,7 +215,7 @@ export function UsageSettingsPage() {
       </div>
     </div>
     {!adminToken ? <AuthRequired /> : <>
-      {error && <p role="alert" className="border border-red-500/40 p-3 text-sm text-red-500">用量加载失败：{error}<button type="button" className="ml-3 underline" onClick={refresh}>重试</button></p>}
+      {error && <p role="alert" className="border border-[var(--duties-danger)]/40 p-3 text-sm text-[var(--duties-danger)]">用量加载失败：{error}<button type="button" className="ml-3 underline" onClick={refresh}>重试</button></p>}
       {loading && <p role="status" className="font-mono text-xs text-[var(--duties-tertiary)]">正在加载用量与定价…</p>}
       {data && summary && <div className={`space-y-5 ${loading ? 'opacity-50' : ''}`} aria-busy={loading}>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -231,10 +231,10 @@ export function UsageSettingsPage() {
             <thead className="text-[var(--duties-tertiary)]"><tr>{['时间', 'Agent 节点', 'Provider / Model', 'Token 构成', '耗时 / 生成速率', '单次花费'].map(title => <th key={title} className={cellClass}>{title}</th>)}</tr></thead>
             <tbody>{data.recent.map(row => <tr key={row.id} className="hover:bg-[var(--duties-muted)]">
               <td className={cellClass}><time dateTime={row.created_at}>{new Date(row.ts * 1000).toLocaleString()}</time></td>
-              <td className={cellClass}>{row.node_id}{row.is_system_task && <span className="ml-2 border border-[var(--duties-border)] px-1 text-[0.6rem] text-amber-500">SYS</span>}</td>
+              <td className={cellClass}>{row.node_id}{row.is_system_task && <span className="ml-2 border border-[var(--duties-border)] px-1 text-[0.6rem] text-[var(--duties-warning)]">SYS</span>}</td>
               <td className={cellClass}><p>{row.model}</p><p className="mt-1 text-[0.65rem] text-[var(--duties-secondary)]">{row.provider}</p></td>
-              <td className={cellClass}><p>In {number(row.prompt_tokens)} / Out {number(row.completion_tokens)}</p><p className="mt-1 text-emerald-500">Cache {number(row.cached_prompt_tokens)} <span className="text-violet-500">/ Think {number(row.reasoning_tokens)}</span></p><p className="mt-1 text-[0.6rem] text-[var(--duties-tertiary)]">Write {number(row.cache_write_prompt_tokens)}</p></td>
-              <td className={`${cellClass} min-w-40`}><p>{(row.elapsed_ms / 1000).toFixed(2)} s <span className="text-emerald-500">/ {row.tps.toFixed(1)} tok/s</span></p><div className="mt-2 flex gap-1" title="耗时条以 60 秒为满格，速率条以 100 tok/s 为满格"><div className="h-1 flex-1 bg-[var(--duties-muted)]"><div className="h-full bg-amber-500" style={{ width: `${Math.min(row.elapsed_ms / 60000, 1) * 100}%` }} /></div><div className="h-1 flex-1 bg-[var(--duties-muted)]"><div className="h-full bg-emerald-500" style={{ width: `${Math.min(row.tps / 100, 1) * 100}%` }} /></div></div></td>
+              <td className={cellClass}><p>In {number(row.prompt_tokens)} / Out {number(row.completion_tokens)}</p><p className="mt-1 text-[var(--duties-success)]">Cache {number(row.cached_prompt_tokens)} <span className="text-[var(--duties-special)]">/ Think {number(row.reasoning_tokens)}</span></p><p className="mt-1 text-[0.6rem] text-[var(--duties-tertiary)]">Write {number(row.cache_write_prompt_tokens)}</p></td>
+              <td className={`${cellClass} min-w-40`}><p>{(row.elapsed_ms / 1000).toFixed(2)} s <span className="text-[var(--duties-success)]">/ {row.tps.toFixed(1)} tok/s</span></p><div className="mt-2 flex gap-1" title="耗时条以 60 秒为满格，速率条以 100 tok/s 为满格"><div className="h-1 flex-1 bg-[var(--duties-muted)]"><div className="h-full bg-[var(--duties-warning)]" style={{ width: `${Math.min(row.elapsed_ms / 60000, 1) * 100}%` }} /></div><div className="h-1 flex-1 bg-[var(--duties-muted)]"><div className="h-full bg-[var(--duties-success)]" style={{ width: `${Math.min(row.tps / 100, 1) * 100}%` }} /></div></div></td>
               <td className={`${cellClass} font-semibold`}>{money(row.cost_usd, 6)}</td>
             </tr>)}</tbody>
           </table>{data.recent.length === 0 && <p className="py-8 text-center text-xs text-[var(--duties-secondary)]">暂无请求明细。</p>}</div>

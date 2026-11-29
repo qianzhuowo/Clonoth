@@ -207,7 +207,7 @@ export const Header = ({ title, sessionId, isGenerating, onTitleChange, viewingC
     </header>
       {/* Title edit modal */}
       {configModalFocus === 'title' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setConfigModalFocus(null)}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--duties-overlay)]" onClick={() => setConfigModalFocus(null)}>
           <div className="w-full max-w-sm border border-[var(--duties-border)] bg-[var(--duties-panel)] p-4 shadow-lg" onClick={(e) => e.stopPropagation()}>
             <p className="mb-3 font-mono text-[0.6rem] uppercase tracking-[0.2em] text-[var(--duties-tertiary)]">编辑对话标题</p>
             <input

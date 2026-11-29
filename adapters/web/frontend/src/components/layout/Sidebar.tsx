@@ -97,7 +97,7 @@ export const Sidebar = ({
           const childNodes = groupedChildNodes[conv.id] || [];
           return (
             <div
-              className={`group relative border-b border-[var(--duties-border)] transition-colors hover:bg-[var(--duties-accent)] ${
+              className={`group relative border-b border-[var(--duties-border)] transition-colors hover:bg-[var(--duties-hover)] ${
                 isActive ? 'bg-[var(--duties-muted)]' : 'bg-transparent'
               }`}
               key={conv.id}
@@ -128,7 +128,7 @@ export const Sidebar = ({
                   How: render the Material Symbols delete icon through Icon. Purpose:
                   destructive conversation controls are visually clear and consistent. */}
               <button
-                className="absolute right-2 top-2 text-xs text-[var(--duties-tertiary)] hover:text-red-500 md:hidden md:group-hover:block"
+                className="absolute right-2 top-2 text-xs text-[var(--duties-tertiary)] hover:text-[var(--duties-danger)] md:hidden md:group-hover:block"
                 onClick={(e) => { e.stopPropagation(); onDeleteConversation(conv.id); }}
                 title="删除对话"
                 type="button"
@@ -181,7 +181,7 @@ export const Sidebar = ({
       {/* Bottom — connection status + settings */}
       <div className="border-t border-[var(--duties-border)] p-3">
         <div className="flex items-center gap-2 text-[0.7rem] text-[var(--duties-tertiary)]">
-          <span className={`inline-block h-1.5 w-1.5 rounded-full ${isConnected ? 'bg-green-500' : 'bg-red-500'}`} />
+          <span className={`inline-block h-1.5 w-1.5 rounded-full ${isConnected ? 'bg-[var(--duties-success)]' : 'bg-[var(--duties-danger)]'}`} />
           {isConnected ? '已连接' : '已断开'}
         </div>
         <button

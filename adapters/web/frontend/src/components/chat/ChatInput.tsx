@@ -151,8 +151,8 @@ const contextUsageColorClass = (utilization: number): string => {
   // Purpose: token pressure is visible without adding borders or disrupting toolbar layout.
   // [AutoC 2026-08-27] 低档从三级灰改为次级正文色：三级灰（#6e6e73）与相邻
   // 工具栏按钮（次级 #4a4a4a）相比明显发虚，视觉上像半透明。
-  if (utilization >= 0.75) return 'text-red-500';
-  if (utilization >= 0.5) return 'text-yellow-500';
+  if (utilization >= 0.75) return 'text-[var(--duties-danger)]';
+  if (utilization >= 0.5) return 'text-[var(--duties-warning)]';
   return 'text-[var(--duties-secondary)]';
 };
 
@@ -515,14 +515,14 @@ ${text}` : text;
           attachments remain visible while the textarea and toolbar share one border. */}
       <AttachmentList attachments={attachments} onRemove={removeAttachment} variant="composer" />
       <form
-        className={`relative border border-[var(--duties-border)] transition-colors focus-within:border-[var(--duties-text)] ${isDraggingFiles ? 'border-blue-500 bg-blue-50/40' : ''}`}
+        className={`relative border border-[var(--duties-border)] transition-colors focus-within:border-[var(--duties-text)] ${isDraggingFiles ? 'border-[var(--duties-info)] bg-[var(--duties-info)]/5' : ''}`}
         onDragLeave={handleDragLeave}
         onDragOver={handleDragOver}
         onDrop={handleDrop}
         onSubmit={handleSubmit}
       >
         {isDraggingFiles && (
-          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-blue-50/80 text-sm font-medium text-blue-700">
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-[var(--duties-panel)]/90 text-sm font-medium text-[var(--duties-info)]">
             松开鼠标添加附件
           </div>
         )}
@@ -564,7 +564,7 @@ ${text}` : text;
             </button>
             <button
               aria-label={isRecording ? '停止录音并识别' : '语音输入'}
-              className={`inline-flex h-8 items-center justify-center border border-[var(--duties-border)] px-2 text-sm transition-colors hover:border-[var(--duties-text)] hover:text-[var(--duties-text)] ${isRecording ? 'text-red-600' : 'text-[var(--duties-secondary)]'}`}
+              className={`inline-flex h-8 items-center justify-center border border-[var(--duties-border)] px-2 text-sm transition-colors hover:border-[var(--duties-text)] hover:text-[var(--duties-text)] ${isRecording ? 'text-[var(--duties-danger)]' : 'text-[var(--duties-secondary)]'}`}
               disabled={composerDisabled || isTranscribing}
               onClick={handleVoiceInput}
               title={isRecording ? '停止录音并识别（Alt+M）' : isTranscribing ? '正在识别语音' : '语音输入（Alt+M）'}
@@ -682,7 +682,7 @@ ${text}` : text;
                     const circumference = 2 * Math.PI * r;
                     const arcLen = (totalDeg / 360) * circumference;
                     const fillLen = arcLen * Math.min(1, Math.max(0, contextUsage.utilization));
-                    const strokeColor = contextUsage.utilization >= 0.75 ? '#ef4444' : contextUsage.utilization >= 0.5 ? '#eab308' : 'var(--duties-secondary)';
+                    const strokeColor = contextUsage.utilization >= 0.75 ? 'var(--duties-danger)' : contextUsage.utilization >= 0.5 ? 'var(--duties-warning)' : 'var(--duties-secondary)';
                     const toRad = (deg: number) => (deg * Math.PI) / 180;
                     const sx = cx + r * Math.cos(toRad(startAngle));
                     const sy = cy + r * Math.sin(toRad(startAngle));
@@ -692,7 +692,7 @@ ${text}` : text;
                     const cacheRateColor = cacheRate === null || cacheRate === undefined
                       ? 'text-[var(--duties-tertiary)]'
                       : cacheRate >= 0.9
-                        ? 'text-green-600'
+                        ? 'text-[var(--duties-success)]'
                         : cacheRate >= 0.7
                           ? 'text-[var(--duties-secondary)]'
                           : 'text-[var(--duties-tertiary)]';

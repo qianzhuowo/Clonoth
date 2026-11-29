@@ -48,16 +48,16 @@ function formatRelative(updatedAt: string): string {
 }
 
 function statusClass(status: ActiveTask['status']): string {
-  if (status === 'running') return 'border-green-500/40 bg-green-500/10 text-green-700';
-  if (status === 'pending') return 'border-yellow-500/40 bg-yellow-500/10 text-yellow-700';
-  return 'border-gray-400/40 bg-gray-400/10 text-gray-600';
+  if (status === 'running') return 'border-[var(--duties-success)]/40 bg-[var(--duties-success)]/10 text-[var(--duties-success)]';
+  if (status === 'pending') return 'border-[var(--duties-warning)]/40 bg-[var(--duties-warning)]/10 text-[var(--duties-warning)]';
+  return 'border-[var(--duties-border)] bg-[var(--duties-muted)] text-[var(--duties-secondary)]';
 }
 
 function activityClass(activity: TaskActivity): string {
-  if (activity.phase === 'thinking') return 'animate-pulse border-yellow-500/50 bg-yellow-500/10 text-yellow-700';
-  if (activity.phase === 'generating') return 'animate-pulse border-green-500/50 bg-green-500/10 text-green-700';
-  if (activity.phase === 'tool_call') return 'border-blue-500/50 bg-blue-500/10 text-blue-700';
-  if (activity.phase === 'awaiting_approval') return 'border-orange-500/50 bg-orange-500/10 text-orange-700';
+  if (activity.phase === 'thinking') return 'animate-pulse border-[var(--duties-warning)]/50 bg-[var(--duties-warning)]/10 text-[var(--duties-warning)]';
+  if (activity.phase === 'generating') return 'animate-pulse border-[var(--duties-success)]/50 bg-[var(--duties-success)]/10 text-[var(--duties-success)]';
+  if (activity.phase === 'tool_call') return 'border-[var(--duties-info)]/50 bg-[var(--duties-info)]/10 text-[var(--duties-info)]';
+  if (activity.phase === 'awaiting_approval') return 'border-[var(--duties-warning)]/50 bg-[var(--duties-warning)]/10 text-[var(--duties-warning)]';
   return '';
 }
 
@@ -96,10 +96,10 @@ function taskTitle(task: ActiveTask): string {
 }
 
 function asyncToolStatusClass(status: AsyncToolEntry['status']): string {
-  if (status === 'running') return 'animate-pulse border-green-500/40 bg-green-500/10 text-green-700';
-  if (status === 'done') return 'border-gray-400/40 bg-gray-400/10 text-gray-600';
-  if (status === 'failed') return 'border-red-500/40 bg-red-500/10 text-red-700';
-  return 'border-orange-500/40 bg-orange-500/10 text-orange-700'; // lost
+  if (status === 'running') return 'animate-pulse border-[var(--duties-success)]/40 bg-[var(--duties-success)]/10 text-[var(--duties-success)]';
+  if (status === 'done') return 'border-[var(--duties-border)] bg-[var(--duties-muted)] text-[var(--duties-secondary)]';
+  if (status === 'failed') return 'border-[var(--duties-danger)]/40 bg-[var(--duties-danger)]/10 text-[var(--duties-danger)]';
+  return 'border-[var(--duties-warning)]/40 bg-[var(--duties-warning)]/10 text-[var(--duties-warning)]'; // lost
 }
 
 function asyncToolStatusLabel(status: AsyncToolEntry['status']): string {
@@ -239,7 +239,7 @@ export const ActiveTasksModal = ({ open, onClose }: ActiveTasksModalProps) => {
               aria-selected={tab === item.key}
               className={`-mb-px border-b-2 px-3 py-1.5 text-[0.7rem] transition-colors ${
                 tab === item.key
-                  ? 'border-blue-500 font-semibold text-[var(--duties-text)]'
+                  ? 'border-[var(--duties-info)] font-semibold text-[var(--duties-text)]'
                   : 'border-transparent text-[var(--duties-secondary)] hover:text-[var(--duties-text)]'
               }`}
               key={item.key}
@@ -253,7 +253,7 @@ export const ActiveTasksModal = ({ open, onClose }: ActiveTasksModalProps) => {
         </div>
 
         {error && (
-          <div className="mb-3 border border-orange-200 bg-orange-50 px-2.5 py-2 text-[0.65rem] text-orange-700">
+          <div className="mb-3 border border-[var(--duties-warning)]/40 bg-[var(--duties-warning)]/10 px-2.5 py-2 text-[0.65rem] text-[var(--duties-warning)]">
             {error}
           </div>
         )}
@@ -272,7 +272,7 @@ export const ActiveTasksModal = ({ open, onClose }: ActiveTasksModalProps) => {
                   </span>
                   {historyEntries.length > 0 && (
                     <button
-                      className="font-mono text-[0.6rem] text-blue-600 hover:underline"
+                      className="font-mono text-[0.6rem] text-[var(--duties-info)] hover:underline"
                       onClick={() => setShowAsyncHistory(v => !v)}
                       type="button"
                     >
@@ -297,7 +297,7 @@ export const ActiveTasksModal = ({ open, onClose }: ActiveTasksModalProps) => {
                       <p className="truncate font-mono text-xs font-semibold text-[var(--duties-text)]">
                         {entry.tool_name} <span className="text-[var(--duties-tertiary)]">#{entry.async_id}</span>
                         {entry.upgraded_from === 'sync_timeout' && (
-                          <span className="ml-1 rounded-sm border border-blue-500/40 bg-blue-500/10 px-1 py-px text-[0.55rem] text-blue-700">超时转异步</span>
+                          <span className="ml-1 rounded-sm border border-[var(--duties-info)]/40 bg-[var(--duties-info)]/10 px-1 py-px text-[0.55rem] text-[var(--duties-info)]">超时转异步</span>
                         )}
                       </p>
                       <p className="mt-0.5 truncate font-mono text-[0.6rem] text-[var(--duties-tertiary)]">
@@ -316,12 +316,12 @@ export const ActiveTasksModal = ({ open, onClose }: ActiveTasksModalProps) => {
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[0.65rem] text-[var(--duties-secondary)]">
                     <span>{formatElapsed(entry) || '—'}</span>
                     <span>{formatRelative(entry.started_at)}</span>
-                    {entry.error && <span className="truncate text-red-600" title={entry.error}>{entry.error}</span>}
+                    {entry.error && <span className="truncate text-[var(--duties-danger)]" title={entry.error}>{entry.error}</span>}
                     <div className="ml-auto flex gap-1">
                       {entry.session_id && (
                         <button
                           aria-label={`查看异步工具 ${entry.async_id} 的 session`}
-                          className="rounded-sm border border-blue-500/40 bg-blue-500/10 px-2 py-1 font-mono text-[0.6rem] text-blue-700 transition-colors hover:bg-blue-500/20"
+                          className="rounded-sm border border-[var(--duties-info)]/40 bg-[var(--duties-info)]/10 px-2 py-1 font-mono text-[0.6rem] text-[var(--duties-info)] transition-colors hover:bg-[var(--duties-info)]/20"
                           onClick={() => {
                             useViewStore.getState().closeSettings();
                             useChatStore.getState().viewChildSession(entry.session_id, entry.task_id);
@@ -339,8 +339,8 @@ export const ActiveTasksModal = ({ open, onClose }: ActiveTasksModalProps) => {
                             aria-label={`取消异步工具 ${entry.async_id}`}
                             className={`rounded-sm border px-2 py-1 font-mono text-[0.6rem] transition-colors ${
                               cancelling
-                                ? 'cursor-not-allowed border-gray-300 bg-gray-100 text-gray-500'
-                                : 'border-red-500/40 bg-red-500/10 text-red-700 hover:bg-red-500/20'
+                                ? 'cursor-not-allowed border-[var(--duties-border)] bg-[var(--duties-muted)] text-[var(--duties-tertiary)]'
+                                : 'border-[var(--duties-danger)]/40 bg-[var(--duties-danger)]/10 text-[var(--duties-danger)] hover:bg-[var(--duties-danger)]/20'
                             }`}
                             disabled={cancelling}
                             onClick={() => { void handleCancelAsync(entry); }}
@@ -404,7 +404,7 @@ export const ActiveTasksModal = ({ open, onClose }: ActiveTasksModalProps) => {
                     <div className="ml-auto flex gap-1">
                       <button
                         aria-label={`查看任务 ${task.task_id} 的 session`}
-                        className="rounded-sm border border-blue-500/40 bg-blue-500/10 px-2 py-1 font-mono text-[0.6rem] text-blue-700 transition-colors hover:bg-blue-500/20"
+                        className="rounded-sm border border-[var(--duties-info)]/40 bg-[var(--duties-info)]/10 px-2 py-1 font-mono text-[0.6rem] text-[var(--duties-info)] transition-colors hover:bg-[var(--duties-info)]/20"
                         onClick={() => {
                           useViewStore.getState().closeSettings();
                           useChatStore.getState().viewChildSession(task.session_id, task.task_id);
@@ -418,8 +418,8 @@ export const ActiveTasksModal = ({ open, onClose }: ActiveTasksModalProps) => {
                         aria-label={`取消任务 ${task.task_id}`}
                         className={`rounded-sm border px-2 py-1 font-mono text-[0.6rem] transition-colors ${
                           cancelling
-                            ? 'cursor-not-allowed border-gray-300 bg-gray-100 text-gray-500'
-                            : 'border-red-500/40 bg-red-500/10 text-red-700 hover:bg-red-500/20'
+                            ? 'cursor-not-allowed border-[var(--duties-border)] bg-[var(--duties-muted)] text-[var(--duties-tertiary)]'
+                            : 'border-[var(--duties-danger)]/40 bg-[var(--duties-danger)]/10 text-[var(--duties-danger)] hover:bg-[var(--duties-danger)]/20'
                         }`}
                         disabled={cancelling}
                         onClick={() => { void handleCancel(task); }}

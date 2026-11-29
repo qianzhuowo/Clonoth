@@ -213,7 +213,7 @@ export const SessionBrowserModal = ({ open, onClose, pendingApprovals = [] }: Se
         </div>
 
         {error && (
-          <div className="border border-orange-200 bg-orange-50 px-2.5 py-2 text-[0.65rem] text-orange-700">
+          <div className="border border-[var(--duties-warning)]/40 bg-[var(--duties-warning)]/10 px-2.5 py-2 text-[0.65rem] text-[var(--duties-warning)]">
             {error}
           </div>
         )}
@@ -240,13 +240,13 @@ export const SessionBrowserModal = ({ open, onClose, pendingApprovals = [] }: Se
                           {session.channel || 'unknown'}
                         </span>
                         {session.parent_session_id && (
-                          <span className="border border-blue-500/30 bg-blue-500/10 px-1.5 py-0.5 font-mono text-[0.6rem] text-blue-700">
+                          <span className="border border-[var(--duties-info)]/30 bg-[var(--duties-info)]/10 px-1.5 py-0.5 font-mono text-[0.6rem] text-[var(--duties-info)]">
                             child
                           </span>
                         )}
                         {relatedApprovals.length > 0 && (
                           <button
-                            className="border border-orange-500/40 bg-orange-500/10 px-1.5 py-0.5 font-mono text-[0.6rem] text-orange-700 transition-colors hover:bg-orange-500/20"
+                            className="border border-[var(--duties-warning)]/40 bg-[var(--duties-warning)]/10 px-1.5 py-0.5 font-mono text-[0.6rem] text-[var(--duties-warning)] transition-colors hover:bg-[var(--duties-warning)]/20"
                             onClick={() => jumpToApprovals(relatedApprovals[0])}
                             type="button"
                           >

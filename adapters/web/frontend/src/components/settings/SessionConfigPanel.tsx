@@ -100,9 +100,9 @@ function connectionDotClass(status: string): string {
   // means an unexpected disconnect. How: map open to green, transient states to
   // yellow, closed to red, and idle to a muted gray dot. Purpose: the panel avoids
   // false red warnings after successful turns or cancellations.
-  if (status === 'open') return 'bg-green-500';
-  if (status === 'connecting' || status === 'reconnecting') return 'bg-yellow-500';
-  if (status === 'closed') return 'bg-red-500';
+  if (status === 'open') return 'bg-[var(--duties-success)]';
+  if (status === 'connecting' || status === 'reconnecting') return 'bg-[var(--duties-warning)]';
+  if (status === 'closed') return 'bg-[var(--duties-danger)]';
   return 'bg-[var(--duties-tertiary)] opacity-40';
 }
 

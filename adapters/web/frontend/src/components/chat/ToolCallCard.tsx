@@ -52,7 +52,7 @@ interface CommandResult {
 }
 
 const DETAIL_PREVIEW_CHAR_LIMIT = 10000;
-const PREVIEW_PRE_CLASS = 'max-h-56 overflow-auto whitespace-pre-wrap break-words bg-black/5 p-2';
+const PREVIEW_PRE_CLASS = 'max-h-56 overflow-auto whitespace-pre-wrap break-words bg-[var(--duties-text)]/5 p-2';
 // Why: approval rows and expanded tool details share the same compact monospace size.
 // How: keep the Tailwind value as a local constant because it is specific to ToolCallCard.
 // Purpose: the card avoids repeated magic values while preserving the exact current layout.
@@ -61,7 +61,7 @@ const TOOL_DETAIL_TEXT_CLASS = 'text-[0.66rem]';
 const STATUS_STYLES: Record<ToolStatus, StatusStyle> = {
   args_streaming: {
     icon: 'progress_activity',
-    iconClassName: 'text-blue-600',
+    iconClassName: 'text-[var(--duties-info)]',
     spin: true,
   },
   queued: {
@@ -70,28 +70,28 @@ const STATUS_STYLES: Record<ToolStatus, StatusStyle> = {
   },
   running: {
     icon: 'progress_activity',
-    iconClassName: 'text-blue-600',
+    iconClassName: 'text-[var(--duties-info)]',
     spin: true,
   },
   awaiting_approval: {
     icon: 'verified_user',
-    iconClassName: 'text-orange-600',
+    iconClassName: 'text-[var(--duties-warning)]',
   },
   async_started: {
     icon: 'open_in_new',
-    iconClassName: 'text-indigo-600',
+    iconClassName: 'text-[var(--duties-special)]',
   },
   success: {
     icon: 'check_circle',
-    iconClassName: 'text-green-600',
+    iconClassName: 'text-[var(--duties-success)]',
   },
   error: {
     icon: 'error',
-    iconClassName: 'text-red-600',
+    iconClassName: 'text-[var(--duties-danger)]',
   },
   cancelled: {
     icon: 'cancel',
-    iconClassName: 'text-gray-500',
+    iconClassName: 'text-[var(--duties-tertiary)]',
   },
 };
 
@@ -789,7 +789,7 @@ function renderJsonWithHighlightedKeys(text: string): ReactNode {
 
     if (match[2]) {
       nodes.push(
-        <span key={`json-key-${tokenIndex}`} className="text-blue-600">
+        <span key={`json-key-${tokenIndex}`} className="text-[var(--duties-info)]">
           {match[1]}
         </span>,
       );
@@ -827,7 +827,7 @@ function LayeredPreview({ text, emptyLabel = '', renderText }: LayeredPreviewPro
       {limited && !showFull && (
         <button
           type="button"
-          className="text-[0.64rem] font-semibold text-blue-600 hover:underline"
+          className="text-[0.64rem] font-semibold text-[var(--duties-info)] hover:underline"
           onClick={() => setShowFull(true)}
         >
           查看完整内容
@@ -866,8 +866,8 @@ function renderExecuteCommandResult(tool: ToolExecution): ReactNode {
   }
 
   const badgeClassName = commandResult.returnCode === 0
-    ? 'border-green-200 bg-green-100 text-green-700'
-    : 'border-red-200 bg-red-100 text-red-700';
+    ? 'border-[var(--duties-success)]/40 bg-[var(--duties-success)]/15 text-[var(--duties-success)]'
+    : 'border-[var(--duties-danger)]/40 bg-[var(--duties-danger)]/15 text-[var(--duties-danger)]';
 
   return (
     <div className="space-y-2">
@@ -900,7 +900,7 @@ function renderSearchInFilesResult(tool: ToolExecution): ReactNode {
           const match = getStringValue(row.match);
           const context = getStringValue(row.context);
           return (
-            <div key={`${file}-${line}-${index}`} className="break-words rounded bg-black/5 px-2 py-1">
+            <div key={`${file}-${line}-${index}`} className="break-words rounded bg-[var(--duties-text)]/5 px-2 py-1">
               <span className="font-semibold text-[var(--duties-text)]">{file}:{line}</span>
               <span className="text-[var(--duties-tertiary)]"> | </span>
               <span>{match}</span>
@@ -1075,7 +1075,7 @@ function ToolHeaderButton({
         <Icon name={statusStyle.icon} size={13} />
       </span>
       {inlineDetail
-        ? <span className={`truncate ${isFailed ? 'text-red-500' : 'text-[var(--duties-text)]'}`}>{inlineDetail}</span>
+        ? <span className={`truncate ${isFailed ? 'text-[var(--duties-danger)]' : 'text-[var(--duties-text)]'}`}>{inlineDetail}</span>
         : <span className="flex-shrink-0 font-semibold text-[var(--duties-text)]">{displayName}</span>
       }
       {!inlineDetail && collapsedSummary && <span className="truncate text-[var(--duties-secondary)]">{collapsedSummary}</span>}
@@ -1123,7 +1123,7 @@ function ToolApprovalSection({
         )}
       </div>
       {isAutoApprovedPending ? (
-        <div className="inline-flex items-center gap-1 rounded-sm bg-gray-100 px-2 py-1 text-xs font-semibold text-gray-600">
+        <div className="inline-flex items-center gap-1 rounded-sm bg-[var(--duties-muted)] px-2 py-1 text-xs font-semibold text-[var(--duties-secondary)]">
           {/* Why: auto-approved tools should not present manual buttons while the
               local client decision is being submitted. How: show a muted badge
               instead. Purpose: users can distinguish local auto-approval from a
@@ -1135,7 +1135,7 @@ function ToolApprovalSection({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            className="inline-flex items-center gap-1 rounded-sm bg-green-50 px-2 py-1 text-xs font-medium text-green-700 hover:bg-green-100 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center gap-1 rounded-sm bg-[var(--duties-success)]/10 px-2 py-1 text-xs font-medium text-[var(--duties-success)] hover:bg-[var(--duties-success)]/15 disabled:cursor-not-allowed disabled:opacity-60"
             onClick={() => onApproval(approvalId, 'allow')}
             disabled={approvalLoading}
           >
@@ -1147,7 +1147,7 @@ function ToolApprovalSection({
           </button>
           <button
             type="button"
-            className="inline-flex items-center gap-1 rounded-sm bg-red-50 px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center gap-1 rounded-sm bg-[var(--duties-danger)]/10 px-2 py-1 text-xs font-medium text-[var(--duties-danger)] hover:bg-[var(--duties-danger)]/15 disabled:cursor-not-allowed disabled:opacity-60"
             onClick={() => onApproval(approvalId, 'deny')}
             disabled={approvalLoading}
           >
@@ -1172,7 +1172,7 @@ function ToolApprovalOutcome({ tool }: { tool: ToolExecution }) {
 
   if (tool.approvalStatus === 'allowed') {
     return (
-      <div className="mt-1 inline-flex items-center gap-1 pl-1 font-mono text-xs font-semibold text-green-600">
+      <div className="mt-1 inline-flex items-center gap-1 pl-1 font-mono text-xs font-semibold text-[var(--duties-success)]">
         <Icon name="check_circle" size={14} />
         <span>已批准</span>
       </div>
@@ -1181,7 +1181,7 @@ function ToolApprovalOutcome({ tool }: { tool: ToolExecution }) {
 
   if (tool.approvalStatus === 'denied') {
     return (
-      <div className="mt-1 inline-flex items-center gap-1 pl-1 font-mono text-xs font-semibold text-red-500">
+      <div className="mt-1 inline-flex items-center gap-1 pl-1 font-mono text-xs font-semibold text-[var(--duties-danger)]">
         <Icon name="cancel" size={14} />
         <span>已拒绝</span>
       </div>
@@ -1227,7 +1227,7 @@ function ToolDetailsSection({ tool, expanded, canExpand, isFailed, argumentDispl
       )}
       {resultDisplay && (
         <div>
-          <div className={`mb-1 font-semibold ${isFailed ? 'text-red-600' : 'text-[var(--duties-text)]'}`}>
+          <div className={`mb-1 font-semibold ${isFailed ? 'text-[var(--duties-danger)]' : 'text-[var(--duties-text)]'}`}>
             {isFailed ? '错误' : '结果'} <span className="font-normal text-[var(--duties-tertiary)]">{resultDisplay.sizeLabel}</span>
           </div>
           {renderResult(tool)}

@@ -87,7 +87,7 @@ export const SettingsSidebar = () => {
               // tests and assistive technology should target the stable text label.
               // How: set aria-label to the registered tab label. Purpose: adding or
               // changing icons does not change the navigation contract.
-              className={`mb-1 flex w-full items-center gap-2 px-3 py-2.5 text-left text-xs transition-colors hover:bg-[var(--duties-accent)] ${
+              className={`mb-1 flex w-full items-center gap-2 px-3 py-2.5 text-left text-xs transition-colors hover:bg-[var(--duties-hover)] ${
                 isActive ? 'bg-[var(--duties-muted)] text-[var(--duties-text)]' : 'text-[var(--duties-secondary)]'
               }`}
               key={tab.id}
@@ -113,7 +113,7 @@ export const SettingsSidebar = () => {
 
       <div className="border-t border-[var(--duties-border)] p-3">
         <div className="flex items-center gap-2 text-[0.7rem] text-[var(--duties-tertiary)]">
-          <span className={`inline-block h-1.5 w-1.5 rounded-full ${isConnected ? 'bg-green-500' : 'bg-red-500'}`} />
+          <span className={`inline-block h-1.5 w-1.5 rounded-full ${isConnected ? 'bg-[var(--duties-success)]' : 'bg-[var(--duties-danger)]'}`} />
           {isConnected ? '已连接' : '已断开'}
         </div>
       </div>

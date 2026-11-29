@@ -118,16 +118,16 @@ export const WorkingGroup = ({ cards, toolsById, defaultExpanded = false }: Work
       <article className={`group/card ${expanded ? '' : (hasCompletion ? '' : 'border-b border-[var(--duties-border)]')} bg-[var(--duties-panel)] px-3 pt-3 pb-2 sm:px-4`}>
         <div className="mx-auto max-w-3xl">
           <header className="mb-1.5 flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[0.6rem] font-semibold uppercase tracking-[0.18em] text-blue-600">
+            <span className="font-mono text-[0.6rem] font-semibold uppercase tracking-[0.18em] text-[var(--duties-info)]">
               助手
             </span>
             <time className="font-mono text-[0.55rem] text-[var(--duties-tertiary)]" dateTime={cards[0]?.createdAt}>
               {cards[0]?.createdAt ? new Date(cards[0].createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : ''}
             </time>
-            <span className={`font-mono text-[0.55rem] ${isActive ? 'text-blue-500' : 'text-[var(--duties-tertiary)]'}`}>
+            <span className={`font-mono text-[0.55rem] ${isActive ? 'text-[var(--duties-info)]' : 'text-[var(--duties-tertiary)]'}`}>
               {isActive ? '输出中' : '已完成'}
             </span>
-            {isActive && <span aria-label="工作进行中" className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-blue-500" />}
+            {isActive && <span aria-label="工作进行中" className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--duties-info)]" />}
             {hasCompletion && lastCard && completionTextBlocks.length > 0 && (
               <div className="msg-footer-row ml-auto">
                 <MessageCopyButton

@@ -185,7 +185,7 @@ export function WorkspaceFileTree({ sessionId, onClose }: WorkspaceFileTreeProps
         </div>
       )}
       {error && (
-        <div className="flex flex-1 items-center justify-center px-4 text-center text-xs text-red-400">
+        <div className="flex flex-1 items-center justify-center px-4 text-center text-xs text-[var(--duties-danger)]">
           {error}
         </div>
       )}

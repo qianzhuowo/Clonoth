@@ -47,9 +47,9 @@ function connectionLabel(status: string): string {
 }
 
 function connectionDotClass(status: string): string {
-  if (status === 'open') return 'bg-green-500';
-  if (status === 'connecting' || status === 'reconnecting') return 'bg-yellow-500';
-  if (status === 'closed') return 'bg-red-500';
+  if (status === 'open') return 'bg-[var(--duties-success)]';
+  if (status === 'connecting' || status === 'reconnecting') return 'bg-[var(--duties-warning)]';
+  if (status === 'closed') return 'bg-[var(--duties-danger)]';
   return 'bg-[var(--duties-tertiary)] opacity-50';
 }
 
@@ -103,9 +103,9 @@ function TodayUsageCard({ adminToken }: { adminToken: string | null }) {
       <button type="button" className="font-mono text-[0.65rem] text-[var(--duties-secondary)] hover:text-[var(--duties-text)]" onClick={() => useViewStore.getState().openSettings('usage')}>查看详情 →</button>
     </div>
     {!adminToken ? <p className="mt-2 text-[0.65rem] text-[var(--duties-secondary)]">请先登录 Admin Token</p> : <>
-      {error && <p role="status" className="mt-2 text-[0.65rem] text-amber-500">用量加载失败：{error}</p>}
+      {error && <p role="status" className="mt-2 text-[0.65rem] text-[var(--duties-warning)]">用量加载失败：{error}</p>}
       {summary ? <>
-        <p className="mt-3 font-mono text-xl font-semibold text-emerald-500">${summary.total_cost_usd.toFixed(4)}</p>
+        <p className="mt-3 font-mono text-xl font-semibold text-[var(--duties-success)]">${summary.total_cost_usd.toFixed(4)}</p>
         <div className="mt-2 grid grid-cols-2 gap-2 font-mono text-[0.65rem] text-[var(--duties-secondary)]">
           <p>请求 <span className="text-[var(--duties-text)]">{summary.request_count.toLocaleString()}</span></p>
           <p>命中 <span className="text-[var(--duties-text)]">{(summary.cache_hit_rate * 100).toFixed(1)}%</span></p>
@@ -167,7 +167,7 @@ export const SystemDashboard = () => {
           <h2 className="mt-1 font-mono text-sm font-semibold tracking-[-0.03em]">系统仪表盘</h2>
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-sm border border-[var(--duties-border)] px-2 py-1 font-mono text-[0.55rem] text-[var(--duties-secondary)]">
-          <span className={`h-1.5 w-1.5 rounded-full ${isConnected ? 'bg-green-500' : 'bg-red-500'}`} />
+          <span className={`h-1.5 w-1.5 rounded-full ${isConnected ? 'bg-[var(--duties-success)]' : 'bg-[var(--duties-danger)]'}`} />
           {isConnected ? 'HTTP 正常' : 'HTTP 断开'}
         </span>
       </div>
@@ -178,7 +178,7 @@ export const SystemDashboard = () => {
       </div>
 
       {data.error && (
-        <div className="mb-3 border border-orange-200 bg-orange-50 px-2.5 py-2 text-[0.65rem] text-orange-700">
+        <div className="mb-3 border border-[var(--duties-warning)]/40 bg-[var(--duties-warning)]/10 px-2.5 py-2 text-[0.65rem] text-[var(--duties-warning)]">
           {data.error}
         </div>
       )}

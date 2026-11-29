@@ -39,18 +39,18 @@ const ROLE_STYLES: Record<MessageRole, { row: string; label: string }> = {
   },
   assistant: {
     row: 'bg-[var(--duties-panel)]',
-    label: 'text-blue-600',
+    label: 'text-[var(--duties-info)]',
   },
   system: {
-    row: 'bg-orange-50/60',
-    label: 'text-orange-600',
+    row: 'bg-[var(--duties-warning)]/5',
+    label: 'text-[var(--duties-warning)]',
   },
   // Why: dispatch callbacks need a visual lane separate from user, assistant, and
   // system cards. How: apply a subtle purple row and label. Purpose: the callback
   // remains fully expanded while being easy to scan.
   dispatch_callback: {
-    row: 'bg-purple-50/40',
-    label: 'text-purple-600',
+    row: 'bg-[var(--duties-special)]/5',
+    label: 'text-[var(--duties-special)]',
   },
 };
 
@@ -89,10 +89,10 @@ function getRoleLabel(message: WsMessage): string {
 }
 
 function getStatusClassName(status: MessageStatus): string {
-  if (status === 'failed') return 'text-red-600';
-  if (status === 'cancelled') return 'text-gray-500';
-  if (status === 'awaiting_approval') return 'text-orange-600';
-  if (isActiveStatus(status)) return 'text-blue-600';
+  if (status === 'failed') return 'text-[var(--duties-danger)]';
+  if (status === 'cancelled') return 'text-[var(--duties-tertiary)]';
+  if (status === 'awaiting_approval') return 'text-[var(--duties-warning)]';
+  if (isActiveStatus(status)) return 'text-[var(--duties-info)]';
   return 'text-[var(--duties-tertiary)]';
 }
 
@@ -400,12 +400,12 @@ export const MessageCard = ({ message, toolsById, prevRole, nextRole, isLastUser
               {formatTime(message.createdAt)}
             </time>
             {message.aborted
-              ? <span className="font-mono text-[0.55rem] text-orange-600">已作废</span>
+              ? <span className="font-mono text-[0.55rem] text-[var(--duties-warning)]">已作废</span>
               : <span className={`font-mono text-[0.55rem] ${getStatusClassName(message.status)}`}>{STATUS_LABELS[message.status]}</span>}
             {message.source.nodeName && (
               <span className="font-mono text-[0.55rem] text-[var(--duties-tertiary)]">{message.source.nodeName}</span>
             )}
-            {active && <span aria-label="消息正在活动" className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-blue-500" />}
+            {active && <span aria-label="消息正在活动" className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--duties-info)]" />}
             {/* [AutoC 2026-08-24] 操作区移到 header 尾部：header 是注意力起点，
                 长消息滚动时底部按钮不可见；footer 行删除。用户消息始终显示，
                 助手消息只在完成态卡片显示（工具轮由折叠区承载，不放操作）。
@@ -447,7 +447,7 @@ export const MessageCard = ({ message, toolsById, prevRole, nextRole, isLastUser
         )}
 
         {dispatchSummary && (
-          <div className="mb-2 text-xs text-purple-700">
+          <div className="mb-2 text-xs text-[var(--duties-special)]">
             {dispatchSummary}
           </div>
         )}
@@ -464,7 +464,7 @@ export const MessageCard = ({ message, toolsById, prevRole, nextRole, isLastUser
         ))}
         {message.aborted && (
           // 续接卡片不显示 header，所以作废说明放在正文上方，任何情况下都可见。
-          <p className="mb-1.5 flex items-center gap-1 font-mono text-[0.6rem] text-orange-600" role="note">
+          <p className="mb-1.5 flex items-center gap-1 font-mono text-[0.6rem] text-[var(--duties-warning)]" role="note">
             <Icon name="cancel" size={12} />
             本次生成已中止（{describeAbortReason(message.aborted.reason)}），以下内容不完整、已作废，不会写入历史
           </p>
@@ -489,7 +489,7 @@ export const MessageCard = ({ message, toolsById, prevRole, nextRole, isLastUser
               // 作废内容灰显 + 左侧虚线，与正常输出明确区分；重试提示等 notice 保持原样可读。
               message.aborted && block.kind !== 'notice'
                 ? (
-                  <div key={block.id} aria-label="已作废的内容" className="border-l-2 border-dashed border-orange-300 pl-2 opacity-45">
+                  <div key={block.id} aria-label="已作废的内容" className="border-l-2 border-dashed border-[var(--duties-warning)]/40 pl-2 opacity-45">
                     <RenderBlockView block={block} toolsById={toolsById} messageContext={messageContext} />
                   </div>
                 )
@@ -499,7 +499,7 @@ export const MessageCard = ({ message, toolsById, prevRole, nextRole, isLastUser
 
         {childSessionId && (
           <button
-            className="mt-1 text-xs font-mono text-purple-600 underline hover:text-purple-800"
+            className="mt-1 text-xs font-mono text-[var(--duties-special)] underline hover:text-[var(--duties-special)]"
             onClick={() => useChatStore.getState().viewChildSession(childSessionId)}
           >
             {/* Why: dispatch_result payloads now carry the child session id. How:

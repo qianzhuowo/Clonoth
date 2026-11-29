@@ -26,7 +26,7 @@ export function riskClassName(risk: RiskLevel): string {
   // settings and Tool settings both need the same low/medium/high badge style. How:
   // return Tailwind utility classes keyed by risk. Purpose: risk display remains
   // consistent without extracting a larger design-system component.
-  if (risk === 'low') return 'border-green-200 bg-green-50 text-green-700';
-  if (risk === 'medium') return 'border-orange-200 bg-orange-50 text-orange-700';
-  return 'border-red-200 bg-red-50 text-red-700';
+  if (risk === 'low') return 'border-[var(--duties-success)]/40 bg-[var(--duties-success)]/10 text-[var(--duties-success)]';
+  if (risk === 'medium') return 'border-[var(--duties-warning)]/40 bg-[var(--duties-warning)]/10 text-[var(--duties-warning)]';
+  return 'border-[var(--duties-danger)]/40 bg-[var(--duties-danger)]/10 text-[var(--duties-danger)]';
 }

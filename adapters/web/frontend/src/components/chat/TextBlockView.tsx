@@ -24,8 +24,8 @@ function getTextBorderClassName(messageContext?: MessageRenderContext): string {
   // Purpose: text receives the colored bar while sibling thinking and tool blocks
   // keep their normal inline alignment.
   if (messageContext?.role !== 'assistant') return '';
-  if (messageContext.completionType === 'reply') return `${INLINE_TEXT_BORDER_BASE_CLASS} border-blue-400`;
-  if (messageContext.completionType === 'finish' && messageContext.status !== 'failed') return `${INLINE_TEXT_BORDER_BASE_CLASS} border-green-400`;
+  if (messageContext.completionType === 'reply') return `${INLINE_TEXT_BORDER_BASE_CLASS} border-[var(--duties-info)]`;
+  if (messageContext.completionType === 'finish' && messageContext.status !== 'failed') return `${INLINE_TEXT_BORDER_BASE_CLASS} border-[var(--duties-success)]`;
   return '';
 }
 
@@ -222,7 +222,7 @@ export const TextBlockView = ({ block, messageContext }: TextBlockViewProps) => 
         // [2026-06-01] Why: the streaming cursor used a block Unicode glyph.
         // How: draw the cursor as a small CSS rectangle instead. Purpose: live text
         // rendering does not rely on decorative Unicode symbols.
-        <span aria-label="流式输出光标" className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-blue-500 align-middle" />
+        <span aria-label="流式输出光标" className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-[var(--duties-info)] align-middle" />
       )}
     </div>
   );

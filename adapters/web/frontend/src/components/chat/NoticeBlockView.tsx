@@ -14,23 +14,23 @@ interface NoticeBlockViewProps {
 const LEVEL_STYLES: Record<string, { icon: string; className: string; titleClassName: string }> = {
   info: {
     icon: 'info',
-    className: 'border-blue-400 bg-blue-50 text-blue-800',
-    titleClassName: 'text-blue-900',
+    className: 'border-[var(--duties-info)] bg-[var(--duties-info)]/10 text-[var(--duties-info)]',
+    titleClassName: 'text-[var(--duties-info)]',
   },
   warning: {
     icon: 'warning',
-    className: 'border-orange-400 bg-orange-50 text-orange-800',
-    titleClassName: 'text-orange-900',
+    className: 'border-[var(--duties-warning)] bg-[var(--duties-warning)]/10 text-[var(--duties-warning)]',
+    titleClassName: 'text-[var(--duties-warning)]',
   },
   error: {
     icon: 'error',
-    className: 'border-red-400 bg-red-50 text-red-800',
-    titleClassName: 'text-red-900',
+    className: 'border-[var(--duties-danger)] bg-[var(--duties-danger)]/10 text-[var(--duties-danger)]',
+    titleClassName: 'text-[var(--duties-danger)]',
   },
   preempt: {
     icon: 'quick_phrases',
-    className: 'border-violet-400 bg-transparent text-[var(--duties-text)]',
-    titleClassName: 'text-violet-600',
+    className: 'border-[var(--duties-special)] bg-transparent text-[var(--duties-text)]',
+    titleClassName: 'text-[var(--duties-special)]',
   },
 };
 
@@ -40,8 +40,8 @@ export const NoticeBlockView = ({ block }: NoticeBlockViewProps) => {
 
   if (isPreempt) {
     return (
-      <div className={`${INLINE_BLOCK_INDENT_CLASS} border-l-2 border-violet-400 pl-3 py-1.5 font-mono ${INLINE_BLOCK_BODY_TEXT_CLASS}`}>
-        <div className="flex items-center gap-1.5 text-violet-500">
+      <div className={`${INLINE_BLOCK_INDENT_CLASS} border-l-2 border-[var(--duties-special)] pl-3 py-1.5 font-mono ${INLINE_BLOCK_BODY_TEXT_CLASS}`}>
+        <div className="flex items-center gap-1.5 text-[var(--duties-special)]">
           <Icon name="quick_phrases" size={14} />
           <span className="font-semibold">追加指令</span>
         </div>

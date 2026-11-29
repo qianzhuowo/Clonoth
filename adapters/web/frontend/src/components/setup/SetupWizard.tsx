@@ -175,7 +175,7 @@ export const SetupWizard = () => {
                 />
               </div>
 
-              {error && <p className="text-xs text-red-500">{error}</p>}
+              {error && <p className="text-xs text-[var(--duties-danger)]">{error}</p>}
 
               <Button
                 className="w-full mt-2"

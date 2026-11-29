@@ -68,7 +68,7 @@ export const FallbackChain = ({
       <div className="mb-2">
         <h3 className="font-mono text-sm font-semibold tracking-[-0.02em]">{title}</h3>
         <p className="mt-0.5 text-xs text-[var(--duties-secondary)]">{hint}</p>
-        {inactive && <p className="mt-0.5 text-xs text-amber-500">{inactive}</p>}
+        {inactive && <p className="mt-0.5 text-xs text-[var(--duties-warning)]">{inactive}</p>}
       </div>
       <div className={`space-y-3 ${inactive ? 'opacity-60' : ''}`}>
         {chain.length === 0 && !pending && (

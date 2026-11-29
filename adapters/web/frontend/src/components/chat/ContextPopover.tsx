@@ -37,8 +37,8 @@ const progressColorClass = (utilization: number): string => {
   // [2026-06-06] Why: the popover progress bar should match the compact toolbar
   // warning thresholds. How: reuse gray, yellow, and red visual states by ratio.
   // Purpose: manual controls and the inline indicator communicate pressure alike.
-  if (utilization >= 0.75) return 'bg-red-500';
-  if (utilization >= 0.5) return 'bg-yellow-500';
+  if (utilization >= 0.75) return 'bg-[var(--duties-danger)]';
+  if (utilization >= 0.5) return 'bg-[var(--duties-warning)]';
   return 'bg-[var(--duties-tertiary)]';
 };
 
@@ -153,7 +153,7 @@ export const ContextPopover = ({ sessionId, conversationKey, usage, onClose }: C
       </div>
       {conversationKey && (
         <button
-          className="mt-2 flex w-full items-center justify-center gap-1 border border-[var(--duties-border)] py-1 font-mono text-[0.65rem] text-[var(--duties-secondary)] transition-colors hover:border-red-400 hover:text-red-500"
+          className="mt-2 flex w-full items-center justify-center gap-1 border border-[var(--duties-border)] py-1 font-mono text-[0.65rem] text-[var(--duties-secondary)] transition-colors hover:border-[var(--duties-danger)] hover:text-[var(--duties-danger)]"
           onClick={async () => {
             try {
               await resetConversation(conversationKey);

@@ -263,7 +263,7 @@ class TaskRouterMixin:
                         continue
                     try:
                         rec = json.loads(line)
-                        # Rewrite session_id so snip_history and summary write-back
+                        # Rewrite session_id so turn summary write-back
                         # can find the record under the parent session.
                         rec["session_id"] = parent_session_id
                         pf.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -341,9 +341,9 @@ class TaskRouterMixin:
                 return parent_session_id
             # [2026-05-19] Merge branch transcript records into parent transcript.
             # Why: engine writes TaskRecord to branch_xxx.jsonl (keyed by task.session_id),
-            # but turn_summary and snip_history look up records in the parent transcript.
+            # but turn_summary looks up records in the parent transcript.
             # How: append all branch transcript lines to parent transcript file.
-            # Purpose: ensure turn summary write-back and snip_history can find the records.
+            # Purpose: ensure turn summary write-back can find the records.
             self._merge_branch_transcript_locked(parent_session_id, branch_session_id)
         # [Fork/Merge 2026-05-12] finalize 标记写入 task.input。
         # 原因：完成、取消、僵尸回收等路径都可能尝试收束同一个入口分支。
@@ -2277,7 +2277,7 @@ class TaskRouterMixin:
             to_remove.extend(seg)
 
         # P6.5 Metadata Preservation: 收集被压缩掉的消息所属的 source_task_id，
-        # 存入 summary 消息的 meta 中。L2 snip_history 据此判断哪些 task 已被
+        # 存入 summary 消息的 meta 中。据此判断哪些 task 已被
         # LLM 压缩过，避免因 ID 丢失而反复 fall through 到 LLM compact。
         # [2026-04-26] 累积继承：旧 compact_summary 被再次压缩时，
         # 继承其 meta.compressed_task_ids，防止历史 ID 丢失。
@@ -2565,7 +2565,7 @@ class TaskRouterMixin:
 
         write_task_record 是 append 模式（追加到 JSONL），所以回写 summary 时
         会追加一条新记录。同一 task_id 出现多次时，后者覆盖前者——
-        snip_history 遍历全部 records 取最后一条有 summary 的。
+        读取方遍历全部 records 取最后一条有 summary 的。
         """
         act = str((task.result or {}).get("action") or "").strip()
         _ts_route_sid = str(task.input.get("_target_session_id") or task.session_id or "").strip()

@@ -332,7 +332,7 @@ def _message_to_history_dict(msg: Message, *, current_task_id: str = "") -> dict
             # Read by compact's prompt-token seed to discount images that were
             # counted in that task's prompt_tokens but are no longer sent.
             _meta["_stripped_images_count"] = _image_count
-    # P6 Snip Compact: 将 source_task_id 透传到 _meta，供 snip_history 按 task 过滤
+    # P6 Snip Compact: 将 source_task_id 透传到 _meta，供 compact 与请求视图按 task 分段
     if msg.source_task_id:
         _meta["source_task_id"] = msg.source_task_id
     if msg.created_at and not _meta.get("timestamp"):

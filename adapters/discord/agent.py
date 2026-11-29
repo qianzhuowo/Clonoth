@@ -514,6 +514,7 @@ async def _handle_agent_inner(
             channel=channel_type,
             conversation_key=conversation_key,
             text=full_text,
+            display_text=user_input,
             message_id=str(message.id),
             attachments=inbound_attachments or None,
             use_context=True,

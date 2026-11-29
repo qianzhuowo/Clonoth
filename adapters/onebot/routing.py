@@ -464,6 +464,7 @@ async def _submit_or_preempt_inbound(
         channel=channel,
         conversation_key=stable_conversation_key,
         text=inbound_text,
+        display_text=state.ANON.anonymize_text((user_text or "").strip()),
         message_id=str(getattr(event, "message_id", "")),
         attachments=attachments or None,
         use_context=True,
@@ -547,7 +548,7 @@ async def _enqueue_or_submit_inbound(item: state.QueuedInbound) -> bool:
             existing.platform_updates["_source_attachments"] = source_attachments_from_merged(
                 existing.attachments
             )
-            existing.user_text = item.user_text
+            existing.user_text = f"{existing.user_text}\n{item.user_text}".strip()
         else:
             state._qq_queue.append(item)
             state._qq_queue_by_key[item.stable_conversation_key] = item

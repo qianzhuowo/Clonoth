@@ -179,6 +179,7 @@ class ClonothClient:
         channel: str,
         conversation_key: str,
         text: str,
+        display_text: str | None = None,
         message_id: str | None = None,
         attachments: list[dict[str, Any]] | None = None,
         use_context: bool = True,
@@ -196,6 +197,7 @@ class ClonothClient:
             channel: 频道类型标识，如 "discord_guild"、"discord_dm"、"cli"
             conversation_key: 会话键，如 "discord:123456"
             text: 用户消息文本（含历史上下文）
+            display_text: 用户原话（展示用）；text 里拼了上下文头时必须给出
             message_id: 平台消息 ID（可选）
             attachments: 附件列表（可选），每项为 {"path": ..., "name": ...} 格式
             use_context: 是否使用对话上下文，默认 True
@@ -213,6 +215,8 @@ class ClonothClient:
             "text": text,
             "use_context": use_context,
         }
+        if display_text is not None:
+            payload["display_text"] = display_text
         if message_id is not None:
             payload["message_id"] = message_id
         if attachments:

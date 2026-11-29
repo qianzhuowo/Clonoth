@@ -49,7 +49,7 @@ def _build(tmp_path: Path, monkeypatch) -> tuple[EventLog, UsageStore, int, int]
     monkeypatch.setattr(eventlog, "_now", _clock)
     _clock.sec = 0
     log = EventLog(tmp_path / "events.jsonl", run_id="r")
-    a = _inbound(log, "第一问" * 100)
+    a = _inbound(log, "当前时间: 11-29 18:00 CST\n【当前用户指令】\nU: 第一问", display_text="第一问" * 100)
     _task(log, "task_created", "p", "running", a, start=0, end=0)
     _task(log, "task_created", "c", "running", a, caller="p", start=1, end=1)
     _clock.sec = 1.5
@@ -87,13 +87,16 @@ def test_list_summarizes_flows_newest_first(tmp_path: Path, monkeypatch) -> None
     assert [r["inbound_seq"] for r in page["items"]] == [b, a]  # 内部派发入站不单列
     assert rows[a]["status"] == "dead_letter" and rows[a]["delivery"] == "dead_letter"
     assert rows[b]["status"] == "replied" and rows[b]["delivery"] == "unknown"  # 无回执
-    assert rows[a]["tasks"] == 2 and len(rows[a]["text"]) == monitor.TEXT_CHARS
+    assert rows[a]["tasks"] == 2 and rows[a]["text"].startswith("第一问") and len(rows[a]["text"]) == monitor.TEXT_CHARS
+    assert (rows[a]["reply"], rows[b]["text"], rows[b]["reply"]) == ("答", "第二问", "答二")
     assert monitor.list_flows(log, limit=20, before_seq=b)["items"][0]["inbound_seq"] == a
 
 
 def test_detail_links_tasks_llm_outbound_and_receipts(tmp_path: Path, monkeypatch) -> None:
     log, usage, a, _b = _build(tmp_path, monkeypatch)
     flow = monitor.flow_detail(log, usage, tmp_path, a)
+    assert flow["inbound"]["text"] == "第一问" * 100  # 详情不截断
+    assert flow["inbound"]["context_text"].startswith("当前时间")
     assert [(t["task_id"], t["depth"], t["duration_ms"]) for t in flow["tasks"]] == [("p", 0, 4000), ("c", 1, 2000)]
     calls = flow["llm_calls"]
     assert [(c["llm_request_id"], c["ok"]) for c in calls] == [("req-1", False), ("req-2", True)]

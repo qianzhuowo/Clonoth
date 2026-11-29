@@ -38,15 +38,25 @@ def _src(evt: dict[str, Any]) -> int:
         return 0
 
 
-def slim(evt: dict[str, Any]) -> dict[str, Any] | None:
-    """The fields the projection needs, or None for an unrelated event (keeps scans small)."""
+def slim(evt: dict[str, Any], *, full: bool = False) -> dict[str, Any] | None:
+    """The fields the projection needs, or None for an unrelated event (keeps scans small).
+
+    Lists keep texts clipped; ``full`` (flow detail) keeps inbound/outbound texts whole.
+    Inbound ``text`` is the user's own words: ``display_text`` when the adapter wrapped
+    them in a context header (time, identity, chat history), else ``text`` itself.
+    """
     typ = str(evt.get("type") or "")
     p = evt.get("payload") or {}
     base = {"seq": int(evt.get("seq") or 0), "ts": evt.get("ts"), "type": typ}
+    show = (lambda v: str(v or "")) if full else _clip
     if typ == "inbound_message":
-        return {**base, "session_id": evt.get("session_id"), "channel": p.get("channel"),
-                "conversation_key": p.get("conversation_key"), "text": _clip(p.get("text")),
-                "internal": bool(p.get("dispatch_origin")), "attachments": len(p.get("attachments") or [])}
+        said = p.get("display_text")
+        out = {**base, "session_id": evt.get("session_id"), "channel": p.get("channel"),
+               "conversation_key": p.get("conversation_key"), "text": show(p.get("text") if said is None else said),
+               "internal": bool(p.get("dispatch_origin")), "attachments": len(p.get("attachments") or [])}
+        if full and said is not None:
+            out["context_text"] = str(p.get("text") or "")
+        return out
     src = _src(evt)
     if not src:
         return None
@@ -60,7 +70,7 @@ def slim(evt: dict[str, Any]) -> dict[str, Any] | None:
                 if p.get("status") == "failed" else ""}
     if typ == "outbound_message":
         return {**base, "task_id": p.get("task_id"), "node_id": p.get("reply_node_id") or p.get("node_id"),
-                "llm_request_id": p.get("llm_request_id"), "text": _clip(p.get("text")),
+                "llm_request_id": p.get("llm_request_id"), "text": show(p.get("text")),
                 "attachments": len(p.get("attachments") or [])}
     if typ == "llm_retry":
         return {**base, "node_id": p.get("node_id"), "llm_request_id": p.get("llm_request_id"),
@@ -189,7 +199,7 @@ def project_flow(
 
     return {
         "inbound": {k: inbound.get(k) for k in ("seq", "ts", "session_id", "channel", "conversation_key",
-                                                 "text", "attachments")},
+                                                 "text", "context_text", "attachments")},
         "status": status, "delivery": delivery,
         "duration_ms": _ms(inbound["ts"], end_ts) if end_ts else None,
         "tasks": task_out, "llm_calls": llm_calls, "outbounds": out_list, "timeline": timeline,
@@ -201,7 +211,8 @@ def summarize(flow: dict[str, Any]) -> dict[str, Any]:
     return {
         "inbound_seq": inbound["seq"], "ts": inbound["ts"], "session_id": inbound["session_id"],
         "channel": inbound["channel"], "conversation_key": inbound["conversation_key"],
-        "text": inbound["text"], "status": flow["status"], "delivery": flow["delivery"],
+        "text": inbound["text"], "reply": _clip(flow["outbounds"][-1]["text"]) if flow["outbounds"] else "",
+        "status": flow["status"], "delivery": flow["delivery"],
         "duration_ms": flow["duration_ms"], "tasks": len(flow["tasks"]), "outbounds": len(flow["outbounds"]),
     }
 
@@ -257,7 +268,7 @@ def flow_detail(eventlog: EventLog, usage_store: Any, workspace_root: Path, inbo
     events: list[dict[str, Any]] = []
     try:
         for evt in eventlog.iter_after(inbound_seq - 1):
-            s = slim(evt)
+            s = slim(evt, full=True)
             if not events:
                 if s is None or s["type"] != "inbound_message" or s["seq"] != inbound_seq:
                     return None

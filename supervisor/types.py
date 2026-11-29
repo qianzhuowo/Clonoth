@@ -56,6 +56,9 @@ class InboundMessageIn(BaseModel):
     session_id: str | None = None
     message_id: str | None = None
     text: str
+    # 用户原话（只用于展示，如监控页）。适配器在 text 里拼了上下文头（时间、身份、群聊记录）时
+    # 必须给出；缺省表示 text 本身就是用户原话（Web 等）。不进入模型上下文。
+    display_text: str | None = None
     attachments: list[dict[str, Any]] | None = None
     use_context: bool = True
     entry_node_id: str | None = None

@@ -739,6 +739,17 @@
       ],
       "title": "Dispatch Origin"
      },
+     "display_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Display Text"
+     },
      "entry_node_id": {
       "anyOf": [
        {

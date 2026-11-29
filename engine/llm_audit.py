@@ -229,7 +229,8 @@ def _write_sync(root: Path, day: str, name: str, record: dict[str, Any], cfg: Au
         return None
 
 
-def _safe_name(request_id: str) -> str:
+def record_name(request_id: str) -> str:
+    """File name of the audit record for ``request_id`` (also used by the monitor page to find it)."""
     return re.sub(r"[^A-Za-z0-9_.-]", "_", request_id)[:160] + ".json"
 
 
@@ -287,7 +288,7 @@ class Attempt:
     def _write(self, resp: Any, failure: Any, elapsed_ms: float, first_output_ms: float | None) -> Path | None:
         record = self.build(resp, failure, elapsed_ms, first_output_ms)
         return _write_sync(self.audit.root, self.started_at.strftime("%Y%m%d"),
-                           _safe_name(str(record["request_id"] or "request")), record, self.audit.cfg)
+                           record_name(str(record["request_id"] or "request")), record, self.audit.cfg)
 
     def build(self, resp: Any, failure: Any, elapsed_ms: float, first_output_ms: float | None) -> dict[str, Any]:
         limit = self.audit.cfg.max_field_chars

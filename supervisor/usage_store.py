@@ -56,6 +56,7 @@ class UsageStore:
                 );
                 CREATE INDEX IF NOT EXISTS usage_ts ON llm_usage_logs(ts);
                 CREATE INDEX IF NOT EXISTS usage_model ON llm_usage_logs(model);
+                CREATE INDEX IF NOT EXISTS usage_task ON llm_usage_logs(task_id);
                 CREATE TABLE IF NOT EXISTS model_pricing_overrides (
                     model TEXT PRIMARY KEY, input_price REAL NOT NULL,
                     output_price REAL NOT NULL, cache_read_price REAL NOT NULL,
@@ -130,6 +131,18 @@ class UsageStore:
         )
         with self._connect() as db:
             db.execute(f"INSERT INTO llm_usage_logs ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})", values)
+
+    def rows_for_tasks(self, task_ids: list[str]) -> list[dict[str, Any]]:
+        """Usage rows of the given tasks, oldest first (monitor flow detail)."""
+        ids = [t for t in dict.fromkeys(task_ids) if t][:500]
+        if not ids:
+            return []
+        with self._connect() as db:
+            rows = db.execute(
+                f"SELECT * FROM llm_usage_logs WHERE task_id IN ({', '.join('?' for _ in ids)}) ORDER BY ts, id",
+                ids,
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def get_overrides(self) -> dict[str, dict[str, float]]:
         with self._connect() as db:

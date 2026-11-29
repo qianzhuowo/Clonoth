@@ -3650,6 +3650,145 @@
     "summary": "Update Tool Raw"
    }
   },
+  "/v1/admin/monitor/flows": {
+   "get": {
+    "operationId": "monitor_flows_v1_admin_monitor_flows_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 20,
+       "maximum": 100,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "before_seq",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Before Seq"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Monitor Flows V1 Admin Monitor Flows Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Monitor Flows"
+   }
+  },
+  "/v1/admin/monitor/flows/{inbound_seq}": {
+   "get": {
+    "operationId": "monitor_flow_v1_admin_monitor_flows__inbound_seq__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "inbound_seq",
+      "required": true,
+      "schema": {
+       "title": "Inbound Seq",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Monitor Flow V1 Admin Monitor Flows  Inbound Seq  Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Monitor Flow"
+   }
+  },
+  "/v1/admin/monitor/llm-audits/{request_id}": {
+   "get": {
+    "operationId": "monitor_llm_audit_v1_admin_monitor_llm_audits__request_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "request_id",
+      "required": true,
+      "schema": {
+       "title": "Request Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Monitor Llm Audit"
+   }
+  },
   "/v1/admin/remote/workers": {
    "get": {
     "operationId": "admin_remote_workers_v1_admin_remote_workers_get",

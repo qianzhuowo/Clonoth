@@ -475,6 +475,36 @@
     "methods": [
      "GET"
     ],
+    "name": "monitor_flows",
+    "path": "/v1/admin/monitor/flows",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "monitor_flow",
+    "path": "/v1/admin/monitor/flows/{inbound_seq}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "monitor_llm_audit",
+    "path": "/v1/admin/monitor/llm-audits/{request_id}",
+    "response_model": ""
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
     "name": "admin_remote_workers",
     "path": "/v1/admin/remote/workers",
     "response_model": "list[RemoteWorkerInfo]"
@@ -1856,6 +1886,36 @@
     "name": "update_tool_raw",
     "path": "/v1/admin/config/tools/{name}/raw",
     "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "monitor_flows",
+    "path": "/v1/admin/monitor/flows",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "monitor_flow",
+    "path": "/v1/admin/monitor/flows/{inbound_seq}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "monitor_llm_audit",
+    "path": "/v1/admin/monitor/llm-audits/{request_id}",
+    "response_model": ""
    },
    {
     "auth": "admin",
@@ -3258,6 +3318,36 @@
     "name": "update_tool_raw",
     "path": "/v1/admin/config/tools/{name}/raw",
     "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "monitor_flows",
+    "path": "/v1/admin/monitor/flows",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "monitor_flow",
+    "path": "/v1/admin/monitor/flows/{inbound_seq}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "monitor_llm_audit",
+    "path": "/v1/admin/monitor/llm-audits/{request_id}",
+    "response_model": ""
    },
    {
     "auth": "admin",

@@ -49,6 +49,8 @@ DEFAULT_RUNTIME_CONFIG: dict[str, Any] = {
         },
         # Request view hard limit; 0 = compact.threshold_tokens x 1.25.
         "context": {"request_max_tokens": 0},
+        # Tool schema skeletons + tool_help (engine.context_window.tool_catalog).
+        "tool_catalog": {"mode": "auto", "auto_threshold_chars": 24000},
         "retry": {
             "max_retries": 3,
             "initial_delay_sec": 1.0,

@@ -353,6 +353,7 @@ async def refresh_mcp_tools(registry: Any) -> int:
                     schema,
                     _make_mcp_tool(ws, cid, raw_name),
                     pure=_mcp_pure,
+                    source="mcp",
                 )
                 _BRIDGE["disposers"].append(dispose)
                 hooks = _BRIDGE.get("hooks")

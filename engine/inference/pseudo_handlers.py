@@ -177,6 +177,13 @@ async def _handle_pseudo_tool(ls: _LoopState, pseudo_call, step: int) -> TaskAct
         _emit_pseudo_tool_result(ls, pseudo_call, json.dumps(readback.handle(ls, args), ensure_ascii=False))
         return None
 
+    # tool_help: 非终止，返回骨架化工具的完整定义
+    if pseudo_call.name == "tool_help":
+        from ..context_window import tool_catalog
+
+        _emit_pseudo_tool_result(ls, pseudo_call, json.dumps(tool_catalog.handle(ls, args), ensure_ascii=False))
+        return None
+
     # compact_context: 非终止，手动压缩
     if pseudo_call.name == "compact_context":
         return await _handle_pseudo_compact(ls, pseudo_call, step)

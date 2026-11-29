@@ -24,6 +24,14 @@ engine:
   context:
     request_max_tokens: 0      # 0 = compact.threshold_tokens × 1.25；compact.threshold_tokens 也为 0 时不设上限
 
+  # 工具 schema 骨架化（engine/context_window/tool_catalog.py）。每个任务构建工具列表时决定一次，任务内不变。
+  # 折叠的工具只发骨架：描述留第一句，参数只留名称、类型、required 与 ≤8 项的 enum；仍可直接调用，
+  # 模型用伪工具 tool_help(names) 取完整定义（只在确实折叠时注入）。
+  # 节点 yaml 可写 tool_catalog: off|auto|on 覆盖本项，tool_catalog_expand: [工具名…] 始终完整展开。
+  tool_catalog:
+    mode: auto                 # off = 全部完整；on = 除 expand 外全部骨架；auto = 超阈值才折叠，先 MCP 工具、仍超再折叠其他（大的先）
+    auto_threshold_chars: 24000  # auto 的阈值：真实工具（不含伪工具）定义 JSON 的字符数
+
   # Child Session 隔离：dispatch 子节点使用独立 session，替代 node_contexts snapshot 机制
   child_session:
     ttl_hours: 24              # child session 不活跃超过此时间后过期

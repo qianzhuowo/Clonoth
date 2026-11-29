@@ -1217,6 +1217,7 @@ async def run_ai_node(
         task_context=rctx.task_context,
         has_active_children=False,
         workspace_root=rctx.workspace_root,
+        runtime_cfg=runtime_cfg,
     )
     if _cache_warm_fork_tools is not None:
         # Keep the exact same tools array in the API payload to preserve 100% of parent's Prefix KV Cache,

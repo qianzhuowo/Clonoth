@@ -38,6 +38,7 @@ supervisor: {}
 
 - `compact`：上下文压缩配置，例如 `threshold_tokens` 和 `keep_recent`。
 - `context`：单次请求上限 `request_max_tokens`（0 = `compact.threshold_tokens` × 1.25）。超限时只在发出的请求里折叠旧工具结果、必要时省略更早的完整任务，历史不变。所有走推理循环的节点（含 fallback 替代调用）都经过它；生图插件 draw agent 的独立调用循环暂不经过。本任务第一次折叠后才向模型提供 `read_tool_result`（按 call_id 分页读回原文，每页 ≤12000 字、每任务 ≤48000 字，只读本会话/子会话/父会话；节点 `control_tools` 可关闭）。
+- `tool_catalog`：工具 schema 骨架化，`mode: off|auto|on`（默认 `auto`）、`auto_threshold_chars`（默认 24000，真实工具定义 JSON 字符数）。每个任务构建工具列表时决定一次；auto 超阈值时先折叠 MCP 工具（注册时带 `source: mcp`），仍超再折叠其他（大的先）。折叠的工具仍可直接调用，模型用伪工具 `tool_help(names)` 取完整定义（每次 ≤8 个 / 24000 字，只含本节点可见工具；只在确实折叠时注入）。节点 yaml 可写 `tool_catalog:` 覆盖、`tool_catalog_expand: [工具名]` 始终展开。
 - `child_session`：子会话隔离配置，例如 `ttl_hours`、`max_per_parent`、`main_session_enabled`。
 - `retry`：LLM 调用失败后的重试配置，例如最大重试次数、初始延迟、最大延迟和退避倍数。
 - `http`：引擎 HTTP 客户端超时。

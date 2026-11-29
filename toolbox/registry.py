@@ -349,7 +349,7 @@ class ToolRegistry:
 
         self.reload()
 
-    def register_builtin_tool(self, name: str, description: str, input_schema: dict[str, Any], func: ToolFunc, *, pure: bool = False) -> Callable[[], None]:
+    def register_builtin_tool(self, name: str, description: str, input_schema: dict[str, Any], func: ToolFunc, *, pure: bool = False, source: str = "") -> Callable[[], None]:
         """Register one builtin tool declared by a built-in plugin.
 
         Why: some built-in tools now live with their owning plugin instead of
@@ -377,6 +377,8 @@ class ToolRegistry:
             "input_schema": input_schema,
             "pure": bool(pure),
         }
+        if source:
+            spec["source"] = source  # e.g. "mcp": tool_catalog folds these first
         self._tool_specs[clean_name] = spec
         self._tool_funcs[clean_name] = func
 

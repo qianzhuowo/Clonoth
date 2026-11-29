@@ -72,6 +72,10 @@ class Node:
     # "none"（全部不注入）/ 名称列表（只注入列出的）。Purpose: 插件声明的极简节点
     # 不再被框架强行塞入控制面工具。
     control_tools: Any = "all"
+    # tool_catalog: "" = follow engine.tool_catalog.mode; else off|auto|on.
+    # tool_catalog_expand: tools always sent with their full schema.
+    tool_catalog: str = ""
+    tool_catalog_expand: list[str] = field(default_factory=list)
     # [2026-05-27] extra: 收集节点 yaml 中 core 不认识的字段，供插件层零 IO 读取。
     # 为什么：memory_book 等插件业务配置不应定义在 Node dataclass 上，
     # 但插件每次从 yaml 文件读取也浪费 IO。
@@ -249,7 +253,8 @@ def _node_from_dict(workspace_root: Path, nid: str, data: dict) -> Node | None:
     # both beside the other non-terminal control tools. Purpose: "all" and list-based
     # node policies expose the same supported pseudo-tool vocabulary.
     _CONTROL_NAMES = {"finish", "ask", "intermediate_reply", "compact_context",
-                      "dispatch_to", "preempt_task", "spawn_worker", "manage_workers", "switch_node"}
+                      "dispatch_to", "preempt_task", "spawn_worker", "manage_workers", "switch_node",
+                      "read_tool_result", "tool_help"}
     if isinstance(_ct_raw, str):
         control_tools: Any = _ct_raw.strip().lower() if _ct_raw.strip().lower() in {"all", "none"} else "all"
     elif isinstance(_ct_raw, list):
@@ -260,6 +265,13 @@ def _node_from_dict(workspace_root: Path, nid: str, data: dict) -> Node | None:
     else:
         control_tools = "all"
 
+    _tc_raw = str(data.get("tool_catalog") or "").strip().lower()
+    tool_catalog = _tc_raw if _tc_raw in {"off", "auto", "on"} else ""
+    _tce_raw = data.get("tool_catalog_expand")
+    tool_catalog_expand = [
+        str(x).strip() for x in _tce_raw if isinstance(x, str) and x.strip()
+    ] if isinstance(_tce_raw, list) else []
+
     # [2026-05-27] extra dict：收集 yaml 中 core 不认识的字段（如 memory_book），
     # 供插件层通过 ToolContext._node_extra 零 IO 读取。
     _KNOWN_KEYS = {
@@ -267,7 +279,7 @@ def _node_from_dict(workspace_root: Path, nid: str, data: dict) -> Node | None:
         "prompt", "tool_access", "skills", "memories",
         "tool_mode", "output_mode", "output", "provider_options",
         "delegate_targets", "persistent", "script", "script_timeout_sec",
-        "control_tools",
+        "control_tools", "tool_catalog", "tool_catalog_expand",
     }
     extra = {k: v for k, v in data.items() if k not in _KNOWN_KEYS}
 
@@ -289,5 +301,7 @@ def _node_from_dict(workspace_root: Path, nid: str, data: dict) -> Node | None:
         delegate_targets=delegate_targets,
         persistent=persistent,
         control_tools=control_tools,
+        tool_catalog=tool_catalog,
+        tool_catalog_expand=tool_catalog_expand,
         extra=extra,
     )

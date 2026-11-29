@@ -29,6 +29,7 @@ _PSEUDO_TOOL_NAMES = frozenset({
     "manage_workers",
     "dispatch_to",
     "read_tool_result",
+    "tool_help",
 })
 
 DISPATCH_TOOL_PREFIX = "dispatch_to_"
@@ -959,6 +960,23 @@ def _filter_tool_specs(node: "Node", all_specs: list[dict[str, Any]]) -> list[di
     return filtered
 
 
+def _node_tool_specs(registry: Any, node: "Node", workspace_root: Path | str | None) -> tuple[list[dict], set[str]]:
+    """The node's real tools (allow/deny, action pruning, tool_visibility) and hidden dispatch targets."""
+    tool_specs = _filter_tool_specs(node, registry.list_specs())
+    # Runtime availability (tool_visibility face): hidden tools leave both the
+    # model-visible list and the authorized set; hidden targets leave dispatch_to.
+    hidden_tools, hidden_targets = tool_visibility_registry.hidden(node, workspace_root)
+    if hidden_tools:
+        tool_specs = [s for s in tool_specs if s.get("name") not in hidden_tools]
+    return tool_specs, hidden_targets
+
+
+def node_full_tools(registry: Any, node: "Node", workspace_root: Path | str | None) -> list[dict]:
+    """Full OpenAI-format definitions of the node's real tools (what tool_help may return)."""
+    tool_specs, _ = _node_tool_specs(registry, node, workspace_root)
+    return _to_openai_tools(tool_specs) if tool_specs else []
+
+
 def build_node_tool_specs(
     *,
     registry: Any,
@@ -968,14 +986,12 @@ def build_node_tool_specs(
     task_context: dict[str, Any] | None = None,
     has_active_children: bool = False,
     workspace_root: Path | str | None = None,
+    runtime_cfg: dict[str, Any] | None = None,
 ) -> tuple[set[str], list[dict]]:
     """Build the model-visible tool list and the allowed real-tool name set."""
-    tool_specs = _filter_tool_specs(node, registry.list_specs())
-    # Runtime availability (tool_visibility face): hidden tools leave both the
-    # model-visible list and the authorized set; hidden targets leave dispatch_to.
-    hidden_tools, hidden_targets = tool_visibility_registry.hidden(node, workspace_root)
-    if hidden_tools:
-        tool_specs = [s for s in tool_specs if s.get("name") not in hidden_tools]
+    from engine.context_window import tool_catalog
+
+    tool_specs, hidden_targets = _node_tool_specs(registry, node, workspace_root)
     allowed = {s.get("name") for s in tool_specs if s.get("name")}
     # Authorize legacy alias names whenever their consolidated tool is allowed
     for leg_name, cons_name in _LEGACY_TO_CONSOLIDATED.items():
@@ -985,6 +1001,14 @@ def build_node_tool_specs(
 
     def _ctl(name: str) -> bool:
         return control_tool_enabled(node, name)
+
+    # Skeleton schemas need tool_help to recover the full definitions.
+    if _ctl("tool_help"):
+        openai_tools, _folded = tool_catalog.apply_catalog(
+            node, runtime_cfg, openai_tools, {s["name"]: str(s.get("source") or "") for s in tool_specs},
+        )
+        if _folded:
+            openai_tools.append(tool_catalog.tool_spec())
 
     delegate_targets = [
         str(t).strip() for t in list(node.delegate_targets or [])

@@ -82,7 +82,7 @@ def _build(tmp_path: Path, monkeypatch) -> tuple[EventLog, UsageStore, int, int]
 def test_list_summarizes_flows_newest_first(tmp_path: Path, monkeypatch) -> None:
     log, _usage, a, b = _build(tmp_path, monkeypatch)
     page = monitor.list_flows(log, limit=20, before_seq=None)
-    assert page["truncated"] is False
+    assert page["next_before_seq"] is None  # 已读到最旧文件头
     rows = {r["inbound_seq"]: r for r in page["items"]}
     assert [r["inbound_seq"] for r in page["items"]] == [b, a]  # 内部派发入站不单列
     assert rows[a]["status"] == "dead_letter" and rows[a]["delivery"] == "dead_letter"
@@ -112,11 +112,59 @@ def test_detail_links_tasks_llm_outbound_and_receipts(tmp_path: Path, monkeypatc
     assert monitor.flow_detail(log, usage, tmp_path, a + 1) is None  # 不是入站
 
 
-def test_scan_limit_marks_truncated(tmp_path: Path, monkeypatch) -> None:
-    log, _usage, _a, b = _build(tmp_path, monkeypatch)
-    for _ in range(50):
+def _pad(log: EventLog, n: int) -> None:
+    for _ in range(n):
         log.append(session_id="s", component="t", type_="x", payload={"pad": "p" * 500})
-    log._events = log._events[-5:]
-    monkeypatch.setattr(log, "iter_before", lambda before_seq=None: EventLog.iter_before(log, before_seq, max_bytes=4000))
-    page = monitor.list_flows(log, limit=20, before_seq=None)
-    assert page["truncated"] is True and page["items"] == []
+
+
+def _small_budget(monkeypatch, log: EventLog, max_bytes: int) -> None:
+    monkeypatch.setattr(log, "iter_before", lambda before_seq=None: EventLog.iter_before(log, before_seq, max_bytes=max_bytes))
+
+
+def test_paging_continues_across_rotated_files_without_false_truncation(tmp_path: Path, monkeypatch) -> None:
+    path = tmp_path / "events.jsonl"
+    log = EventLog(path, run_id="r")
+    a = _inbound(log, "最早的问题")  # 落在最旧的 .2
+    _pad(log, 20)
+    path.rename(tmp_path / "events.jsonl.2")
+    _pad(log, 20)
+    path.rename(tmp_path / "events.jsonl.1")
+    b = _inbound(log, "新问题")
+    _pad(log, 20)
+    log = EventLog(path, run_id="r2")
+    log._events = log._events[-3:]
+    _small_budget(monkeypatch, log, 8000)
+    seen, cursor, pages = [], None, 0
+    while True:
+        page = monitor.list_flows(log, limit=20, before_seq=cursor)
+        seen += [item["inbound_seq"] for item in page["items"]]
+        pages += 1
+        cursor = page["next_before_seq"]
+        if cursor is None:
+            break
+    assert seen == [b, a] and pages > 2  # 预算用尽只给续读游标，最后读到 .2 文件头才结束
+    usage = UsageStore(tmp_path / "usage.db")
+    assert monitor.flow_detail(log, usage, tmp_path, a)["inbound"]["text"] == "最早的问题"  # 旧入站按 seq 定位
+
+
+def test_next_page_sees_events_newer_than_cursor(tmp_path: Path) -> None:
+    log = EventLog(tmp_path / "events.jsonl", run_id="r")
+    a = _inbound(log, "A")
+    b = _inbound(log, "B")
+    log.append(session_id="s", component="shell", type_="outbound_message",
+               payload={"source_inbound_seq": a, "text": "A 的回复"})
+    page1 = monitor.list_flows(log, limit=1, before_seq=None)
+    assert [i["inbound_seq"] for i in page1["items"]] == [b] and page1["next_before_seq"] == b
+    [item] = monitor.list_flows(log, limit=1, before_seq=b)["items"]
+    assert (item["inbound_seq"], item["status"], item["reply"]) == (a, "replied", "A 的回复")
+
+
+def test_delivery_not_applicable_without_receipt_channel(tmp_path: Path) -> None:
+    log = EventLog(tmp_path / "events.jsonl", run_id="r")
+    for key in ("cli:1", "web:1"):
+        seq = int(log.append(session_id="s", component="shell", type_="inbound_message",
+                             payload={"channel": key.split(":")[0], "conversation_key": key, "text": "q"})["seq"])
+        log.append(session_id="s", component="shell", type_="outbound_message",
+                   payload={"source_inbound_seq": seq, "conversation_key": key, "text": "a"})
+    rows = monitor.list_flows(log, limit=5, before_seq=None)["items"]
+    assert [(r["conversation_key"], r["delivery"]) for r in rows] == [("web:1", "unknown"), ("cli:1", "not_applicable")]

@@ -271,18 +271,23 @@ class ConfigAuditMiddleware:
 
 
 def list_changes(eventlog: EventLog, *, limit: int, before_seq: int | None) -> dict[str, Any]:
-    """Newest-first ``config_changed`` events with seq < before_seq, within the reverse-scan limit."""
+    """Newest-first ``config_changed`` events with seq < before_seq, one bounded reverse scan.
+
+    ``next_before_seq`` continues the list: the last item when ``limit`` was hit, or
+    where the scan budget ran out; None means the oldest history file was reached.
+    """
     from .eventlog import EventHistoryGap
 
     items: list[dict[str, Any]] = []
-    truncated = False
+    next_before: int | None = None
     try:
         for evt in eventlog.iter_before(before_seq):
             if evt.get("type") != EVENT_TYPE:
                 continue
             items.append({"seq": evt["seq"], "ts": evt.get("ts"), **(evt.get("payload") or {})})
             if len(items) >= limit:
+                next_before = int(evt["seq"])
                 break
-    except EventHistoryGap:
-        truncated = True
-    return {"items": items, "truncated": truncated}
+    except EventHistoryGap as gap:
+        next_before = gap.earliest_seq
+    return {"items": items, "next_before_seq": next_before}

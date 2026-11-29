@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from starlette.testclient import TestClient
 
 import clonoth_fs
-from supervisor.config_audit import ConfigAuditMiddleware, key_changes
+from supervisor.config_audit import EVENT_TYPE, ConfigAuditMiddleware, key_changes, list_changes
 from supervisor.eventlog import EventLog
 
 # 运行时拼出，避免提交前密钥扫描把测试数据当成真密钥
@@ -127,3 +127,29 @@ def test_secret_values_masked_under_plain_keys() -> None:
     assert {c["key"] for c in changes} == {"a.b.c.d", "url", "max_tokens"}
     assert next(c for c in changes if c["key"] == "max_tokens") == {"key": "max_tokens", "op": "add", "new": 5}
     assert total == 3
+
+
+def test_list_changes_pages_to_oldest_file_and_reports_end(tmp_path: Path, monkeypatch) -> None:
+    """只有还有未扫描的更早历史时才给续读游标；读到最旧文件头为 None（不再误报截断）。"""
+    path = tmp_path / "events.jsonl"
+    log = EventLog(path, run_id="r")
+    old = log.append(session_id="__system__", component="supervisor", type_=EVENT_TYPE,
+                     payload={"actor": "token", "method": "PUT", "path": "/v1/config/x", "files": []})["seq"]
+    for _ in range(30):
+        log.append(session_id="s", component="t", type_="x", payload={"pad": "p" * 500})
+    path.rename(tmp_path / "events.jsonl.2")
+    for _ in range(30):
+        log.append(session_id="s", component="t", type_="x", payload={"pad": "p" * 500})
+    log = EventLog(path, run_id="r2")
+    log._events = log._events[-3:]
+    page = list_changes(log, limit=50, before_seq=None)  # 默认预算一次读完
+    assert [i["seq"] for i in page["items"]] == [old] and page["next_before_seq"] is None
+    monkeypatch.setattr(log, "iter_before", lambda before_seq=None: EventLog.iter_before(log, before_seq, max_bytes=6000))
+    found, cursor, pages = [], None, 0
+    while True:
+        page = list_changes(log, limit=50, before_seq=cursor)
+        found += [item["seq"] for item in page["items"]]
+        pages += 1
+        if (cursor := page["next_before_seq"]) is None:
+            break
+    assert found == [old] and pages > 2

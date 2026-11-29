@@ -664,8 +664,8 @@ export interface ChannelRef {
 
 export interface ChannelsResponse {
   channels: ChannelPublic[];
-  /** Fallback channel ids in order. */
-  fallbacks: string[];
+  /** Role (main / image / image_gpt) -> its fallback channel ids in order. */
+  fallbacks: Record<string, string[]>;
   /** Role channel id -> label. */
   roles: Record<string, string>;
   node_models: Record<string, ChannelRef>;
@@ -778,9 +778,9 @@ export async function testChannel(token: string, id: string, model = ''): Promis
   return resp.json();
 }
 
-/** Fallback order (channel ids). */
-export async function updateFallbacks(token: string, fallbacks: string[]): Promise<ChannelsResponse> {
-  const resp = await apiFetch('/config/fallbacks', jsonInit(token, 'PUT', { fallbacks }));
+/** A role's fallback order (channel ids). */
+export async function updateFallbacks(token: string, role: string, fallbacks: string[]): Promise<ChannelsResponse> {
+  const resp = await apiFetch(`/config/fallbacks/${encodeURIComponent(role)}`, jsonInit(token, 'PUT', { fallbacks }));
   return resp.json();
 }
 

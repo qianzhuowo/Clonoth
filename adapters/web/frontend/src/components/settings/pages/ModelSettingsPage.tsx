@@ -1,6 +1,7 @@
-// Model settings laid out by job: main model, vision, fallback chain, compaction /
-// summary / memory, the two image tools, then other channels picked by nodes and
-// draw presets. Each job owns one channel with its own format, address, key and model.
+// Model settings laid out by job: main model, vision, the chat fallback chain,
+// compaction / summary / memory, the two image tools (each with its own fallback
+// chain), then other channels picked by nodes and draw presets. Each job owns one
+// channel with its own format, address, key and model.
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
@@ -9,11 +10,11 @@ import {
   deleteChannel,
   getChannels,
   reloadConfig,
-  updateFallbacks,
 } from '../../../api/supervisorClient';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { errorText, notify } from '../../../store/toastStore';
 import { Button } from '../../common';
+import { FallbackChain } from './FallbackChain';
 import { inputCls, RoleChannelCard } from './RoleChannelCard';
 
 const CONFIG_RELOADED = 'clonoth:config-reloaded';
@@ -56,11 +57,11 @@ const ROLES: Record<string, RoleInfo> = {
   memory: { title: '记忆提取模型', toggle: 'follow', description: '从对话里提取值得长期保存的信息。关闭“单独设置”则用主模型。' },
   image: {
     title: 'Gemini 生图模型', toggle: 'enable', defaultType: 'gemini',
-    description: 'gemini_image 生图工具（二次元 / 插画 / 按宽高比）。需要 Gemini 格式。关闭后该工具不可用。',
+    description: 'gemini_image 生图工具（二次元 / 插画 / 按宽高比）。需要 Gemini 格式。关闭后该工具不可用，备用链路也不再使用。',
   },
   image_gpt: {
     title: 'GPT 生图模型', toggle: 'enable', defaultType: 'openai',
-    description: 'gpt_image_2 生图工具（OpenAI 图片接口，如 gpt-image-2）。关闭后该工具不可用。',
+    description: 'gpt_image_2 生图工具（OpenAI 图片接口，如 gpt-image-2）。关闭后该工具不可用，备用链路也不再使用。',
   },
 };
 
@@ -90,7 +91,6 @@ export const ModelSettingsPage = () => {
   const setChannelConfig = useSettingsStore(s => s.setChannelConfig);
   const [data, setData] = useState<ChannelsResponse | null>(null);
   const [loadError, setLoadError] = useState('');
-  const [pendingFallback, setPendingFallback] = useState('');
   const [pendingOther, setPendingOther] = useState('');
   const [newOtherId, setNewOtherId] = useState('');
   const [current, setCurrent] = useState('main');
@@ -150,7 +150,6 @@ export const ModelSettingsPage = () => {
   const byId: Record<string, ChannelPublic> = Object.fromEntries(data.channels.map(c => [c.id, c]));
   const main = byId.main;
   const registered = data.registered || [];
-  const fallbacks = data.fallbacks.map(id => byId[id]).filter(Boolean);
   const others = data.channels.filter(c => c.role === 'other');
 
   const run = async (fn: () => Promise<ChannelsResponse>) => {
@@ -161,27 +160,15 @@ export const ModelSettingsPage = () => {
     }
   };
 
-  const moveFallback = (i: number, dir: -1 | 1) => {
-    const ids = [...data.fallbacks];
-    [ids[i], ids[i + dir]] = [ids[i + dir], ids[i]];
-    void run(() => updateFallbacks(token, ids));
-  };
-
   const removeChannel = (c: ChannelPublic) => {
     if (!window.confirm(`删除「${c.name}」（${c.id}）？`)) return;
     void run(() => deleteChannel(token, c.id));
   };
 
-  const addFallback = () => {
-    let n = 1;
-    while (byId[`fallback-${n}`] || data.fallbacks.includes(`fallback-${n}`)) n += 1;
-    setPendingFallback(`fallback-${n}`);
-  };
-
   const addOther = () => {
     const id = newOtherId.trim();
     if (!/^[A-Za-z0-9_.-]+$/.test(id)) { notify.error('渠道 id 只能用字母、数字、_ . -'); return; }
-    if (byId[id] || ROLES[id] || id.startsWith('fallback-')) { notify.error('这个 id 已被占用或属于固定角色'); return; }
+    if (byId[id] || ROLES[id] || /(^|-)fallback-\d+$/.test(id)) { notify.error('这个 id 已被占用或属于固定角色'); return; }
     setPendingOther(id);
     setNewOtherId('');
   };
@@ -205,6 +192,23 @@ export const ModelSettingsPage = () => {
           token={token}
         />
       </section>
+    );
+  };
+
+  const imageChain = (key: 'image' | 'image_gpt') => {
+    const primary = byId[key];
+    return (
+      <FallbackChain
+        data={data}
+        defaultType={ROLES[key].defaultType}
+        hint={`${ROLES[key].title}失败时按顺序逐条尝试（只收 ${key === 'image' ? 'Gemini' : 'OpenAI'} 格式的渠道），同一次生图共用约 5 分钟。`}
+        inactive={primary?.enabled ? undefined : '上面的生图渠道未启用，整个生图方式不可用，备用链路不会被使用。'}
+        onChanged={apply}
+        role={key}
+        testable={key !== 'image_gpt'}
+        title={`${ROLES[key].title}备用链路`}
+        token={token}
+      />
     );
   };
 
@@ -247,49 +251,16 @@ export const ModelSettingsPage = () => {
           {role('main')}
           {role('vision')}
 
-          <section className="scroll-mt-4 space-y-3" id={secId('fallback')}>
-            <SectionTitle hint="主模型请求失败时按顺序逐条尝试。每条链路有自己的格式、地址、密钥和模型。" title="备用链路" />
-            {fallbacks.length === 0 && !pendingFallback && (
-              <p className="text-xs text-[var(--duties-tertiary)]">还没有备用链路。</p>
-            )}
-            {fallbacks.map((c, i) => (
-              <RoleChannelCard
-                actions={(
-                  <>
-                    <Button className="h-8" disabled={i === 0} onClick={() => moveFallback(i, -1)}>上移</Button>
-                    <Button className="h-8" disabled={i === fallbacks.length - 1} onClick={() => moveFallback(i, 1)}>下移</Button>
-                    <Button className="h-8" onClick={() => removeChannel(c)}>删除</Button>
-                  </>
-                )}
-                channel={c}
-                description={`第 ${i + 1} 条备用`}
-                id={c.id}
-                key={c.id}
-                main={main}
-                nameEditable
-                onChanged={apply}
-                registered={registered}
-                showVision
-                title={c.name}
-                token={token}
-              />
-            ))}
-            {pendingFallback && (
-              <RoleChannelCard
-                actions={<Button className="h-8" onClick={() => setPendingFallback('')}>取消</Button>}
-                afterCreate={() => updateFallbacks(token, [...data.fallbacks, pendingFallback])}
-                description="新的备用链路，保存后加到链路末尾。"
-                id={pendingFallback}
-                key={pendingFallback}
-                main={main}
-                nameEditable
-                onChanged={resp => { apply(resp); setPendingFallback(''); }}
-                registered={registered}
-                title={`备用 ${data.fallbacks.length + 1}`}
-                token={token}
-              />
-            )}
-            {!pendingFallback && <Button onClick={addFallback}>添加备用链路</Button>}
+          <section className="scroll-mt-4" id={secId('fallback')}>
+            <FallbackChain
+              data={data}
+              hint="主模型及所有节点的模型请求失败时按顺序逐条尝试。每条链路有自己的格式、地址、密钥和模型。"
+              onChanged={apply}
+              role="main"
+              showVision
+              title="备用链路"
+              token={token}
+            />
           </section>
 
           {divider}
@@ -299,7 +270,9 @@ export const ModelSettingsPage = () => {
 
           {divider}
           {role('image')}
+          {imageChain('image')}
           {role('image_gpt')}
+          {imageChain('image_gpt')}
 
           {divider}
           <section className="scroll-mt-4 space-y-3" id={secId('other')}>

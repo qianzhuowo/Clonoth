@@ -102,12 +102,11 @@ class EventLog:
 
     - 一行一个 JSON（UTF-8）
     - 维护 seq 单调递增（用于轮询 after_seq）；轮转为 ``.1`` 后重启也从其尾部续号
-    - 进程内缓存最近事件；历史读取只走 iter_after
+    - 进程内缓存最近事件；历史读取只走 iter_after / iter_before / iter_from（共用按 seq 定位）
     """
 
     def __init__(self, path: Path, run_id: str):
         self._path = path
-        self._rotated_path = path.with_name(path.name + ".1")
         self._run_id = run_id
         self._lock = threading.Lock()
         self._events: list[dict[str, Any]] = []
@@ -132,10 +131,8 @@ class EventLog:
     def _load_existing(self) -> None:
         # data_cleanup 可能刚把 events.jsonl 改名为 .1：此时从 .1 尾部取 max seq，
         # 否则重启后 seq 从 1 重新计数，客户端游标全部失效。
-        source = self._path
-        if not source.exists() or source.stat().st_size == 0:
-            source = self._rotated_path
-        if not source.exists():
+        source = next((p for p in self._history_files() if p.exists() and p.stat().st_size > 0), None)
+        if source is None:
             return
 
         max_seq = 0
@@ -261,53 +258,62 @@ class EventLog:
                 pass
 
     # ------------------------------------------------------------------ #
-    #  历史读取：唯一入口 iter_after
+    #  历史读取：iter_after（补发）/ iter_before（倒序分页）/ iter_from（有界正序）
+    #  三者共用同一组按 seq 定位轮转文件的函数：_history_files 列出文件，
+    #  _first_seq 判断 seq 落在哪个文件，_seek_seq 在文件内二分出字节偏移。
     # ------------------------------------------------------------------ #
 
-    def iter_after(self, after_seq: int, *, max_bytes: int = HISTORY_SCAN_MAX_BYTES) -> Iterator[dict[str, Any]]:
-        """按 seq 升序产出 seq > after_seq 的事件。
+    def _history_files(self) -> list[Path]:
+        """events.jsonl 与全部轮转文件 events.jsonl.N（data_cleanup 轮转产生），新→旧。"""
+        prefix = self._path.name + "."
+        rotated = sorted(
+            (int(p.name[len(prefix):]), p)
+            for p in self._path.parent.glob(prefix + "*")
+            if p.name[len(prefix):].isdigit()
+        )
+        return [self._path, *(p for _, p in rotated)]
 
-        内存环覆盖时取内存（含 transient）；否则从 events.jsonl 与 .1 尾部反向定位、
-        再顺序流式读出（只含落盘事件），反向扫描不超过 max_bytes。覆盖不到或
-        after_seq 大于当前 seq 时在首次迭代抛 EventHistoryGap。只覆盖调用时已有的事件，
-        之后的事件由实时订阅补齐（先订阅再调用）。
+    def _open_history(self) -> list[tuple[Any, int]]:
+        """在锁内打开历史文件并记下当时的大小（新→旧）；调用方负责关闭。"""
+        files: list[tuple[Any, int]] = []
+        for p in self._history_files():
+            try:
+                f = p.open("rb")
+            except FileNotFoundError:
+                continue
+            f.seek(0, 2)
+            files.append((f, f.tell()))
+        return files
+
+    def iter_after(self, after_seq: int, *, max_bytes: int = HISTORY_SCAN_MAX_BYTES) -> Iterator[dict[str, Any]]:
+        """按 seq 升序产出 seq > after_seq 的事件（WS 补发用）。
+
+        内存环覆盖时取内存（含 transient）；否则按 seq 定位到所在的轮转文件与偏移，
+        再顺序流式读到最新（只含落盘事件）。要补发的字节超过 max_bytes、历史覆盖
+        不到或 after_seq 大于当前 seq 时，在首次迭代抛 EventHistoryGap（earliest_seq 为
+        max_bytes 内可得的最早 seq）。只覆盖调用时已有的事件，之后的事件由实时订阅
+        补齐（先订阅再调用）。
         """
         after = max(0, int(after_seq or 0))
         files: list[tuple[Any, int]] = []
         with self._lock:
             latest = self._seq
             memory = list(self._events)
-            if after < latest and not (memory and int(memory[0].get("seq") or 0) <= after + 1):
-                for p in (self._path, self._rotated_path):  # 新→旧
-                    try:
-                        f = p.open("rb")
-                    except FileNotFoundError:
-                        continue
-                    f.seek(0, 2)
-                    files.append((f, f.tell()))
+            in_memory = bool(memory) and int(memory[0].get("seq") or 0) <= after + 1
+            if after < latest and not in_memory:
+                files = self._open_history()
         try:
             if after > latest:
                 raise EventHistoryGap(earliest_seq=latest + 1, latest_seq=latest)
             if after == latest:
                 return
-            if not files:
-                if memory and int(memory[0].get("seq") or 0) <= after + 1:
-                    for e in memory:
-                        if int(e.get("seq") or 0) > after:
-                            yield e
-                    return
-                raise EventHistoryGap(earliest_seq=latest + 1, latest_seq=latest)
+            if in_memory:
+                for e in memory:
+                    if int(e.get("seq") or 0) > after:
+                        yield e
+                return
             for f, start, end in _locate_after(files, after, max_bytes, latest):
-                f.seek(start)
-                pos = start
-                while pos < end:
-                    raw = f.readline()
-                    pos += len(raw)
-                    if not raw or pos > end:
-                        break
-                    raw = raw.strip()
-                    if not raw:
-                        continue
+                for _off, raw in _forward_lines(f, start, end):
                     try:
                         evt = json.loads(raw)
                     except json.JSONDecodeError:
@@ -323,21 +329,16 @@ class EventLog:
     ) -> Iterator[dict[str, Any]]:
         """按 seq 降序产出 seq < before_seq 的事件（None 表示从最新一条开始）。
 
-        iter_after 的反向对偶（监控与配置变更列表用）：先内存环（含 transient），再从
-        events.jsonl 与 .1 尾部反向逐行读（只含落盘事件），文件读取不超过 max_bytes。
-        读到上限仍未到最旧文件头时抛 EventHistoryGap；读完全部历史则正常结束。
+        iter_after 的反向对偶（监控与配置变更列表用）：先内存环（含 transient），再在
+        历史文件中按 seq 定位到 before_seq 所在文件与偏移，从那里反向逐行读（只含落盘
+        事件）；整段都更新的文件直接跳过，max_bytes 只计实际读取的字节。读到上限仍未
+        到最旧文件头时抛 EventHistoryGap（earliest_seq 为最后产出的 seq，可作续读游标）；
+        读完全部历史则正常结束。
         """
-        files: list[tuple[Any, int]] = []
         with self._lock:
             latest = self._seq
             memory = list(self._events)
-            for p in (self._path, self._rotated_path):  # 新→旧
-                try:
-                    f = p.open("rb")
-                except FileNotFoundError:
-                    continue
-                f.seek(0, 2)
-                files.append((f, f.tell()))
+            files = self._open_history()
         cursor = latest + 1 if before_seq is None else int(before_seq)
         try:
             for e in reversed(memory):
@@ -347,10 +348,14 @@ class EventLog:
                     yield e
             if memory:
                 cursor = min(cursor, int(memory[0].get("seq") or 0))
-            scanned = 0
+            budget = max_bytes
             for f, size in files:
+                first = _first_seq(f)
+                if first is None or first >= cursor:
+                    continue
+                end = _seek_seq(f, size, cursor)
                 try:
-                    for _off, line in _reverse_lines(f, size, max_bytes - scanned):
+                    for _off, line in _reverse_lines(f, end, budget):
                         seq = _line_seq(line)
                         if seq is None or seq >= cursor:
                             continue
@@ -362,7 +367,32 @@ class EventLog:
                         yield evt
                 except _ScanLimit:
                     raise EventHistoryGap(earliest_seq=cursor, latest_seq=latest) from None
-                scanned += size
+                budget -= end
+        finally:
+            for f, _ in files:
+                f.close()
+
+    def iter_from(self, seq: int, *, max_bytes: int = HISTORY_SCAN_MAX_BYTES) -> Iterator[dict[str, Any]]:
+        """按 seq 升序产出 seq >= seq 的落盘事件，读满 max_bytes 即静默结束（监控详情用）。
+
+        与 iter_after 不同：不要求读到最新、不抛 gap；seq 早于最旧文件时从最旧文件头开始。
+        """
+        target = max(0, int(seq or 0))
+        with self._lock:
+            files = self._open_history()
+        try:
+            budget = max_bytes
+            for f, start, end in _locate_from(files, target):
+                for off, raw in _forward_lines(f, start, end):
+                    budget -= len(raw) + 1
+                    if budget < 0:
+                        return
+                    try:
+                        evt = json.loads(raw)
+                    except json.JSONDecodeError:
+                        continue
+                    if int(evt.get("seq") or 0) >= target:
+                        yield evt
         finally:
             for f, _ in files:
                 f.close()
@@ -400,6 +430,71 @@ class _ScanLimit(Exception):
     pass
 
 
+# 文件内二分定位收敛到这个范围后改为顺序扫描。
+_SEEK_LINEAR_BYTES = 64 * 1024
+
+
+def _first_seq(f: Any) -> int | None:
+    """文件第一行的 seq（空文件或首行无法识别为 None）。"""
+    f.seek(0)
+    return _line_seq(f.read(256))
+
+
+def _line_start_at(f: Any, pos: int, end: int) -> int:
+    """pos 处或之后的第一个行首偏移（没有则为 end）。"""
+    if pos <= 0:
+        return 0
+    f.seek(pos - 1)
+    while f.tell() < end:
+        block = f.read(_SEEK_LINEAR_BYTES)
+        if not block:
+            break
+        i = block.find(b"\n")
+        if i >= 0:
+            return min(end, f.tell() - len(block) + i + 1)
+    return end
+
+
+def _seek_seq(f: Any, size: int, seq: int) -> int:
+    """第一条 seq >= seq 的行的起始偏移（没有则为 size）。
+
+    同一文件内各行按 seq 递增追加，所以按字节二分：每步只读中点之后的一个行首，
+    O(log n) 次小读；收敛到 _SEEK_LINEAR_BYTES 内或遇到无法识别的行时顺序扫描。
+    """
+    lo, hi = 0, size  # lo 是行首且之前各行 seq < 目标；答案在 [lo, hi]
+    while hi - lo > _SEEK_LINEAR_BYTES:
+        off = _line_start_at(f, (lo + hi) // 2, hi)
+        if off >= hi:
+            break
+        f.seek(off)
+        found = _line_seq(f.read(256))
+        if found is None:
+            break
+        if found >= seq:
+            hi = off
+        else:
+            lo = off
+    for off, line in _forward_lines(f, lo, hi):
+        found = _line_seq(line)
+        if found is not None and found >= seq:
+            return off
+    return hi
+
+
+def _forward_lines(f: Any, start: int, end: int) -> Iterator[tuple[int, bytes]]:
+    """从行首 start 起顺序产出 [start, end) 内的完整非空行 (偏移, 去空白内容)。"""
+    f.seek(start)
+    pos = start
+    while pos < end:
+        raw = f.readline()
+        if not raw or pos + len(raw) > end:
+            break
+        off, pos = pos, pos + len(raw)
+        line = raw.strip()
+        if line:
+            yield off, line
+
+
 def _reverse_lines(f: Any, end: int, limit: int) -> Iterator[tuple[int, bytes]]:
     """从 end 往前逐行产出 (行起始偏移, 行内容)；读取超过 limit 字节抛 _ScanLimit。"""
     pos = end
@@ -431,29 +526,50 @@ def _reverse_lines(f: Any, end: int, limit: int) -> Iterator[tuple[int, bytes]]:
 def _locate_after(
     files: list[tuple[Any, int]], after: int, max_bytes: int, latest: int,
 ) -> list[tuple[Any, int, int]]:
-    """在（新→旧）文件尾部中找到 seq > after 的起点，返回（旧→新）顺序读取段。"""
-    segments: list[tuple[Any, int, int]] = []
-    scanned = 0
-    earliest = latest + 1
+    """按 seq 定位 after+1 所在文件与偏移，返回（旧→新）读取段；总量超过 max_bytes 抛 gap。"""
+    newer: list[tuple[Any, int, int]] = []  # 新→旧
+    oldest_first = latest + 1
     for f, size in files:
-        start: int | None = None
-        try:
-            for off, line in _reverse_lines(f, size, max_bytes - scanned):
-                seq = _line_seq(line)
-                if seq is None:
-                    continue
-                if seq <= after:
-                    start = off + len(line) + 1
-                    break
-                earliest = seq
-                if seq == after + 1:
-                    start = off
-                    break
-        except _ScanLimit:
-            raise EventHistoryGap(earliest_seq=earliest, latest_seq=latest) from None
-        if start is not None:
-            segments.append((f, start, size))
-            return segments[::-1]
-        segments.append((f, 0, size))
-        scanned += size
-    raise EventHistoryGap(earliest_seq=earliest, latest_seq=latest)
+        first = _first_seq(f) if size else None
+        if first is None:
+            continue
+        oldest_first = first
+        if first <= after + 1:
+            segments = [(f, _seek_seq(f, size, after + 1), size), *reversed(newer)]
+            if sum(end - start for _, start, end in segments) > max_bytes:
+                raise EventHistoryGap(earliest_seq=_earliest_within(segments, max_bytes, latest), latest_seq=latest)
+            return segments
+        newer.append((f, 0, size))
+        if sum(size for _, _, size in newer) > max_bytes:
+            segments = newer[::-1]
+            raise EventHistoryGap(earliest_seq=_earliest_within(segments, max_bytes, latest), latest_seq=latest)
+    raise EventHistoryGap(earliest_seq=oldest_first, latest_seq=latest)
+
+
+def _earliest_within(segments: list[tuple[Any, int, int]], max_bytes: int, latest: int) -> int:
+    """（旧→新）读取段里最后 max_bytes 字节内第一行的 seq。"""
+    remaining = max_bytes
+    for f, start, end in reversed(segments):
+        if end - start >= remaining:
+            off = _line_start_at(f, end - remaining, end)
+            if off < end:
+                f.seek(off)
+                seq = _line_seq(f.read(256))
+                if seq is not None:
+                    return seq
+            return latest + 1
+        remaining -= end - start
+    return latest + 1
+
+
+def _locate_from(files: list[tuple[Any, int]], seq: int) -> list[tuple[Any, int, int]]:
+    """seq 所在文件与偏移起到最新的（旧→新）读取段；seq 早于全部历史时从最旧文件头开始。"""
+    newer: list[tuple[Any, int, int]] = []  # 新→旧
+    for f, size in files:
+        first = _first_seq(f) if size else None
+        if first is None:
+            continue
+        if first <= seq:
+            return [(f, _seek_seq(f, size, seq), size), *reversed(newer)]
+        newer.append((f, 0, size))
+    return newer[::-1]

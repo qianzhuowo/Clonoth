@@ -101,3 +101,47 @@ def test_iter_before_scan_limit_reports_gap(tmp_path: Path) -> None:
             seen.append(int(evt["seq"]))
     assert seen == list(range(200, 200 - len(seen), -1)) and 10 < len(seen) < 200
     assert exc.value.earliest_seq == seen[-1]
+
+
+def _rotate(path: Path) -> None:
+    for i in range(3, 0, -1):
+        src = path.with_name(f"{path.name}.{i}")
+        if src.exists():
+            src.rename(path.with_name(f"{path.name}.{i + 1}"))
+    path.rename(path.with_name(path.name + ".1"))
+
+
+def _rotated_log(tmp_path: Path) -> EventLog:
+    """seq 1-40 在 .3，41-80 在 .2，81-120 在 .1，121-130 在 events.jsonl；内存只留 5 条。"""
+    path = tmp_path / "events.jsonl"
+    log = EventLog(path, run_id="r")
+    for _ in range(3):
+        _fill(log, 40, size=500)
+        _rotate(path)
+    _fill(log, 10, size=500)
+    log = EventLog(path, run_id="r2")
+    log._events = log._events[-5:]
+    return log
+
+
+def test_iter_after_locates_seq_in_older_rotated_files(tmp_path: Path) -> None:
+    log = _rotated_log(tmp_path)
+    assert _seqs(log.iter_after(30)) == list(range(31, 131))
+    assert _seqs(log.iter_after(100)) == list(range(101, 131))
+    # 补发量超上限走 gap；earliest_seq 起的补发落在上限内。
+    with pytest.raises(EventHistoryGap) as exc:
+        list(log.iter_after(30, max_bytes=20_000))
+    earliest = exc.value.earliest_seq
+    assert 100 < earliest < 130
+    assert _seqs(log.iter_after(earliest - 1, max_bytes=20_000)) == list(range(earliest, 131))
+
+
+def test_iter_before_and_iter_from_seek_into_rotated_files(tmp_path: Path) -> None:
+    log = _rotated_log(tmp_path)
+    # 预算只计实际读取：更新的 .2/.1/events.jsonl 不被扫描。
+    assert _seqs(log.iter_before(21, max_bytes=20_000)) == list(range(20, 0, -1))
+    assert _seqs(log.iter_from(75, max_bytes=10**6))[:3] == [75, 76, 77]
+    assert _seqs(log.iter_from(75, max_bytes=10**6))[-1] == 130
+    bounded = _seqs(log.iter_from(75, max_bytes=5_000))
+    assert bounded == list(range(75, 75 + len(bounded))) and 0 < len(bounded) < 10
+    assert _seqs(log.iter_from(0, max_bytes=2_000))[0] == 1

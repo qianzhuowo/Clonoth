@@ -1363,7 +1363,8 @@ class SessionMixin:
         """
         from pathlib import Path
 
-        from clonoth_runtime import get_int, load_runtime_config
+        from clonoth_runtime import load_runtime_config
+        from engine.context_window.meter import context_policy, estimate
         from engine.conversation_store import ConversationStore
 
         with self._lock:
@@ -1416,13 +1417,8 @@ class SessionMixin:
                                 usage[_ck] = msg_usage[_ck]
                         break
 
-        msgs = [{"content": m.content, "role": m.role} for m in stored_msgs]
-        estimated = self._estimate_tokens_from_messages(msgs)
-
-        runtime_cfg = load_runtime_config(self.workspace_root)
-        compact_threshold = get_int(
-            runtime_cfg, "engine.compact.threshold_tokens", 100_000, min_value=0,
-        )
+        estimated = estimate(stored_msgs)
+        compact_threshold = context_policy(load_runtime_config(self.workspace_root)).compact_threshold
 
         source = "llm_usage" if prompt_tokens is not None else "estimate"
         effective_tokens = prompt_tokens if prompt_tokens is not None else estimated
@@ -1445,23 +1441,9 @@ class SessionMixin:
             "compact_threshold": compact_threshold,
             "utilization": utilization,
             "updated_at": usage.get("updated_at"),
-            "message_count": len(msgs),
+            "message_count": len(stored_msgs),
             # [AutoC 2026-08-24] 完整 usage 子字典：前端 updateContextUsage 的
             # 缓存命中率 EMA 读 payload.usage.cached_prompt_tokens；快照路径
             # 此前不携带 usage，重载后缓存率指标消失。
             "usage": dict(usage) if usage else None,
         }
-
-    @staticmethod
-    def _estimate_tokens_from_messages(messages: list[dict[str, Any]]) -> int:
-        """从消息列表估算 token 数（约 3 字符/token，适用于中英混合内容）。"""
-        total_chars = 0
-        for m in messages:
-            content = m.get("content", "")
-            if isinstance(content, str):
-                total_chars += len(content)
-            elif isinstance(content, list):
-                for part in content:
-                    if isinstance(part, dict) and isinstance(part.get("text"), str):
-                        total_chars += len(part["text"])
-        return total_chars // 3

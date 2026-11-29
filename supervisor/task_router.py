@@ -1978,10 +1978,7 @@ class TaskRouterMixin:
             keep_recent = int(task.input.get("_compact_keep_recent", 6))
         except (TypeError, ValueError):
             keep_recent = 6
-        try:
-            threshold_tokens = int(task.input.get("_compact_threshold_tokens", 0) or 256000)
-        except (TypeError, ValueError):
-            threshold_tokens = 256000
+        threshold_tokens = self._compact_threshold(task.input)
 
         try:
             act = str((task.result or {}).get("action") or "").strip()
@@ -2123,7 +2120,7 @@ class TaskRouterMixin:
                 # Emergency truncation: even without a valid summary, force-remove
                 # old segments to break the compact loop.
                 _keep = int(caller.input.get("_compact_keep_recent", 6))
-                _threshold = int(caller.input.get("_compact_threshold_tokens", 0) or 256000)
+                _threshold = self._compact_threshold(caller.input)
                 _emergency_summary = (
                     "[Context compaction summary generation failed; older messages were trimmed to restore service]"
                 )
@@ -2152,7 +2149,7 @@ class TaskRouterMixin:
                 cr = self._apply_compact_via_conv_store_locked(
                     target_sid_for_conv, summary,
                     keep_recent=int(caller.input.get("_compact_keep_recent", 6)),
-                    threshold_tokens=int(caller.input.get("_compact_threshold_tokens", 0) or 256000),
+                    threshold_tokens=self._compact_threshold(caller.input),
                 )
                 if cr["after"] < cr["before"]:
                     self._resume_compact_parent_locked(
@@ -2175,7 +2172,7 @@ class TaskRouterMixin:
                     keep_recent = int(caller.input.get("_compact_keep_recent", 6))
                     compressed = apply_compact_summary(
                         old_messages, summary, keep_recent=keep_recent,
-                        threshold_tokens=int(caller.input.get("_compact_threshold_tokens", 0) or 256000),
+                        threshold_tokens=self._compact_threshold(caller.input),
                     )
                     if len(compressed) < len(old_messages):
                         snapshot["messages"] = compressed
@@ -2220,9 +2217,19 @@ class TaskRouterMixin:
             caller, parent_ctx_ref, success=False,
         )
 
+    def _compact_threshold(self, task_input: dict[str, Any]) -> int:
+        """Threshold carried by the compactor dispatch, else the configured one."""
+        from engine.context_window.meter import context_policy
+
+        try:
+            carried = int(task_input.get("_compact_threshold_tokens", 0) or 0)
+        except (TypeError, ValueError):
+            carried = 0
+        return carried or context_policy(load_runtime_config(self.workspace_root)).compact_threshold
+
     def _apply_compact_via_conv_store_locked(
         self, target_session_id: str, summary: str, *, keep_recent: int,
-        threshold_tokens: int = 256000,
+        threshold_tokens: int,
     ) -> dict[str, int]:
         """Step 2（2026-04-16）：在 ConversationStore 层面执行压缩。
 
@@ -2239,11 +2246,11 @@ class TaskRouterMixin:
         from datetime import datetime, timezone
         from engine.conversation_store import ConversationStore, Message, MessageType
         from engine.compact import (
-            estimate_message_tokens,
             invalidate_stale_usage,
             is_snipped_message,
             split_task_segments,
         )
+        from engine.context_window.meter import estimate
 
         store = ConversationStore(self.workspace_root / "data" / "conversations")
         msgs = store.load(target_session_id)
@@ -2309,10 +2316,9 @@ class TaskRouterMixin:
         # --- Progressive keep_recent reduction ---
         # If the compressed result still exceeds the token threshold,
         # drop older kept segments one at a time until we fit or reach 0.
-        # Estimate tokens as total chars / 3 (mixed CJK/English).
         _threshold = threshold_tokens
         try:
-            _total_tokens = sum(estimate_message_tokens(m) for m in new_messages)
+            _total_tokens = estimate(new_messages)
             while keep_recent > 1 and _threshold > 0 and _total_tokens > _threshold:
                 keep_recent -= 1
                 kept_segments = segments[-keep_recent:] if keep_recent > 0 else []
@@ -2321,7 +2327,7 @@ class TaskRouterMixin:
                     to_keep.extend(seg)
                 invalidate_stale_usage(to_keep)
                 new_messages = [summary_msg] + to_keep
-                _total_tokens = sum(estimate_message_tokens(m) for m in new_messages)
+                _total_tokens = estimate(new_messages)
                 log.info(
                     "conv_store compact: still over threshold, reduced keep_recent to %d",
                     keep_recent,

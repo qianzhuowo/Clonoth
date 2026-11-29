@@ -13,7 +13,7 @@ engine:
   max_workers: 4               # 并发 task 处理数（默认 4）
 
   compact:
-    threshold_tokens: 256000   # prompt token 数超过此值时触发自动压缩（优先用 LLM 返回的真实值，无则按字符估算）
+    threshold_tokens: 256000   # prompt token 数超过此值时触发自动压缩（优先用 LLM 返回的真实值，无则用 engine/context_window/meter 估算：ASCII ÷3、非 ASCII ×1.5、每图 1600）
     keep_recent: 6             # 压缩时保留最近的消息条数
 
   # Child Session 隔离：dispatch 子节点使用独立 session，替代 node_contexts snapshot 机制

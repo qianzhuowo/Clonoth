@@ -15,6 +15,7 @@ from engine.compact import (
 # cycles while keeping the existing hook registry duck-typed.
 from .result import hook_result
 from engine.compact_flow import prepare_compaction
+from engine.context_window.meter import IMAGE_TOKENS, estimate
 from engine.inference.loop_state import _persist_ctx
 from engine.protocol import ACTION_DISPATCH, TaskAction
 
@@ -34,7 +35,7 @@ def _seed_prompt_tokens(messages: list[dict[str, Any]]) -> int | None:
 
         prompt_tokens          # 历史+上轮内容，含上轮动态（真实）
         + completion_tokens    # 上轮输出，本轮成为历史（真实）
-        + tail chars//3        # 上轮末尾新增（finish 结果等）与新 user（估算）
+        + estimate(tail)       # 上轮末尾新增（finish 结果等）与新 user（meter 估算）
 
     Earlier dynamic_context rows are already in prompt_tokens; count this turn's
     incremental injection in the tail just like new user and tool messages.
@@ -54,17 +55,7 @@ def _seed_prompt_tokens(messages: list[dict[str, Any]]) -> int | None:
         ct = usage.get("completion_tokens")
         if isinstance(ct, bool) or not isinstance(ct, (int, float)) or ct < 0:
             ct = 0
-        tail_chars = 0
-        for tail in messages[i + 1:]:
-            if not isinstance(tail, dict):
-                continue
-            content = tail.get("content", "")
-            if isinstance(content, str):
-                tail_chars += len(content)
-            elif isinstance(content, list):
-                for part in content:
-                    if isinstance(part, dict) and isinstance(part.get("text"), str):
-                        tail_chars += len(part["text"])
+        tail_tokens = estimate([tail for tail in messages[i + 1:] if isinstance(tail, dict)])
         # Subtract tokens of images stripped from the task that recorded this prompt_tokens
         asst_tid = str((msg.get("_meta") or {}).get("source_task_id") or "")
         stripped_imgs = 0
@@ -74,8 +65,8 @@ def _seed_prompt_tokens(messages: list[dict[str, Any]]) -> int | None:
                     pmeta = prev.get("_meta") or {}
                     if isinstance(pmeta, dict) and str(pmeta.get("source_task_id") or "") == asst_tid:
                         stripped_imgs += int(pmeta.get("_stripped_images_count") or 0)
-        seeded = int(pt) + int(ct) + tail_chars // 2 - stripped_imgs * 1600
-        return max(seeded, tail_chars // 2)
+        seeded = int(pt) + int(ct) + tail_tokens - stripped_imgs * IMAGE_TOKENS
+        return max(seeded, tail_tokens)
     return None
 
 

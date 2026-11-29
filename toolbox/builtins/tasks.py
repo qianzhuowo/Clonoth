@@ -5,6 +5,7 @@ from typing import Any
 
 from ..context import ToolContext
 from clonoth_runtime import load_runtime_config
+from engine.context_window.meter import context_policy
 
 
 def _ok(result_text: str, **fields: Any) -> dict[str, Any]:
@@ -77,12 +78,9 @@ async def get_context_window(args: dict[str, Any], ctx: ToolContext) -> dict[str
             prompt_tokens = int(payload.get("prompt_tokens") or 0)
             estimated_tokens = int(payload.get("estimated_tokens") or 0)
             message_count = int(payload.get("message_count") or 0)
-            runtime_cfg = load_runtime_config(ctx.workspace_root)
-            engine_cfg = runtime_cfg.get("engine") or {}
-            compact_cfg = engine_cfg.get("compact") or {}
-            threshold = int(compact_cfg.get("threshold_tokens", 160000))
+            threshold = context_policy(load_runtime_config(ctx.workspace_root)).compact_threshold
             eff_tokens = prompt_tokens if prompt_tokens > 0 else estimated_tokens
-            source = "provider_reported" if prompt_tokens > 0 else "char_estimate"
+            source = "provider_reported" if prompt_tokens > 0 else "estimate"
             utilization = eff_tokens / threshold if threshold > 0 else 0.0
             remaining = max(0, threshold - eff_tokens)
             result_text = (

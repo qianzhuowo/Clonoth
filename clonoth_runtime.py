@@ -42,8 +42,9 @@ DEFAULT_RUNTIME_CONFIG: dict[str, Any] = {
             "tail_ratio": 0.25,
             "max_progress_arg_chars": 320,
         },
+        # Read through engine.context_window.meter.context_policy only.
         "compact": {
-            "threshold_chars": 800000,
+            "threshold_tokens": 256000,
             "keep_recent": 6,
         },
         "retry": {

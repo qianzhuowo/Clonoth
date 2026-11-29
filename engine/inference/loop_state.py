@@ -234,8 +234,10 @@ def _build_loop_state(
     """
     from clonoth_runtime import get_int, get_float
     from ..channel_cooldown import ChannelCooldowns
+    from ..context_window.meter import context_policy
     from ..llm_audit import LlmAudit
 
+    policy = context_policy(runtime_cfg)
     return _LoopState(
         rctx=rctx,
         node=node,
@@ -255,8 +257,8 @@ def _build_loop_state(
         formatter=formatter,
         allowed_real_tools=allowed_real_tools,
         allowed_pseudo_tools=allowed_pseudo_tools,
-        compact_threshold=get_int(runtime_cfg, "engine.compact.threshold_tokens", 100_000, min_value=0),
-        compact_keep_recent=get_int(runtime_cfg, "engine.compact.keep_recent", 6, min_value=2, max_value=50),
+        compact_threshold=policy.compact_threshold,
+        compact_keep_recent=policy.compact_keep_recent,
         compacted=False,
         last_prompt_tokens=None,
         retry_max=get_int(runtime_cfg, "engine.retry.max_retries", 3, min_value=0, max_value=10),

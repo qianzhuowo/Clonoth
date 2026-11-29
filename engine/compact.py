@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from clonoth_fs import atomic_write_json
+from engine.context_window.meter import estimate, message_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -275,23 +276,16 @@ def should_compact(
     threshold_tokens: int,
     last_prompt_tokens: int | None = None,
 ) -> bool:
-    """Return True if estimated/actual token count exceeds *threshold_tokens*.
+    """Return True if actual (or estimated) prompt tokens exceed *threshold_tokens*.
 
-    If *last_prompt_tokens* (from the previous LLM response's usage) is
-    available, use that directly.  Otherwise, estimate from character count
-    (~3 chars per token for mixed CJK/English content).
+    *last_prompt_tokens* (from the previous LLM response's usage) wins when
+    available; otherwise the history is estimated with engine.context_window.meter.
     """
     if threshold_tokens <= 0:
         return False
     if last_prompt_tokens is not None:
         return last_prompt_tokens > threshold_tokens
-    # Fallback: estimate from full message tokens (content + tool_calls + multimodal)
-    total_tokens = 0
-    for m in messages:
-        total_tokens += estimate_message_tokens(m)
-        if total_tokens > threshold_tokens:
-            return True
-    return total_tokens > threshold_tokens
+    return estimate(messages) > threshold_tokens
 
 
 def _source_task_id_from_message_like(message: Any) -> str:
@@ -339,37 +333,6 @@ def is_snipped_message(message: Any) -> bool:
     """Return True if message is an L2 snipped task stub."""
     content = _content_from_message_like(message)
     return isinstance(content, str) and content.startswith("[Task summary — original messages snipped]")
-
-
-def estimate_message_tokens(message: Any) -> int:
-    """Estimate tokens of a Message or dict (including text, tool_calls, raw_parts, and images)."""
-    content = _content_from_message_like(message)
-    chars = 0
-    if isinstance(content, str):
-        chars += len(content)
-    elif isinstance(content, list):
-        for part in content:
-            if isinstance(part, dict):
-                t = part.get("text")
-                if isinstance(t, str):
-                    chars += len(t)
-                elif part.get("type") in ("image_url", "image") or "inlineData" in part:
-                    chars += 3200  # ~1600 tokens per image
-    tool_calls = message.get("tool_calls") if isinstance(message, dict) else getattr(message, "tool_calls", None)
-    if tool_calls:
-        chars += len(json.dumps(tool_calls, ensure_ascii=False, default=str))
-    meta = (message.get("_meta") or message.get("meta")) if isinstance(message, dict) else getattr(message, "meta", None)
-    completion_toks = 0
-    if isinstance(meta, dict):
-        usage = meta.get("usage")
-        if isinstance(usage, dict):
-            ct = usage.get("completion_tokens")
-            if not isinstance(ct, bool) and isinstance(ct, (int, float)) and ct > 0:
-                completion_toks = int(ct)
-        md = meta.get("metadata")
-        if isinstance(md, dict) and md and not chars and not completion_toks:
-            chars += len(json.dumps(md, ensure_ascii=False, default=str))
-    return max(completion_toks, chars // 2, 1)
 
 
 def invalidate_stale_usage(messages: list[Any]) -> None:
@@ -476,7 +439,7 @@ def compute_effective_keep_recent(
     if total_segs <= 1:
         return total_segs
     actual_keep = max(1, min(int(keep_recent or 6), total_segs - 1))
-    seg_tokens = [sum(estimate_message_tokens(m) for m in seg) for seg in segments]
+    seg_tokens = [estimate(seg) for seg in segments]
 
     if threshold_tokens > 0:
         # Low watermark: target ~55% of threshold_tokens ( reserving ~45k for system prompt + tools + summary )
@@ -489,7 +452,7 @@ def compute_effective_keep_recent(
     # Ensure every compaction frees a meaningful chunk of history (at least ~10% of threshold
     # or 45% of total conversation tokens) rather than just 1-2k tokens of a tiny leading segment.
     total_conv_tokens = sum(seg_tokens)
-    snipped_tokens = sum(estimate_message_tokens(m) for m in (prefix_msgs or []) if is_snipped_message(m))
+    snipped_tokens = sum(message_tokens(m) for m in (prefix_msgs or []) if is_snipped_message(m))
     min_free_target = min(
         max(16_000, int((threshold_tokens or 200_000) * 0.10)),
         int(total_conv_tokens * 0.45),

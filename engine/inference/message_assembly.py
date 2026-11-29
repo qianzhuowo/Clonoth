@@ -11,7 +11,7 @@ from engine.faces.prompt_sections import PromptSectionContext, content_sha1, pro
 from ..attachments import build_multimodal_content
 from ..node import Node
 from ..prompt import assemble_prompt
-from clonoth_runtime import get_int
+from ..context_window.meter import context_policy
 
 _VOLATILE_PROMPT_DYNAMIC_LINE_RE = re.compile(
     r"^\s*(?:当前时间|Current\s+time|上下文使用率|Context\s+utilization|上下文占用|Context\s+usage)\s*[：:].*$",
@@ -165,9 +165,9 @@ def assemble_messages_with_injections(
 
 def _estimate_history_prompt_tokens(history: list[dict[str, Any]]) -> int:
     from engine.builtin.compact import _seed_prompt_tokens
-    from ..compact import estimate_message_tokens
+    from engine.context_window.meter import estimate
     seeded = _seed_prompt_tokens(history)
-    return max(0, int(seeded)) if seeded is not None else sum(estimate_message_tokens(message) for message in history)
+    return max(0, int(seeded)) if seeded is not None else estimate(history)
 
 
 def assemble_initial_messages(
@@ -179,7 +179,7 @@ def assemble_initial_messages(
     prompt_vars.update(_load_dynamic_context_vars(
         workspace_root, task_context=task_context, session_id=session_id, node_id=node.id,
         prompt_tokens=_estimate_history_prompt_tokens(history),
-        compact_threshold=get_int(runtime_cfg, "engine.compact.threshold_tokens", 100_000, min_value=0),
+        compact_threshold=context_policy(runtime_cfg).compact_threshold,
     ))
     system_prompt = assemble_prompt(workspace_root, node, variables=prompt_vars)
     section_context = PromptSectionContext(

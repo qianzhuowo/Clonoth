@@ -23,6 +23,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Optional, Tuple
 
+from clonoth_fs import atomic_write_json
+
 from . import config
 
 logger = logging.getLogger(__name__)
@@ -187,7 +189,6 @@ class AnonMap:
                 return
             now = time.time()
             try:
-                self.path.parent.mkdir(parents=True, exist_ok=True)
                 data = {
                     "version": 1,
                     "updated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
@@ -196,9 +197,7 @@ class AnonMap:
                     "users": {real: {"alias": alias, "last_seen": now} for real, alias in self.users.items()},
                     "groups": {real: {"alias": alias, "last_seen": now} for real, alias in self.groups.items()},
                 }
-                tmp = self.path.with_suffix(self.path.suffix + ".tmp")
-                tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-                tmp.replace(self.path)
+                atomic_write_json(self.path, data, indent=2)
                 self.dirty = False
                 self.last_saved_at = time.time()
             except Exception:

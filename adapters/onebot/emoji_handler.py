@@ -15,6 +15,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List
 
+from clonoth_fs import atomic_write_json, atomic_write_text
+
 logger = logging.getLogger(__name__)
 
 # 模型易写的收藏表情标记。兼容旧格式 [QQ_EMOJI:名称]，并新增：
@@ -189,8 +191,6 @@ def write_custom_face_names(path: str, names: List[str]) -> None:
         if item and norm and norm not in seen:
             seen.add(norm)
             out.append(item)
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
     header = [
         "# QQ 收藏表情名称列表。",
         "# 一行一个名称；AI 只会看到并使用这里列出的名称。",
@@ -198,7 +198,7 @@ def write_custom_face_names(path: str, names: List[str]) -> None:
         "# 如需给未命名表情命名，请先用“表情详情列表”查序号，再发“命名表情 <序号> <名称>”。",
         "",
     ]
-    target.write_text("\n".join(header + out) + ("\n" if out else ""), encoding="utf-8")
+    atomic_write_text(path, "\n".join(header + out) + ("\n" if out else ""))
 
 
 def load_custom_face_metadata(path: str) -> List[Dict[str, Any]]:
@@ -241,14 +241,12 @@ def write_custom_face_metadata(path: str, items: List[Dict[str, Any]]) -> None:
         clean = {k: v for k, v in item.items() if v not in (None, "", [])}
         clean["name"] = name
         out.append(clean)
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "version": 1,
         "description": "QQ 收藏表情内部元数据。AI 不读取本文件；AI 只读取 qq_custom_faces.txt。",
         "items": out,
     }
-    target.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    atomic_write_json(path, payload, indent=2)
 
 
 def strip_output_markers(

@@ -14,6 +14,7 @@ from typing import Any
 
 import yaml
 
+from clonoth_fs import atomic_write_text, atomic_write_yaml
 from toolbox.context import ToolContext
 
 # ---------------------------------------------------------------------------
@@ -64,11 +65,9 @@ def ensure_worker_node_yaml(workspace_root: Path) -> Path:
     _worker.yaml 物理文件作为唯一来源，移除插件声明；首次使用前由本函数生成
     默认内容。Purpose: 前端节点设置页可直接编辑临时子节点的渠道与模型。
     """
-    nodes_dir = Path(workspace_root) / "config" / "nodes"
-    nodes_dir.mkdir(parents=True, exist_ok=True)
-    target = nodes_dir / "_worker.yaml"
+    target = Path(workspace_root) / "config" / "nodes" / "_worker.yaml"
     if not target.exists():
-        target.write_text(WORKER_NODE_YAML, encoding="utf-8")
+        atomic_write_text(target, WORKER_NODE_YAML)
     return target
 
 
@@ -219,11 +218,7 @@ async def create_agent(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]
     if err is not None:
         return _err(err.get("error", "denied"), cancelled=bool(err.get("cancelled", False)))
 
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    target_path.write_text(
-        yaml.safe_dump(tmpl_data, default_flow_style=False, allow_unicode=True),
-        encoding="utf-8",
-    )
+    atomic_write_yaml(target_path, tmpl_data)
 
     # Step 6: 更新调用者的 delegate_targets（如果指定了 caller_node_id）
     # 追加新节点到调用者的委派列表，使调用者可以 dispatch 到新节点
@@ -241,14 +236,11 @@ async def create_agent(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]
                     if name not in targets:
                         patched_text = _append_delegate_target_preserving_format(raw_caller_text, name)
                         if patched_text is not None:
-                            caller_path.write_text(patched_text, encoding="utf-8")
+                            atomic_write_text(caller_path, patched_text)
                         else:
                             targets.append(name)
                             caller_data["delegate_targets"] = targets
-                            caller_path.write_text(
-                                yaml.safe_dump(caller_data, default_flow_style=False, allow_unicode=True),
-                                encoding="utf-8",
-                            )
+                            atomic_write_yaml(caller_path, caller_data)
                         caller_updated = True
             except Exception:
                 pass  # 非致命：节点已创建但调用者更新失败

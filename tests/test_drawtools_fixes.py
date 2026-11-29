@@ -59,8 +59,10 @@ def _run_nai_generate(tmp_path: Path, args: dict, fake_curl: str) -> dict:
     fake.write_text(fake_curl, encoding="utf-8")
     # 工具按模块目录定位 .env/settings，这里不碰仓库私有配置，用环境变量给假 key；
     # curl 用 NOVELAI_CURL_BIN 替换成假脚本，绝不碰网络。
+    # PYTHONPATH = install root, as toolbox.registry sets it for script tools.
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "NOVELAI_API_KEY": "pst-test",
-           "NOVELAI_CURL_BIN": json.dumps([sys.executable, str(fake)])}
+           "NOVELAI_CURL_BIN": json.dumps([sys.executable, str(fake)]),
+           "PYTHONPATH": os.pathsep.join(p for p in (str(ROOT), os.environ.get("PYTHONPATH", "")) if p)}
     proc = subprocess.run(
         [sys.executable, str(DRAWTOOLS / "nai_generate.py")], input=json.dumps(args), cwd=str(tmp_path),
         capture_output=True, text=True, encoding="utf-8", env=env, timeout=60,

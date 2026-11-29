@@ -9,6 +9,8 @@ created from examples when missing.
 
 from pathlib import Path
 
+from clonoth_fs import atomic_write_text
+
 DRAWTOOLS_DIR = Path(__file__).resolve().parent
 PROMPT_DIR = DRAWTOOLS_DIR / "prompts" / "novelai"
 
@@ -25,7 +27,6 @@ def ensure_user_configs() -> list[str]:
     for src, dst in pairs:
         if dst.exists() or not src.exists():
             continue
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+        atomic_write_text(dst, src.read_text(encoding="utf-8"))
         created.append(str(dst.relative_to(DRAWTOOLS_DIR.parents[1]).as_posix()))
     return created

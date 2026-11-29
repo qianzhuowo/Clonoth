@@ -339,7 +339,7 @@ class ProcessManager:
         self.napcat = None
         try:
             result = subprocess.run(
-                [sys.executable, str(self.workspace_root / "adapters" / "onebot" / "napcat_manager.py"), "stop"],
+                [sys.executable, "-m", "adapters.onebot.napcat_manager", "stop"],
                 cwd=str(self.workspace_root),
                 timeout=10,
                 check=False,

@@ -34,6 +34,7 @@ from typing import Any
 
 import yaml
 
+from clonoth_fs import atomic_write_json, atomic_write_text, atomic_write_yaml
 from clonoth_runtime import get_int
 from engine.node import Node
 from engine.conversation_store import is_dynamic_context
@@ -542,11 +543,7 @@ def load_skill_pins(workspace_root: Path) -> dict[str, list[str]]:
 
 def save_skill_pins(workspace_root: Path, data: dict[str, list[str]]) -> None:
     """Atomically write data/knowledge_inject/skill_pins.yaml and drop the read cache."""
-    p = workspace_root / "data" / "knowledge_inject" / "skill_pins.yaml"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".yaml.tmp")
-    tmp.write_text(yaml.safe_dump(data, sort_keys=True, allow_unicode=True), encoding="utf-8")
-    tmp.replace(p)
+    atomic_write_yaml(workspace_root / "data" / "knowledge_inject" / "skill_pins.yaml", data)
     _skill_pins_cache["mtime"] = -1.0
 
 
@@ -629,9 +626,7 @@ def _flush_hit_cache(workspace_root: Path | None = None) -> None:
         if workspace_root is None:
             return
         try:
-            p = _hit_cache_path(workspace_root)
-            p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(_json.dumps(_hit_cache), encoding="utf-8")
+            atomic_write_json(_hit_cache_path(workspace_root), _hit_cache)
             _hit_cache_dirty = False
             _hit_cache_last_flush = time.monotonic()
         except Exception:
@@ -1997,13 +1992,7 @@ def _load_book(path: Path) -> dict[str, Any]:
 
 def _save_book(path: Path, data: dict[str, Any]) -> None:
     """Write a memory book yaml back to disk atomically."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    text = yaml.safe_dump(
-        data, sort_keys=False, allow_unicode=True, default_flow_style=False,
-    )
-    tmp = path.with_suffix(".yaml.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)
+    atomic_write_yaml(path, data)
 
 
 def _invalidate_cache(workspace_root: Path, *, memory_book: str = "") -> None:
@@ -2463,9 +2452,7 @@ def _get_skill_raw_endpoint(name: str, request: Any) -> dict[str, str]:
 
 def _update_skill_raw_endpoint(name: str, request: Any, payload: Any) -> dict[str, Any]:
     ws = _ws_root(request)
-    p = _skill_md_path(ws, name)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(str(payload.content), encoding="utf-8")
+    atomic_write_text(_skill_md_path(ws, name), str(payload.content))
     _SkillCache.invalidate(ws)
     return {"ok": True}
 
@@ -2479,8 +2466,7 @@ def _create_skill_endpoint(request: Any, payload: Any) -> dict[str, Any]:
     p = _skill_md_path(ws, ident)
     if p.exists():
         raise _http_exc(409, "Skill already exists")
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(str(getattr(payload, "content", "")), encoding="utf-8")
+    atomic_write_text(p, str(getattr(payload, "content", "")))
     _SkillCache.invalidate(ws)
     return {"ok": True}
 

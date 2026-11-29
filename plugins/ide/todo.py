@@ -8,8 +8,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import os
-import tempfile
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,6 +16,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
 
+from clonoth_fs import atomic_write_text
 from engine.hooks.types import HookResult
 
 STATUSES = ("pending", "in_progress", "completed", "blocked", "cancelled")
@@ -171,24 +170,10 @@ def read_list(root: Path, sid: str, workspace: dict) -> dict:
 
 def save_list(root: Path, data: dict) -> None:
     path = _path(root, data["session_id"], data["workspace"])
-    raw = json.dumps(data, ensure_ascii=False, indent=2).encode()
-    if len(raw) > MAX_BYTES:
+    text = json.dumps(data, ensure_ascii=False, indent=2)
+    if len(text.encode()) > MAX_BYTES:
         raise HTTPException(422, "待办清单总长度超限，请缩短说明。")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, name = tempfile.mkstemp(dir=path.parent, prefix=".todos-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as target:
-            target.write(raw)
-            target.flush()
-            os.fsync(target.fileno())
-        os.replace(name, path)
-        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
-    finally:
-        Path(name).unlink(missing_ok=True)
+    atomic_write_text(path, text)
 
 
 def _can_use(node: Any, tool: str) -> bool:

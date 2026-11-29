@@ -10,6 +10,7 @@ from typing import Any
 
 import yaml
 
+from clonoth_fs import atomic_write_json
 from clonoth_runtime import get_bool, get_str, load_runtime_config
 from engine.builtin.memory_extract import _format_transcript_for_extract
 from engine.builtin.knowledge_inject import is_isolated_memory_namespace, isolated_conversation_key
@@ -513,10 +514,7 @@ class DreamHandler:
                 "last_run": completed_at.astimezone().isoformat(timespec="seconds"),
                 "note": (note.strip() or _DREAM_LOCK_NOTE)[:2000],
             }
-            (mem_dir / ".dream-lock").write_text(
-                json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-                encoding="utf-8",
-            )
+            atomic_write_json(mem_dir / ".dream-lock", payload, indent=2)
             return True
         except Exception as exc:
             log.warning("[scheduler] dream lock update failed: %s", exc)
@@ -1006,7 +1004,7 @@ class DreamHandler:
                     pass
             if len(filtered) < len(data):
                 try:
-                    hit_path.write_text(json.dumps(filtered, ensure_ascii=False), encoding="utf-8")
+                    atomic_write_json(hit_path, filtered)
                 except Exception:
                     pass
             return json.dumps(filtered, ensure_ascii=False)

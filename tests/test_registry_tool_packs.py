@@ -1,6 +1,7 @@
 """External tool registry: subdirectory tool packs and identity environment."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -35,6 +36,7 @@ def test_registry_scans_tool_packs_and_skips_helpers(tmp_path: Path) -> None:
 def test_script_env_carries_identity_and_drops_stale(monkeypatch) -> None:
     monkeypatch.setenv("CLONOTH_TOOL_CALL_ID", "stale-call")
     monkeypatch.setenv("CLONOTH_CONVERSATION_KEY", "stale-conv")
+    monkeypatch.setenv("PYTHONPATH", "inherited")
     ctx = SimpleNamespace(
         supervisor_url="http://127.0.0.1:8765", session_id="s1", parent_session_id="p1",
         task_id="t1", node_id="qq.orchestrator", conversation_key="qq_group:abc", tool_call_id="",
@@ -45,3 +47,6 @@ def test_script_env_carries_identity_and_drops_stale(monkeypatch) -> None:
     assert env["CLONOTH_NODE_ID"] == "qq.orchestrator"
     assert env["CLONOTH_CONVERSATION_KEY"] == "qq_group:abc"
     assert "CLONOTH_TOOL_CALL_ID" not in env
+    # Script tools import clonoth_fs and other root modules of the install.
+    root = str(Path(__file__).resolve().parents[1])
+    assert env["PYTHONPATH"].split(os.pathsep) == [root, "inherited"]

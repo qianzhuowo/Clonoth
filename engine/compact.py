@@ -13,11 +13,12 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 import time
 from pathlib import Path
 from typing import Any
+
+from clonoth_fs import atomic_write_json
 
 logger = logging.getLogger(__name__)
 
@@ -46,10 +47,7 @@ def _load_breaker() -> dict[str, dict[str, float]]:
 
 def _save_breaker(state: dict[str, dict[str, float]]) -> None:
     try:
-        _BREAKER_PATH.parent.mkdir(parents=True, exist_ok=True)
-        tmp = _BREAKER_PATH.with_name(f"{_BREAKER_PATH.name}.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(state), encoding="utf-8")
-        tmp.replace(_BREAKER_PATH)
+        atomic_write_json(_BREAKER_PATH, state)
     except OSError as exc:
         logger.warning("compact breaker state not saved: %s", exc)
 

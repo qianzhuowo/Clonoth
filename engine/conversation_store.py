@@ -9,10 +9,11 @@ See: data/session_conversation_store_design.md
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from clonoth_fs import commit_temp, discard_temp, open_temp
 
 
 # ---------------------------------------------------------------------------
@@ -263,21 +264,21 @@ class ConversationStore:
         """Atomically rewrite a session file row by row; the one in-place edit path.
 
         ``transform(row) -> (new_row | None, changes)``: ``None`` drops the row,
-        unchanged rows are copied byte for byte. The file goes through a temp
-        file and ``os.replace``. Other writers only append (another process may
-        add a line meanwhile), so the rewrite is redone when the file grew while
-        it was being copied. Returns the number of changes.
+        unchanged rows are copied byte for byte. The file goes through a
+        clonoth_fs temp file and replace. Other writers only append (another
+        process may add a line meanwhile), so the rewrite is redone when the
+        file grew while it was being copied. Returns the number of changes.
         """
         path = self._data_dir / f"{session_id}.jsonl"
         if not path.is_file():
             return 0
-        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-        changes = 0
-        try:
-            for _ in range(5):
-                size = path.stat().st_size
-                changes = 0
-                with open(path, "rb") as src, open(tmp, "wb") as dst:
+        for _ in range(5):
+            size = path.stat().st_size
+            changes = 0
+            dst, tmp = open_temp(path)
+            committed = False
+            try:
+                with open(path, "rb") as src:
                     for raw in src:
                         line = raw.decode("utf-8", errors="replace")
                         if line.strip():
@@ -296,13 +297,15 @@ class ConversationStore:
                 if not changes:
                     return 0
                 if path.stat().st_size == size:
-                    os.replace(tmp, path)
-                    break
-            else:
-                return 0
-        finally:
-            if tmp.exists():
-                tmp.unlink()
+                    commit_temp(dst, tmp, path)
+                    committed = True
+            finally:
+                if not committed:
+                    discard_temp(dst, tmp)
+            if committed:
+                break
+        else:
+            return 0
         self.invalidate_cache(session_id)
         return changes
 

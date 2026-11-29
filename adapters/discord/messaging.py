@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import datetime
-import json
 import logging
 import os
 import re
@@ -19,6 +18,8 @@ from typing import Any
 
 import discord  # type: ignore[import-untyped]
 import httpx
+
+from clonoth_fs import atomic_write_json
 
 
 _CST = datetime.timezone(datetime.timedelta(hours=8))
@@ -789,7 +790,7 @@ async def _safe_restart(rt: Any, channel_id: int = 0, delay: float = 3.0) -> Non
     if channel_id:
         try:
             notify_path = Path(f"/tmp/clonoth_restart_notify_{rt.bridge_port}.json")
-            notify_path.write_text(json.dumps({"channel_id": channel_id}))
+            atomic_write_json(notify_path, {"channel_id": channel_id})
         except Exception:
             pass
     await asyncio.sleep(delay)

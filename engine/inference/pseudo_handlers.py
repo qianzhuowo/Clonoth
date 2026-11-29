@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from clonoth_fs import atomic_write_json
+
 from .resume_builder import _select_attachments
 from ..compact_flow import prepare_compaction
 from ..protocol import TaskAction, ACTION_ASK, ACTION_DISPATCH, ACTION_FINISH
@@ -796,7 +798,6 @@ async def _handle_pseudo_dispatch(ls: _LoopState, args: dict, pseudo_call) -> No
         prefix_msgs = _extract_cache_warm_fork_prefix(ls)
         if prefix_msgs:
             snap_dir = Path(ls.rctx.workspace_root) / "data" / "temp" / "fork_snapshots"
-            snap_dir.mkdir(parents=True, exist_ok=True)
             snap_name = f"fork_{_uuid.uuid4().hex}.json"
             snap_path = snap_dir / snap_name
             snap_payload = {
@@ -804,7 +805,7 @@ async def _handle_pseudo_dispatch(ls: _LoopState, args: dict, pseudo_call) -> No
                 "openai_tools": copy.deepcopy(getattr(ls, "openai_tools", None) or []),
                 "sticky_session_id": parent_sticky_sid,
             }
-            snap_path.write_text(json.dumps(snap_payload, ensure_ascii=False), encoding="utf-8")
+            atomic_write_json(snap_path, snap_payload)
             dispatch_origin["fork_snapshot_path"] = f"data/temp/fork_snapshots/{snap_name}"
 
     inbound_payload: dict[str, Any] = {

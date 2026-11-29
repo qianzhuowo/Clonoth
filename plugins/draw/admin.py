@@ -15,7 +15,6 @@ from __future__ import annotations
 import logging
 import os
 import re
-import tempfile
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -24,6 +23,7 @@ from typing import Any, Iterator, Mapping
 import yaml
 
 import clonoth_channels as chn
+from clonoth_fs import atomic_write_text, atomic_write_yaml, remove_file
 import clonoth_model_list
 
 from . import characters as character_rules
@@ -57,20 +57,6 @@ class AdminError(ValueError):
 
 def _private_path(root: Path, rel: str) -> Path:
     return Path(root) / DRAWTOOLS_REL / rel
-
-
-def _atomic_write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(text)
-        os.replace(tmp, path)
-    finally:
-        try:
-            os.unlink(tmp)
-        except FileNotFoundError:
-            pass
 
 
 LOCK_TIMEOUT_SEC = 10.0
@@ -126,7 +112,7 @@ def _read_yaml(root: Path, rel: str) -> dict[str, Any]:
 
 
 def _write_yaml(root: Path, rel: str, data: Mapping[str, Any]) -> None:
-    _atomic_write(_private_path(root, rel), yaml.safe_dump(dict(data), allow_unicode=True, sort_keys=False))
+    atomic_write_yaml(_private_path(root, rel), dict(data))
 
 
 # ---- settings ----
@@ -505,7 +491,7 @@ def save_prompt(root: Path, key: str, content: str) -> dict[str, Any]:
         raise AdminError(f"未知模板：{key}", status=404)
     if not str(content or "").strip():
         raise AdminError("模板内容不能为空；要恢复默认请用恢复默认")
-    _atomic_write(_private_path(root, rel), str(content))
+    atomic_write_text(_private_path(root, rel), str(content))
     return get_prompts(root)[key]
 
 
@@ -517,7 +503,7 @@ def reset_prompt(root: Path, key: str) -> dict[str, Any]:
     rel = PROMPT_FILES.get(key)
     if rel is None:
         raise AdminError(f"未知模板：{key}", status=404)
-    _private_path(root, rel).unlink(missing_ok=True)
+    remove_file(_private_path(root, rel))
     return get_prompts(root)[key]
 
 

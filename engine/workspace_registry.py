@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from clonoth_fs import atomic_write_yaml
 from clonoth_runtime import load_yaml_dict
 
 logger = logging.getLogger(__name__)
@@ -46,17 +47,7 @@ def load_workspaces(workspace_root: Path) -> dict[str, dict[str, Any]]:
 
 def save_workspaces(workspace_root: Path, registry: dict[str, dict[str, Any]]) -> None:
     """Persist workspace registry to YAML."""
-    import yaml
-    p = _registry_path(workspace_root)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, "w", encoding="utf-8") as f:
-        yaml.safe_dump(
-            {k: v for k, v in registry.items()},
-            f,
-            allow_unicode=True,
-            default_flow_style=False,
-            sort_keys=False,
-        )
+    atomic_write_yaml(_registry_path(workspace_root), dict(registry))
 
 
 def resolve_workspace(

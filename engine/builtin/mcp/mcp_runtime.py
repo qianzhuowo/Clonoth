@@ -13,6 +13,7 @@ from typing import Any
 
 import yaml
 
+from clonoth_fs import atomic_write_yaml
 from clonoth_runtime import resolve_env_ref
 from toolbox._common import safe_subprocess_env
 
@@ -124,10 +125,7 @@ def _load_raw_config(workspace_root: Path) -> dict[str, Any]:
 
 
 def _save_raw_config(workspace_root: Path, cfg: dict[str, Any]) -> None:
-    p = _config_path(workspace_root)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    text = yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True)
-    p.write_text(text, encoding="utf-8")
+    atomic_write_yaml(_config_path(workspace_root), cfg)
 
 
 def _normalize_public_spec(client_id: str, spec: dict[str, Any]) -> dict[str, Any]:

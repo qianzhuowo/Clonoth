@@ -20,7 +20,6 @@ import contextvars
 import hashlib
 import json
 import logging
-import os
 import re
 import threading
 import time
@@ -30,6 +29,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from clonoth_fs import atomic_write_text
 
 log = logging.getLogger(__name__)
 
@@ -219,11 +220,8 @@ def _write_sync(root: Path, day: str, name: str, record: dict[str, Any], cfg: Au
             _day_counts[day_dir] = count + 1
         data = json.dumps(fit_record(record, cfg.max_record_kb * 1024),
                           ensure_ascii=False, default=str, indent=1)
-        day_dir.mkdir(parents=True, exist_ok=True)
         path = day_dir / name
-        tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(data, encoding="utf-8")
-        os.replace(tmp, path)
+        atomic_write_text(path, data)
         return path
     except Exception as exc:
         _broken_until = time.monotonic() + _BREAKER_SEC

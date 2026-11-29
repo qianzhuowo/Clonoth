@@ -68,47 +68,37 @@ def _isolated_cwd(tmp_path, monkeypatch):
 
 
 class _MemoryFile:
-    """In-memory stand-in for one file path (only what engine.compact's breaker uses).
+    """In-memory stand-in for the compact breaker file (read side).
 
-    The breaker persists by writing a temp file and replacing the target. On Windows,
-    a rename onto a file that another process holds open without FILE_SHARE_DELETE
+    The breaker persists through clonoth_fs (temp file + replace). On Windows, a
+    rename onto a file that another process holds open without FILE_SHARE_DELETE
     fails with WinError 5, and scanners/indexers briefly open freshly renamed files
     under the check output directory. Linux production renames atomically regardless
     of readers, so the tests keep this shared state off the real filesystem instead
     of adding Windows-only runtime handling.
     """
 
-    def __init__(self, files: dict[str, str], name: str) -> None:
-        self._files, self.name = files, name
-
-    @property
-    def parent(self) -> "_MemoryFile":
-        return self
-
-    def mkdir(self, parents: bool = False, exist_ok: bool = False) -> None:
-        pass
-
-    def with_name(self, name: str) -> "_MemoryFile":
-        return _MemoryFile(self._files, name)
+    def __init__(self) -> None:
+        self.text: str | None = None
 
     def read_text(self, encoding: str | None = None) -> str:
-        try:
-            return self._files[self.name]
-        except KeyError:
-            raise FileNotFoundError(self.name) from None
-
-    def write_text(self, text: str, encoding: str | None = None) -> int:
-        self._files[self.name] = text
-        return len(text)
-
-    def replace(self, target: "_MemoryFile") -> "_MemoryFile":
-        target._files[target.name] = self._files.pop(self.name)
-        return target
+        if self.text is None:
+            raise FileNotFoundError("compact_breaker.json")
+        return self.text
 
 
 @pytest.fixture(autouse=True)
 def _isolated_compact_breaker(monkeypatch):
     """Per-test compact circuit-breaker state, outside the repo's data/ dir and the disk."""
+    import json
+
     import engine.compact as compact
 
-    monkeypatch.setattr(compact, "_BREAKER_PATH", _MemoryFile({}, "compact_breaker.json"))
+    memory = _MemoryFile()
+
+    def write(path, obj, *, indent=None):
+        assert path is memory
+        memory.text = json.dumps(obj, indent=indent)
+
+    monkeypatch.setattr(compact, "_BREAKER_PATH", memory)
+    monkeypatch.setattr(compact, "atomic_write_json", write)

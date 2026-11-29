@@ -6,6 +6,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from clonoth_fs import atomic_write_text
+
 CACHE_ROOT = Path("data") / "stocktool" / "cache"
 
 
@@ -35,9 +37,8 @@ def get(namespace: str, key: str) -> Any | None:
 def set(namespace: str, key: str, value: Any, ttl_sec: int | float) -> None:
     path = cache_path(namespace, key)
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
         payload = {"created_at": time.time(), "ttl_sec": float(ttl_sec), "value": value}
-        path.write_text(json.dumps(payload, ensure_ascii=False, default=str), encoding="utf-8")
+        atomic_write_text(path, json.dumps(payload, ensure_ascii=False, default=str))
     except Exception:
         # Cache must never make the market data tool fail.
         return

@@ -16,6 +16,7 @@ from .config import QQ_QUEUE_INTERVAL
 from .config import QQ_QUEUE_REPLY_TIMEOUT
 from .config import QQ_QUEUE_WAIT_FOR_REPLY
 from .config import TRIGGER_PREFIXES
+from clonoth_fs import atomic_write_json
 from clonoth_sdk import TriggerInfo
 from nonebot.adapters.onebot.v11 import Bot
 from nonebot.adapters.onebot.v11 import Event
@@ -110,7 +111,6 @@ async def _save_route_state() -> None:
     async with state._route_state_lock:
         path = Path(ONEBOT_STATE_FILE)
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
             data = {
                 "version": 1,
                 "real_conversation_keys": dict(state.ANON.real_conversation_keys),
@@ -120,9 +120,7 @@ async def _save_route_state() -> None:
                     if isinstance(target, dict)
                 },
             }
-            tmp = path.with_suffix(path.suffix + ".tmp")
-            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-            tmp.replace(path)
+            atomic_write_json(path, data, indent=2)
         except Exception:
             logger.warning("failed to save OneBot route state: %s", path, exc_info=True)
 

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import os
-import tempfile
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+from clonoth_fs import atomic_write_yaml
 
 DRAWTOOLS_DIR = Path(__file__).resolve().parent
 WORKSPACE_ROOT = DRAWTOOLS_DIR.parents[1]
@@ -145,19 +146,7 @@ def find_preset(settings: dict[str, Any], preset_ref: str) -> dict[str, Any] | N
 
 
 def write_settings(settings: dict[str, Any]) -> None:
-    """原子写 settings.yaml：先写临时文件再替换，避免并发/中断留下半截文件。"""
-    SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    text = yaml.safe_dump(settings, allow_unicode=True, sort_keys=False)
-    fd, tmp_name = tempfile.mkstemp(prefix=".settings.", suffix=".tmp", dir=str(SETTINGS_PATH.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(text)
-        os.replace(tmp_name, SETTINGS_PATH)
-    finally:
-        try:
-            os.unlink(tmp_name)
-        except FileNotFoundError:
-            pass
+    atomic_write_yaml(SETTINGS_PATH, settings)
 
 
 def set_selected_preset(preset_ref: str) -> dict[str, Any]:

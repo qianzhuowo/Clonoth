@@ -25,6 +25,8 @@ from typing import Any, DefaultDict, Deque, Dict, List, Optional
 
 import httpx
 
+from clonoth_fs import atomic_write_json
+
 from . import config
 from .attachment_policy import (
     is_downloadable_file_source,
@@ -475,16 +477,13 @@ class ReplyAttachmentCache:
         async with self._lock:
             self.trim()
             try:
-                self.path.parent.mkdir(parents=True, exist_ok=True)
                 data = {
                     "version": 1,
                     "updated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
                     "ttl_seconds": self.ttl,
                     "reply_attachments": dict(self.items),
                 }
-                tmp = self.path.with_suffix(self.path.suffix + ".tmp")
-                tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-                tmp.replace(self.path)
+                atomic_write_json(self.path, data, indent=2)
             except Exception:
                 logger.warning("failed to save OneBot reply attachment cache: %s", self.path, exc_info=True)
 

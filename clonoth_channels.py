@@ -34,6 +34,8 @@ from urllib.parse import urlsplit
 
 import yaml
 
+from clonoth_fs import atomic_write_text, atomic_write_yaml
+
 # Options a channel (or a fallback entry) may carry; passed to the provider as provider_options.
 OPTION_KEYS = ("reasoning_field", "reasoning_effort", "max_tokens", "max_completion_tokens", "thought_summary", "sticky_session")
 
@@ -538,7 +540,7 @@ def _rename_draw_preset_channels(root: Path, renames: Mapping[str, str]) -> None
             preset["channel"] = renames[preset["channel"]]
             touched = True
     if touched:
-        path.write_text(yaml.safe_dump(raw, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        atomic_write_yaml(path, raw)
 
 
 def _migrate_node_files(root: Path, builder: _Channels, node_models: dict[str, Any], for_provider: Any) -> bool:
@@ -568,7 +570,7 @@ def _migrate_node_files(root: Path, builder: _Channels, node_models: dict[str, A
                 channel = for_provider(values["provider"])
             ref = {"channel": channel, "model": values["model"]}
             node_models[node_id] = {k: v for k, v in ref.items() if v}
-        path.write_text(_NODE_MODEL_LINE.sub("", text), encoding="utf-8")
+        atomic_write_text(path, _NODE_MODEL_LINE.sub("", text))
         touched = True
     return touched
 
@@ -602,5 +604,5 @@ def _migrate_draw_presets(root: Path, builder: _Channels) -> bool:
         for k in ("provider", "base_url", "api_key", "model_list_auth", "copy_key_from", "clear_api_key"):
             preset.pop(k, None)
     if touched:
-        path.write_text(yaml.safe_dump(raw, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        atomic_write_yaml(path, raw)
     return touched

@@ -33,6 +33,8 @@ import yaml
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
+from clonoth_fs import atomic_write_text
+
 from . import mcp_runtime
 
 logger = logging.getLogger(__name__)
@@ -447,9 +449,7 @@ def get_mcp_clients_raw_endpoint(request: Request) -> dict[str, str]:
 
 
 def update_mcp_clients_raw_endpoint(payload: RawContent, request: Request) -> dict[str, Any]:
-    p = _workspace_root(request) / "data" / "mcp_clients.yaml"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(payload.content, encoding="utf-8")
+    atomic_write_text(_workspace_root(request) / "data" / "mcp_clients.yaml", payload.content)
     return {"ok": True}
 
 

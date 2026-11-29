@@ -4,6 +4,7 @@ import ast
 import asyncio
 import json
 import logging
+import os
 import sys
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -150,6 +151,9 @@ def _extract_tool_spec(py: Path) -> tuple[dict[str, Any] | None, float | None]:
     return spec, timeout_sec
 
 
+# Script tools import root modules (clonoth_fs, clonoth_channels) of this install.
+_INSTALL_ROOT = str(Path(__file__).resolve().parents[1])
+
 _SCRIPT_IDENTITY_ENV_KEYS = (
     "CLONOTH_SUPERVISOR_URL",
     "CLONOTH_SESSION_ID",
@@ -168,9 +172,11 @@ def _script_tool_env(ctx: Any) -> dict[str, str]:
     Identity keys inherited from the Engine process are dropped first, so a
     value missing on the current ToolContext never leaks a stale identity.
     Tools such as qq_forward / drawtools use these to call back into the
-    supervisor for the right session and conversation.
+    supervisor for the right session and conversation. PYTHONPATH starts with
+    the install root so every script can import its root modules.
     """
     env = _safe_subprocess_env()
+    env["PYTHONPATH"] = os.pathsep.join(p for p in (_INSTALL_ROOT, env.get("PYTHONPATH", "")) if p)
     for key in _SCRIPT_IDENTITY_ENV_KEYS:
         env.pop(key, None)
     values = {

@@ -14,6 +14,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from clonoth_fs import atomic_write_json, atomic_write_text
+
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ONEBOT_DATA_DIR = REPO_ROOT / "data" / "onebot"
@@ -104,28 +106,19 @@ def _write_default_config(reverse_host: str, reverse_port: int, reverse_suffix: 
         "napcat_onebot11": onebot_config,
         "note": "This file records the Clonoth-managed OneBot target. QQ credentials are not stored here.",
     }
-    MANAGED_CONFIG.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    atomic_write_json(MANAGED_CONFIG, data, indent=2)
 
     # NapCat v4.5.3+ can load ./config/onebot11.json as the default OneBot11
     # configuration. Write it to the installer directory, the bootstrap directory,
     # and every runtime directory created by the one-key package.
     for base_dir in (BOOTMAIN_DIR, NAPCAT_DIR, *_discover_runtime_dirs()):
-        cfg_dir = base_dir / "config"
-        cfg_dir.mkdir(parents=True, exist_ok=True)
-        (cfg_dir / "onebot11.json").write_text(
-            json.dumps(onebot_config, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        atomic_write_json(base_dir / "config" / "onebot11.json", onebot_config, indent=2)
 
     account = str(account or "").strip()
     if account:
         for runtime_dir in _discover_runtime_dirs():
             for cfg_dir in runtime_dir.glob("versions/*/resources/app/napcat/config"):
-                cfg_dir.mkdir(parents=True, exist_ok=True)
-                (cfg_dir / f"onebot11_{account}.json").write_text(
-                    json.dumps(onebot_config, ensure_ascii=False, indent=2),
-                    encoding="utf-8",
-                )
+                atomic_write_json(cfg_dir / f"onebot11_{account}.json", onebot_config, indent=2)
 
 
 def _is_running(pid: int) -> bool:
@@ -219,7 +212,7 @@ def start(reverse_host: str, reverse_port: int, reverse_suffix: str, quick_login
         stderr=stderr,
         creationflags=creationflags,
     )
-    PID_FILE.write_text(str(proc.pid), encoding="utf-8")
+    atomic_write_text(PID_FILE, str(proc.pid))
     print(json.dumps({"started": True, "pid": proc.pid, "exe": str(exe), "cmd": cmd, "quick_login": bool(quick), "runtime_dir": str(runtime_dir or ""), "log": str(stdout_path)}, ensure_ascii=False))
     return 0
 

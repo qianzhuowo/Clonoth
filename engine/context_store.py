@@ -20,6 +20,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from clonoth_fs import atomic_write_json
+
 
 _BASE_DIR = Path("data") / "node_contexts"
 
@@ -50,13 +52,11 @@ def save_context_snapshot(
     context_id: str = "",
 ) -> str:
     cid = (context_id or "").strip() or new_context_id()
-    d = _base_dir(workspace_root) / str(session_id or "unknown")
-    d.mkdir(parents=True, exist_ok=True)
-    p = d / f"{cid}.json"
+    p = _base_dir(workspace_root) / str(session_id or "unknown") / f"{cid}.json"
     payload = dict(snapshot or {})
     payload.setdefault("version", 1)
     payload.setdefault("context_id", cid)
-    p.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    atomic_write_json(p, payload, indent=2)
     return p.relative_to(workspace_root).as_posix()
 
 
@@ -64,8 +64,7 @@ def write_context_snapshot(workspace_root: Path, context_ref: str, snapshot: dic
     p = _resolve_ref(workspace_root, context_ref)
     payload = dict(snapshot or {})
     payload.setdefault("version", 1)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    atomic_write_json(p, payload, indent=2)
     return p.relative_to(workspace_root).as_posix()
 
 

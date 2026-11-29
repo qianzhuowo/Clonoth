@@ -4,7 +4,8 @@
 Crontab every 6h. Pure Python, no LLM calls.
 
 1. events.jsonl rotation (>50MB → keep 3 backups)
-2. temp files: chat_dump/chunk/compact/messages, temp_summary (>24h)
+2. temp files: chat_dump/chunk/compact/messages, temp_summary, clonoth_fs
+   leftovers **/.*.tmp (>24h)
 3. artifacts (>24h)
 4. attachments (>24h)
 5. QQ/NapCat internal media/cache files (>7d, conservative; NapCat/temp kept)
@@ -21,6 +22,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
+
+from clonoth_fs import atomic_write_yaml
 
 # ── Paths ──────────────────────────────────────
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -71,6 +74,8 @@ STOCKTOOL_CACHE_MAX_AGE = float(os.getenv("CLONOTH_STOCKTOOL_CACHE_MAX_AGE_SECON
 
 TEMP_GLOBS = [
     "chat_dump_*", "chat_chunk_*", "chat_compact_*", "chat_messages_*",
+    # clonoth_fs temp files left by a process killed mid-write
+    "**/.*.tmp",
 ]
 
 # Child Session 隔离（Phase C）：过期 child session 的 JSONL 文件清理
@@ -554,7 +559,7 @@ def purge_expired_memory_entries():
         raw["entries"] = kept
         try:
             if kept:
-                book_path.write_text(yaml.safe_dump(raw, allow_unicode=True, sort_keys=False), encoding="utf-8")
+                atomic_write_yaml(book_path, raw)
             else:
                 book_path.unlink()
                 removed_empty_books += 1

@@ -24,6 +24,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from clonoth_fs import atomic_write_text
 from clonoth_runtime import load_yaml_dict
 
 _logger = logging.getLogger(__name__)
@@ -156,8 +157,7 @@ def _describe_sync(workspace_root: Path, rel_path: str) -> str:
         raise ValueError("empty description")
     cache = _cache_file(workspace_root, Path(workspace_root) / rel_path)
     if cache:
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_text(desc, encoding="utf-8")
+        atomic_write_text(cache, desc)
     return desc
 
 

@@ -26,6 +26,7 @@ from typing import Any
 
 import yaml
 
+from clonoth_fs import atomic_write_yaml
 from clonoth_runtime import get_bool, get_int, get_str, load_runtime_config
 from providers.base import BaseProvider
 
@@ -283,11 +284,7 @@ def _apply_memories(
 
 
 def _write_book(path: Path, data: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    text = yaml.safe_dump(
-        data, sort_keys=False, allow_unicode=True, default_flow_style=False,
-    )
-    path.write_text(text, encoding="utf-8")
+    atomic_write_yaml(path, data)
 
 
 # ---------------------------------------------------------------------------

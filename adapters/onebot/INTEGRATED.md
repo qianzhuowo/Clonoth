@@ -173,7 +173,7 @@ python -c "import httpx; print(httpx.get('http://127.0.0.1:8765/v1/health', time
 检查 NapCat：
 
 ```bash
-python adapters/onebot/napcat_manager.py status
+python -m adapters.onebot.napcat_manager status
 ```
 
 启动项目内 OneBot 接入层：
@@ -185,9 +185,9 @@ python adapters/onebot/app.py
 管理 NapCat：
 
 ```bash
-python adapters/onebot/napcat_manager.py start --reverse-host 127.0.0.1 --reverse-port 18080 --reverse-suffix /onebot/v11/ws --quick-login <BOT_QQ>
-python adapters/onebot/napcat_manager.py stop
-python adapters/onebot/napcat_manager.py status
+python -m adapters.onebot.napcat_manager start --reverse-host 127.0.0.1 --reverse-port 18080 --reverse-suffix /onebot/v11/ws --quick-login <BOT_QQ>
+python -m adapters.onebot.napcat_manager stop
+python -m adapters.onebot.napcat_manager status
 ```
 
 检查端口连接：

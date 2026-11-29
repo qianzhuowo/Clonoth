@@ -36,6 +36,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from clonoth_fs import atomic_write_json  # noqa: E402
+
 QQ_CHANNELS = {"qq_group", "qq_private"}
 _RAW_KEY = re.compile(r"^(qq_group|qq_private):(\d+)$")
 _DIGEST_KEY = re.compile(r"^(qq_group|qq_private):[0-9a-f]{24}$")
@@ -103,9 +106,7 @@ class Migrator:
     def _write_json(self, path: Path, data: Any) -> None:
         if not self.apply:
             return
-        tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, path)
+        atomic_write_json(path, data, indent=2)
 
     # ---- sessions --------------------------------------------------------
     def migrate_sessions(self) -> None:

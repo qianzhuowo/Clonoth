@@ -1,4 +1,4 @@
-"""delivery_receipt：成功、死信各上报一次；上报失败不影响确认；他人会话的回复不上报。"""
+"""delivery_receipt：成功、死信各一条；先落在发件箱行里，上报成功才清除（重启不丢）；他人会话不上报。"""
 from __future__ import annotations
 
 import asyncio
@@ -15,14 +15,23 @@ class _NonRetryable(RuntimeError):
     retryable = False
 
 
+class _Rejected(Exception):
+    def __init__(self) -> None:
+        super().__init__("422")
+        self.response = type("R", (), {"status_code": 422})()
+
+
 class _Client:
-    def __init__(self, *, broken: bool = False) -> None:
+    def __init__(self, *, broken: bool = False, reject: bool = False) -> None:
         self.broken = broken
+        self.reject = reject
         self.posted: list[tuple[str, str, dict[str, Any]]] = []
 
     async def post_event(self, session_id: str, event_type: str, payload: dict[str, Any], *, timeout: float | None = None) -> None:
         if self.broken:
             raise ConnectionError("supervisor down")
+        if self.reject:
+            raise _Rejected()
         self.posted.append((session_id, event_type, payload))
 
 
@@ -58,7 +67,7 @@ def _router(tmp_path: Path, client: _Client, bot: _Bot) -> EventRouter:
 async def _dispatch_all(router: EventRouter, events: list[Event]) -> None:
     for event in events:
         await router._dispatch(event)
-    await asyncio.gather(*list(router._receipt_tasks))
+    await router._flush_receipts()
 
 
 def test_sent_and_dead_letter_reported_once_each(tmp_path: Path) -> None:
@@ -67,13 +76,28 @@ def test_sent_and_dead_letter_reported_once_each(tmp_path: Path) -> None:
     asyncio.run(_dispatch_all(router, [_event(10, "qq_group:1"), _event(11, "qq_group:1"), _event(12, "web:x")]))
     receipts = [(sid, typ, p["event_seq"], p["outcome"]) for sid, typ, p in client.posted]
     assert receipts == [("s1", "delivery_receipt", 10, "sent"), ("s1", "delivery_receipt", 11, "dead_letter")]
-    dead = client.posted[1][2]
+    sent, dead = client.posted[0][2], client.posted[1][2]
+    assert sent["attempt"] == 1 and sent["conversation_key"] == "qq_group:1" and "session_id" not in sent
     assert dead["task_id"] == "t11" and dead["source_inbound_seq"] == 10 and dead["attempt"] == 1
     assert dead["error"].startswith("_NonRetryable: rejected")
+    assert router._outbound_store.unreported_receipts() == []
 
 
-def test_report_failure_does_not_affect_ack(tmp_path: Path) -> None:
+def test_unreported_receipt_survives_restart(tmp_path: Path) -> None:
     router = _router(tmp_path, _Client(broken=True), _Bot(fail=set()))
     asyncio.run(_dispatch_all(router, [_event(10, "qq_group:1")]))
-    assert router._outbound_store.processed_seq == 10
-    assert router._outbound_store.pending() == []
+    assert router._outbound_store.processed_seq == 10  # 上报失败不影响投递确认
+    assert len(router._outbound_store.unreported_receipts()) == 1
+    router._outbound_store.close()
+
+    client = _Client()
+    restarted = _router(tmp_path, client, _Bot(fail=set()))
+    asyncio.run(restarted._flush_receipts())
+    assert [(p["event_seq"], p["outcome"]) for _sid, _typ, p in client.posted] == [(10, "sent")]
+    assert restarted._outbound_store.unreported_receipts() == []
+
+
+def test_rejected_receipt_is_dropped(tmp_path: Path) -> None:
+    router = _router(tmp_path, _Client(reject=True), _Bot(fail=set()))
+    asyncio.run(_dispatch_all(router, [_event(10, "qq_group:1")]))
+    assert router._outbound_store.unreported_receipts() == []

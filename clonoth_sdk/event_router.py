@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import inspect
+import json
 import logging
 from pathlib import Path
 import re
@@ -144,7 +145,8 @@ class EventRouter:
         self._outbound_owner = f"router:{uuid.uuid4().hex}"
         self._outbound_retry_wakeup = asyncio.Event()
         self._last_outbound_prune = 0.0
-        self._receipt_tasks: set[asyncio.Task] = set()
+        self._receipt_retry_at = 0.0
+        self._receipt_backoff = 0.0
         self._running = False
         # [2026-05-29 restart detection fix] Why: request_restart(target=engine)
         # actually triggers a FULL restart (supervisor+engine), wiping supervisor's
@@ -544,9 +546,12 @@ class EventRouter:
                 sent = await self._deliver_outbound_message(
                     event, record.delivery, delivery_context=delivery_context,
                 )
-            self._outbound_store.acknowledge(record, owner=self._outbound_owner)
+            self._outbound_store.acknowledge(
+                record, owner=self._outbound_owner,
+                receipt=self._receipt(record, "sent", attempt=attempt, route=route) if sent else None,
+            )
             if sent:
-                self._report_delivery(record, "sent")
+                self._outbound_retry_wakeup.set()
             self._after_seq = max(self._after_seq, record.seq)
             self._maybe_prune_outbound_sent()
             logger.info(
@@ -573,8 +578,11 @@ class EventRouter:
                 if not retryable:
                     self._outbound_store.mark_dead_letter(
                         record, exc, owner=self._outbound_owner,
+                        receipt=self._receipt(
+                            record, "dead_letter", attempt=attempt, route=route,
+                            ambiguous=ambiguous_ack, error=exc,
+                        ),
                     )
-                    self._report_delivery(record, "dead_letter", ambiguous=ambiguous_ack, error=exc)
                     logger.error(
                         "outbound_delivery_dead_letter", exc_info=True,
                         extra={
@@ -595,13 +603,16 @@ class EventRouter:
                         ambiguous_ack=ambiguous_ack,
                     )
                     return False
+                # 只报首次失败，之后的重试结果由 sent/dead_letter 回执给出
+                first_failure = record.attempt == 0
                 delay = self._outbound_store.mark_failed(
                     record, exc, owner=self._outbound_owner,
                     initial_delay=max(0.05, self._config.outbound_retry_initial),
                     max_delay=max(max(0.05, self._config.outbound_retry_initial), self._config.outbound_retry_max),
+                    receipt=self._receipt(
+                        record, "retry", attempt=attempt, route=route, ambiguous=ambiguous_ack, error=exc,
+                    ) if first_failure else None,
                 )
-                if record.attempt == 1:  # 只报首次失败，之后的重试结果由 sent/dead_letter 回执给出
-                    self._report_delivery(record, "retry", ambiguous=ambiguous_ack, error=exc)
             except Exception as persist_exc:
                 logger.critical(
                     "outbound_retry_persist_failed", exc_info=True,
@@ -694,42 +705,57 @@ class EventRouter:
                 },
             )
 
-    def _report_delivery(
-        self, record: OutboundRecord, outcome: str, *,
+    def _receipt(
+        self, record: OutboundRecord, outcome: str, *, attempt: int, route: str,
         ambiguous: bool = False, error: BaseException | None = None,
-    ) -> None:
-        """Post a ``delivery_receipt`` for a final reply this adapter owns (monitor page).
+    ) -> dict[str, Any] | None:
+        """The ``delivery_receipt`` for a final reply this adapter owns, or None.
 
-        Fire-and-forget: a failed report (2 s timeout) is logged at debug and never
-        affects delivery or the outbox. The supervisor relates it to the outbound by
-        ``event_seq``, so a ``/重发`` replay lands on the same reply.
+        It is stored in the outbox row in the same transaction as the outcome and
+        posted by ``_flush_receipts`` until the supervisor accepts it, so a
+        supervisor outage or adapter restart does not lose it. ``attempt`` is the
+        number of this delivery try (1 = first); the supervisor relates the receipt
+        to the reply by ``event_seq``, so a ``/重发`` replay lands on the same reply.
         """
-        if record.event.get("type") != "outbound_message":
-            return
-        if not self._adapter_owns_conversation_key(str(record.delivery.get("conversation_key") or "")):
-            return
+        if record.event.get("type") != "outbound_message" or not self._adapter_owns_conversation_key(route):
+            return None
         event = Event.from_dict(record.event)
-        payload = {
+        receipt = {
+            "session_id": str(record.delivery.get("session_id") or event.session_id or ""),
             "event_seq": record.seq,
             "task_id": record.task_id,
             "source_inbound_seq": int(event.payload.get("source_inbound_seq") or 0),
+            "conversation_key": route,
             "outcome": outcome,
             "ambiguous": bool(ambiguous),
-            "attempt": record.attempt,
+            "attempt": int(attempt),
             "replay_generation": record.replay_generation,
         }
         if error is not None:
-            payload["error"] = f"{type(error).__name__}: {error}"[:300]
-        session_id = str(record.delivery.get("session_id") or event.session_id or "")
-        task = asyncio.create_task(self._post_receipt(session_id, payload))
-        self._receipt_tasks.add(task)
-        task.add_done_callback(self._receipt_tasks.discard)
+            receipt["error"] = f"{type(error).__name__}: {error}"[:300]
+        return receipt
 
-    async def _post_receipt(self, session_id: str, payload: dict[str, Any]) -> None:
-        try:
-            await self._client.post_event(session_id, "delivery_receipt", payload, timeout=2.0)
-        except Exception as exc:
-            logger.debug("delivery_receipt_report_failed seq=%s error=%s", payload.get("event_seq"), exc)
+    async def _flush_receipts(self) -> None:
+        """Post stored receipts; keep them on transport/5xx errors (backoff), drop on 4xx."""
+        if time.time() < self._receipt_retry_at:
+            return
+        for key, raw in self._outbound_store.unreported_receipts():
+            payload = json.loads(raw)
+            session_id = str(payload.pop("session_id", "") or "")
+            try:
+                await self._client.post_event(session_id, "delivery_receipt", payload, timeout=5.0)
+            except Exception as exc:
+                status = getattr(getattr(exc, "response", None), "status_code", None)
+                if isinstance(status, int) and 400 <= status < 500 and status not in (408, 429):
+                    logger.warning("delivery_receipt_rejected seq=%s status=%s", payload.get("event_seq"), status)
+                    self._outbound_store.clear_receipt(key, raw)
+                    continue
+                self._receipt_backoff = min(60.0, max(1.0, self._receipt_backoff * 2))
+                self._receipt_retry_at = time.time() + self._receipt_backoff
+                logger.debug("delivery_receipt_report_failed seq=%s error=%s", payload.get("event_seq"), exc)
+                return
+            self._outbound_store.clear_receipt(key, raw)
+        self._receipt_backoff = 0.0
 
     def _maybe_prune_outbound_sent(self, *, force: bool = False) -> int:
         now = time.time()
@@ -768,7 +794,9 @@ class EventRouter:
                     "last_error": record.last_error, "outcome": "dead_letter",
                 },
             )
-            self._report_delivery(record, "dead_letter", error=error)
+            receipt = self._receipt(record, "dead_letter", attempt=record.attempt, route=route, error=error)
+            if receipt:
+                self._outbound_store.set_receipt(record, receipt)
             await self._finish_dead_letter_trigger(
                 Event.from_dict(record.event), record, error,
                 route=route, delivery_key=record.key, ambiguous_ack=False,
@@ -785,6 +813,7 @@ class EventRouter:
                 if not self._running:
                     return
                 await self._deliver_outbound_record(record)
+            await self._flush_receipts()
 
             next_retry = self._outbound_store.next_retry_at()
             timeout = minimum_scan

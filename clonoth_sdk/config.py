@@ -54,8 +54,12 @@ class BotConfig:
     # active, so long platform sends cannot be stolen by another SDK process.
     outbound_lease_seconds: float = 600.0
     outbound_heartbeat_interval: float = 30.0
+    # Retryable rows still pending after this many seconds become dead letters
+    # (a reply hours late is harmful in chat); users can still resend explicitly.
+    outbound_max_pending_age: float = 3600.0
     # Sent tombstones retain retry dedupe for a conservative window, then their
-    # complete event JSON is reclaimed. Non-sent rows are never pruned.
+    # complete event JSON is reclaimed; dead letters past the same TTL are
+    # dropped too. pending/delivering rows are never pruned.
     outbound_sent_ttl: float = 7 * 24 * 3600.0
     outbound_sent_max_rows: int = 50_000
     outbound_prune_interval: float = 300.0

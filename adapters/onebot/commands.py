@@ -28,6 +28,8 @@ import re
 import sys
 import uuid
 
+from clonoth_sdk.outbound_store import OutboundOwnershipError
+
 from . import access, inbound_attachments, message_parse, profiles, send, state
 
 logger = logging.getLogger("nonebot.plugin.clonoth_agent")
@@ -924,3 +926,29 @@ async def _maybe_handle_clear_context_command(
     )
     where = "本群" if isinstance(event, GroupMessageEvent) else "当前私聊"
     return f"🧹 已清空{where}上下文，下一条消息将开启新对话。"
+
+
+async def _maybe_handle_resend_command(*, user_text: str, conversation_key: str) -> str | None:
+    """处理 /重发：重新投递本会话最近一条死信（没有死信时为最近一条已发送的最终回复）。
+
+    会话内任何人可用，只作用于本会话。这是 EventRouter.force_replay 的唯一调用方；
+    歧义超时的死信可能其实已送达，重发会重复一条（死信提示文案已写明）。
+    返回回复文本；None 表示不是本命令。
+    """
+    if not state._RESEND_RE.match(str(user_text or "").strip()):
+        return None
+    router = state._event_router
+    if router is None:
+        return "Clonoth Agent 尚未初始化，请稍后重试。"
+    record = router.latest_replayable(conversation_key)
+    if record is None:
+        return "本会话没有可以重发的回复。"
+    try:
+        router.force_replay(event_id=record.event_id, seq=record.seq, record_type=record.record_type)
+    except OutboundOwnershipError:
+        return "上一条回复正在投递中，请稍等。"
+    logger.info(
+        "onebot_resend_requested",
+        extra={"conversation_key": conversation_key, "event_seq": record.seq, "status": record.status},
+    )
+    return "🔁 正在重新投递上一条回复。"

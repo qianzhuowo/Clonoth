@@ -233,6 +233,11 @@ async def _handle_agent(bot: Bot, event: GroupMessageEvent) -> None:
     )
     if clear_ctx_reply is not None:
         await _agent_matcher.finish(clear_ctx_reply)
+    resend_reply = await commands._maybe_handle_resend_command(
+        user_text=user_text, conversation_key=stable_conversation_key,
+    )
+    if resend_reply is not None:
+        await _agent_matcher.finish(resend_reply)
     asyncio.create_task(routing._auto_like_user(bot, int(event.user_id)))
 
     attachments, attachment_errors = await inbound_attachments.collect_message_attachments(bot, event, stable_conversation_key)
@@ -416,6 +421,11 @@ async def _handle_private_agent(bot: Bot, event: PrivateMessageEvent) -> None:
     )
     if clear_ctx_reply is not None:
         await _private_matcher.finish(clear_ctx_reply)
+    resend_reply = await commands._maybe_handle_resend_command(
+        user_text=user_text, conversation_key=stable_conversation_key,
+    )
+    if resend_reply is not None:
+        await _private_matcher.finish(resend_reply)
     attachments, attachment_errors = await inbound_attachments.collect_message_attachments(bot, event, stable_conversation_key)
     state.RECENT.remember(stable_conversation_key, event, attachments)
     drawtools_reply = await commands._maybe_handle_drawtools_command(user_text)

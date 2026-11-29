@@ -188,6 +188,10 @@ class EventRouter:
         """当前事件流游标（最近处理的 seq）。"""
         return self._after_seq
 
+    def latest_replayable(self, conversation_key: str) -> OutboundRecord | None:
+        """The newest dead letter of a conversation, else its newest sent final reply."""
+        return self._outbound_store.latest_replayable(conversation_key)
+
     def force_replay(
         self, *, event_id: str = "", seq: int = 0, record_type: str = "",
     ) -> OutboundRecord:
@@ -698,12 +702,37 @@ class EventRouter:
             )
         return removed
 
+    async def _expire_overage_outbound(self, now: float) -> None:
+        """Pending rows older than ``outbound_max_pending_age`` take the dead-letter path."""
+        expired = self._outbound_store.expire_pending(
+            max_age=self._config.outbound_max_pending_age, now=now,
+        )
+        for record in expired:
+            error = TimeoutError(
+                f"outbound pending exceeded {self._config.outbound_max_pending_age:.0f}s"
+            )
+            route = str(record.delivery.get("conversation_key") or "")
+            logger.error(
+                "outbound_pending_expired",
+                extra={
+                    "event_id": record.event_id, "event_seq": record.seq,
+                    "task_id": record.task_id, "attempt": record.attempt,
+                    "idempotency_key": record.key, "conversation_key": route,
+                    "last_error": record.last_error, "outcome": "dead_letter",
+                },
+            )
+            await self._finish_dead_letter_trigger(
+                Event.from_dict(record.event), record, error,
+                route=route, delivery_key=record.key, ambiguous_ack=False,
+            )
+
     async def _run_outbound_retry_loop(self) -> None:
         """Replay locally received rows with bounded sleeps and backoff."""
         minimum_scan = max(0.05, self._config.outbound_retry_scan_interval)
         while self._running:
             now = time.time()
             self._maybe_prune_outbound_sent()
+            await self._expire_overage_outbound(now)
             for record in self._outbound_store.due(now):
                 if not self._running:
                     return

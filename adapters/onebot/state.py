@@ -158,7 +158,7 @@ _SEARCH_PROGRESS_STILL_RUNNING_MAX_COUNT = int(
 
 # [2026-09-17] 最终回复进死信（QQ 侧未确认送达且不可重试）时给用户的一句提示。
 # 措辞兼顾“其实已送达”的歧义超时场景，不断言一定没发出去。
-_DELIVERY_DEAD_LETTER_NOTICE = "刚才的回复 QQ 侧没有确认送达，如果你没收到，请重新问我一次。"
+_DELIVERY_DEAD_LETTER_NOTICE = "刚才的回复 QQ 侧没有确认送达。如果你没收到，发送 /重发 可重新投递（若其实已送达会重复一条）。"
 
 
 # [2026-07-22] 图片 sendMsg 超时后，延迟多久再用 base64:// 补发一次。
@@ -323,6 +323,9 @@ _CLEAR_CONTEXT_RE = re.compile(
     r"|[/／](?:reset|clear|new))\s*$",
     re.IGNORECASE,
 )
+
+# 重新投递本会话最近一条死信（没有死信时为最近一条已发送的最终回复）；会话内任何人可用。
+_RESEND_RE = re.compile(r"^(?:[/／!！]?\s*重发|[/／]resend)\s*$", re.IGNORECASE)
 
 
 # 命令别名：群聊里直接清当前群；私聊里列可清理群名或按群名清指定群。

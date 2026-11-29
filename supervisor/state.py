@@ -1688,9 +1688,6 @@ class SupervisorState(SessionMixin, TaskStoreMixin, TaskRouterMixin):
     #  Admin / 杂项
     # ------------------------------------------------------------------ #
 
-    def list_events(self, *, session_id: str, after_seq: int) -> list[dict[str, Any]]:
-        return self.eventlog.list_events(session_id=session_id, after_seq=after_seq)
-
     def admin_state(self) -> AdminStateOut:
         approval_counts = {s.value: 0 for s in ApprovalStatus}
         pending: list[Approval] = []

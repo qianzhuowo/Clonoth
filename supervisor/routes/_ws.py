@@ -18,6 +18,8 @@ WS_INITIAL_MESSAGE_TIMEOUT_SEC = 0.5
 
 WS_MAX_EVENT_BYTES = 65_536  # 64 KiB soft cap for individual WS events
 WORKER_WS_MAX_FRAME_BYTES = 2 * 1024 * 1024
+# 事件流不连续（订阅队列溢出 / 历史已过期）：发出 stream_gap 后以此码关闭。
+WS_STREAM_GAP_CLOSE_CODE = 4010
 
 
 async def send_worker_ws_json(websocket: WebSocket, payload: dict[str, Any]) -> None:

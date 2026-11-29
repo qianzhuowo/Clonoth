@@ -1211,13 +1211,6 @@
     "response_model": "dict[str, typing.Any]"
    },
    {
-    "auth": "ws_closed_4003",
-    "kind": "ws",
-    "methods": [],
-    "name": "session_ws",
-    "path": "/v1/sessions/{session_id}/ws"
-   },
-   {
     "auth": "admin",
     "kind": "http",
     "methods": [
@@ -2593,13 +2586,6 @@
     "name": "session_workspace_put",
     "path": "/v1/sessions/{session_id}/workspace",
     "response_model": "dict[str, typing.Any]"
-   },
-   {
-    "auth": "ws_closed_4003",
-    "kind": "ws",
-    "methods": [],
-    "name": "session_ws",
-    "path": "/v1/sessions/{session_id}/ws"
    },
    {
     "auth": "admin",
@@ -3991,13 +3977,6 @@
     "name": "session_workspace_put",
     "path": "/v1/sessions/{session_id}/workspace",
     "response_model": "dict[str, typing.Any]"
-   },
-   {
-    "auth": "ws_closed_4003",
-    "kind": "ws",
-    "methods": [],
-    "name": "session_ws",
-    "path": "/v1/sessions/{session_id}/ws"
    },
    {
     "auth": "admin",

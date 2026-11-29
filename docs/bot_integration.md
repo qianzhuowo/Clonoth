@@ -245,6 +245,16 @@ GET /v1/sessions/{session_id}/events?after_seq=123
 3. **维护好 `after_seq`。** 一旦某批事件已经成功处理，就立刻保存新的最大 `seq`。
 4. **可以使用 `source_inbound_seq` 做额外关联。** `outbound_message.payload.source_inbound_seq` 存在时，表示这条回复对应的是哪一条 inbound。
 
+### 4.5 全局 WebSocket `/v1/ws`
+
+实时接入用全局 WebSocket（按会话的 `/v1/sessions/{id}/ws` 已删除，按 `event.session_id` 自行过滤）。`clonoth_sdk` 的 `ClonothClient.ws_connect` / `EventRouter` 已实现以下协议。
+
+1. **鉴权**：`Authorization: Bearer <token>` 或 `?token=`；失败关闭码 4003。
+2. **首帧** `{"last_seq": N}`：`N=0` 只收实时；`N>0` 时先补发 `seq>N` 的历史事件（带 `"replayed": true`，不含 transient 事件），再转实时，不重不漏。补发里的审批、进度等旧事件建议只推进游标、不触发副作用。
+3. **`ping`**：空闲时每 30 秒一帧 `{"type": "ping"}`，忽略即可。
+4. **分片**：单个事件 UTF-8 超过 60 KiB 时拆成连续的 `{"type": "event_chunk", "id", "index", "count", "bytes", "data"}`，`data` 是该段字节的 base64（每段 32 KiB）；按 `index` 收齐 `count` 段后拼接解码得到原事件。超过 8 MiB 的事件只发占位 `{"type": "event_too_large", "seq", "session_id", "event_type", "bytes"}`。
+5. **`stream_gap`**：事件流不连续时发出后以 4010 关闭。`reason=subscriber_overflow`（本连接积压超过 2000 条或 8 MiB）时带原游标重连即可由补发找回；`reason=history_expired`（`last_seq` 之后的历史已轮转或超出扫描范围）带 `earliest_seq`、`latest_seq`，期间的事件无法找回，应把游标设为 `latest_seq` 后重连。
+
 
 ---
 

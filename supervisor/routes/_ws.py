@@ -1,7 +1,9 @@
 """WebSocket framing shared by the event streams and the remote-worker protocol."""
 from __future__ import annotations
 
+import base64
 import json
+import uuid
 from typing import Any
 
 from fastapi import WebSocket
@@ -12,11 +14,14 @@ from fastapi import WebSocket
 # the EventLog schema.
 WS_HEARTBEAT_SEC = 30.0
 
-# [2026-06-03] Why: clients may send an optional initial message for backward
-# compat; the server consumes and ignores it. How: brief timeout, then proceed.
+# 客户端连上后的首帧 {"last_seq": N}；超时未发视为 0（只收实时）。
 WS_INITIAL_MESSAGE_TIMEOUT_SEC = 0.5
 
-WS_MAX_EVENT_BYTES = 65_536  # 64 KiB soft cap for individual WS events
+# 事件帧按 UTF-8 字节超过阈值即切成 event_chunk（浏览器与 websockets 默认上限约 1 MiB，
+# 代理常见 64 KiB）；单事件超过上限不发正文，只发 event_too_large 占位让游标前进。
+WS_CHUNK_THRESHOLD_BYTES = 60 * 1024
+WS_CHUNK_BYTES = 32 * 1024
+WS_EVENT_MAX_BYTES = 8 * 1024 * 1024
 WORKER_WS_MAX_FRAME_BYTES = 2 * 1024 * 1024
 # 事件流不连续（订阅队列溢出 / 历史已过期）：发出 stream_gap 后以此码关闭。
 WS_STREAM_GAP_CLOSE_CODE = 4010
@@ -25,10 +30,9 @@ WS_STREAM_GAP_CLOSE_CODE = 4010
 async def send_worker_ws_json(websocket: WebSocket, payload: dict[str, Any]) -> None:
     """Send one remote-worker protocol JSON frame without changing payload fields."""
     # [AutoC 2026-08-01] Keep worker protocol frames separate from UI event frames.
-    # Why: send_ws_json intentionally truncates large event payloads for browsers,
-    # but workers must receive exact tool_call and cancel messages. How: serialize
-    # with a hard frame-size guard and no field rewriting. Purpose: remote tool calls
-    # stay protocol-correct while still limiting accidental oversized frames.
+    # Why: workers speak a request/response protocol, not the chunked event stream.
+    # How: serialize with a hard frame-size guard and no field rewriting. Purpose:
+    # remote tool calls stay protocol-correct while still limiting oversized frames.
     text = json.dumps(payload, ensure_ascii=False, default=str)
     if len(text.encode("utf-8")) > WORKER_WS_MAX_FRAME_BYTES:
         raise ValueError("worker websocket frame too large")
@@ -36,21 +40,33 @@ async def send_worker_ws_json(websocket: WebSocket, payload: dict[str, Any]) -> 
 
 
 async def send_ws_json(websocket: WebSocket, payload: dict[str, Any]) -> None:
-    """Send one JSON object over a WebSocket as UTF-8 text.
+    """事件流的唯一发送口：小帧原样发送，大帧切 event_chunk，超大发 event_too_large 占位。
 
-    [2026-06-03] Why: tool_call_end events from read_file can exceed 100 KiB,
-    causing browsers to close the socket with code 1009 (Message Too Big).
-    How: pre-serialize, check size, and truncate large result payloads before
-    sending. Purpose: keep the WS stream alive for all clients."""
-    # [WS events 2026-05-17] Why: EventLog payloads are plain dicts but may later
-    # contain values FastAPI's send_json cannot serialize by default. How: use the
-    # same explicit json.dumps path for events and ping frames. Purpose: make the
-    # wire shape predictable and resilient to harmless non-string values.
-    text = json.dumps(payload, ensure_ascii=False, default=str)
-    if len(text) > WS_MAX_EVENT_BYTES:
-        # Truncate the result field in tool_call_end events to stay under the cap.
-        inner = payload.get("payload")
-        if isinstance(inner, dict) and "result" in inner:
-            inner["result"] = str(inner["result"])[:2000] + "... [truncated for WS]"
-            text = json.dumps(payload, ensure_ascii=False, default=str)
-    await websocket.send_text(text)
+    分片：``{type: event_chunk, id, index, count, bytes, data}``，data 为该段 UTF-8 字节的
+    base64；客户端按 id 收齐 count 段后拼接解码得到原 JSON。不改写 payload（它可能是
+    EventLog 内存环里与其他订阅者共享的 dict）。
+    """
+    data = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+    if len(data) <= WS_CHUNK_THRESHOLD_BYTES:
+        await websocket.send_text(data.decode("utf-8"))
+        return
+    if len(data) > WS_EVENT_MAX_BYTES:
+        placeholder: dict[str, Any] = {
+            "type": "event_too_large",
+            "seq": payload.get("seq"),
+            "session_id": payload.get("session_id"),
+            "event_type": payload.get("type"),
+            "bytes": len(data),
+        }
+        if payload.get("replayed"):
+            placeholder["replayed"] = True
+        await websocket.send_text(json.dumps(placeholder, ensure_ascii=False, default=str))
+        return
+    chunk_id = uuid.uuid4().hex
+    count = (len(data) + WS_CHUNK_BYTES - 1) // WS_CHUNK_BYTES
+    for index in range(count):
+        part = data[index * WS_CHUNK_BYTES:(index + 1) * WS_CHUNK_BYTES]
+        await websocket.send_text(json.dumps({
+            "type": "event_chunk", "id": chunk_id, "index": index, "count": count,
+            "bytes": len(data), "data": base64.b64encode(part).decode("ascii"),
+        }))

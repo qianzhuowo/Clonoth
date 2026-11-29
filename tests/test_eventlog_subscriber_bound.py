@@ -12,7 +12,7 @@ def test_overflow_leaves_single_gap(tmp_path: Path) -> None:
     log = EventLog(tmp_path / "events.jsonl", run_id="r")
 
     async def run() -> list[dict]:
-        sub = log.subscribe_global()
+        sub = log.subscribe()
         sub._max_events = 3
         for i in range(10):
             log.append(session_id="s", component="t", type_="x", payload={"i": i})
@@ -28,7 +28,7 @@ def test_byte_limit_overflow(tmp_path: Path) -> None:
     log = EventLog(tmp_path / "events.jsonl", run_id="r")
 
     async def run() -> dict:
-        sub = log.subscribe("s")
+        sub = log.subscribe()
         sub._max_bytes = 2_000
         log.append(session_id="s", component="t", type_="x", payload={"pad": "a" * 500})
         first = await sub.get()
@@ -44,7 +44,7 @@ def test_append_from_other_thread_is_delivered_in_order(tmp_path: Path) -> None:
     log = EventLog(tmp_path / "events.jsonl", run_id="r")
 
     async def run() -> list[int]:
-        sub: EventSubscription = log.subscribe_global()
+        sub: EventSubscription = log.subscribe()
 
         def worker() -> None:
             for i in range(50):

@@ -19,12 +19,54 @@ SDK 是纯协议层，不包含任何平台（Discord / Telegram 等）相关逻
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import json
+import logging
 from typing import Any, AsyncGenerator
 
 import httpx
 
 from .types import MainModel, Event, HealthInfo, InboundResult, RunningTask
+
+logger = logging.getLogger("clonoth_sdk.client")
+
+# 单个分片事件重组后的字节上限（与服务端 WS_EVENT_MAX_BYTES 一致）。
+_WS_EVENT_MAX_BYTES = 8 * 1024 * 1024
+
+
+class _ChunkAssembler:
+    """重组服务端 event_chunk：同一连接上的分片按 index 顺序连续到达，任何不连续即丢弃。"""
+
+    def __init__(self) -> None:
+        self._id = ""
+        self._parts: list[bytes] = []
+
+    def add(self, frame: dict[str, Any]) -> dict[str, Any] | None:
+        chunk_id = str(frame.get("id") or "")
+        index = int(frame.get("index") or 0)
+        count = int(frame.get("count") or 0)
+        total = int(frame.get("bytes") or 0)
+        if index == 0:
+            self._id, self._parts = chunk_id, []
+        if chunk_id != self._id or index != len(self._parts) or total > _WS_EVENT_MAX_BYTES:
+            logger.warning("ws_chunk_dropped id=%s index=%s count=%s bytes=%s", chunk_id, index, count, total)
+            self._id, self._parts = "", []
+            return None
+        try:
+            self._parts.append(base64.b64decode(str(frame.get("data") or ""), validate=True))
+        except (binascii.Error, ValueError):
+            self._id, self._parts = "", []
+            return None
+        if len(self._parts) < count:
+            return None
+        raw = b"".join(self._parts)
+        self._id, self._parts = "", []
+        if len(raw) != total:
+            logger.warning("ws_chunk_size_mismatch id=%s expected=%s got=%s", chunk_id, total, len(raw))
+            return None
+        data = json.loads(raw.decode("utf-8"))
+        return data if isinstance(data, dict) else None
 
 
 class StreamGap(Exception):
@@ -269,10 +311,15 @@ class ClonothClient:
 
         async with websockets.connect(ws_url, **connect_kwargs) as ws:
             await ws.send(json.dumps({"last_seq": int(last_seq or 0)}))
+            chunks = _ChunkAssembler()
             async for message in ws:
                 data = json.loads(message)
                 if not isinstance(data, dict):
                     continue
+                if data.get("type") == "event_chunk":
+                    data = chunks.add(data)
+                    if data is None:
+                        continue
                 if data.get("type") == "ping":
                     # Why: Supervisor sends heartbeat frames when the stream is
                     # idle. How: consume them here instead of yielding pseudo
@@ -284,6 +331,11 @@ class ClonothClient:
                         reason=str(data.get("reason") or ""),
                         latest_seq=int(data.get("latest_seq") or 0),
                         earliest_seq=int(data.get("earliest_seq") or 0),
+                    )
+                if data.get("type") == "event_too_large":
+                    logger.warning(
+                        "ws_event_too_large seq=%s event_type=%s bytes=%s",
+                        data.get("seq"), data.get("event_type"), data.get("bytes"),
                     )
                 yield data
 

@@ -292,10 +292,5 @@ def test_event_websockets_require_token(tmp_path, monkeypatch):
     assert exc.value.code == 4003
     with client.websocket_connect(f"/v1/ws?token={token}") as ws:
         ws.send_text("{}")
-    sid = state.get_or_create_session(channel="web", conversation_key="web:route-table")
-    with client.websocket_connect(f"/v1/sessions/{sid}/ws", headers={"Authorization": f"Bearer {token}"}) as ws:
+    with client.websocket_connect("/v1/ws", headers={"Authorization": f"Bearer {token}"}) as ws:
         ws.send_text("{}")
-    with pytest.raises(WebSocketDisconnect) as exc:
-        with client.websocket_connect(f"/v1/sessions/missing/ws?token={token}"):
-            pass
-    assert exc.value.code == 4004

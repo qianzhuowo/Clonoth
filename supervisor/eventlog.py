@@ -112,8 +112,7 @@ class EventLog:
         self._lock = threading.Lock()
         self._events: list[dict[str, Any]] = []
         self._seq: int = 0
-        self._subscribers: dict[str, list[EventSubscription]] = {}
-        self._global_subscribers: list[EventSubscription] = []
+        self._subscribers: list[EventSubscription] = []
 
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._load_existing()
@@ -237,7 +236,7 @@ class EventLog:
                 self._events = self._events[-_MAX_MEMORY_EVENTS:]
             # 在锁内入队：publish 只做 put_nowait / call_soon_threadsafe，不阻塞；
             # 这样多线程 append 时各订阅者收到的 seq 严格递增，WS 按 seq 去重不会误丢。
-            subscribers = [*self._subscribers.get(session_id, ()), *self._global_subscribers]
+            subscribers = list(self._subscribers)
             if subscribers:
                 if line is None:
                     line = json.dumps(evt, ensure_ascii=False, default=str)
@@ -246,38 +245,18 @@ class EventLog:
                     sub.publish(evt, size)
         return evt
 
-    def subscribe(self, session_id: str) -> EventSubscription:
-        """Subscribe to new events for one session (must be called on the event loop)."""
-        sub = EventSubscription()
-        with self._lock:
-            self._subscribers.setdefault(session_id, []).append(sub)
-        return sub
-
-    def unsubscribe(self, session_id: str, sub: EventSubscription) -> None:
-        """Remove a subscription previously returned by subscribe()."""
-        with self._lock:
-            subs = self._subscribers.get(session_id)
-            if not subs:
-                return
-            try:
-                subs.remove(sub)
-            except ValueError:
-                return
-            if not subs:
-                self._subscribers.pop(session_id, None)
-
-    def subscribe_global(self) -> EventSubscription:
+    def subscribe(self) -> EventSubscription:
         """Subscribe to all new events across all sessions (must be called on the event loop)."""
         sub = EventSubscription()
         with self._lock:
-            self._global_subscribers.append(sub)
+            self._subscribers.append(sub)
         return sub
 
-    def unsubscribe_global(self, sub: EventSubscription) -> None:
-        """Remove a subscription previously returned by subscribe_global()."""
+    def unsubscribe(self, sub: EventSubscription) -> None:
+        """Remove a subscription previously returned by subscribe()."""
         with self._lock:
             try:
-                self._global_subscribers.remove(sub)
+                self._subscribers.remove(sub)
             except ValueError:
                 pass
 

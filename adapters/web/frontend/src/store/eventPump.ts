@@ -119,7 +119,6 @@ export function startEventPump(set: StoreSetter, get: StoreGetter): void {
   startChildrenPolling(set, get);
 
   connectGlobalWS(
-    0,
     (event) => {
       // [AutoC 2026-08-22] Plugin event tap: every incoming event reaches plugin
       // subscribers before the store reducer runs, regardless of whether the

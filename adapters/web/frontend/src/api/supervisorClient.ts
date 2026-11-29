@@ -1,6 +1,7 @@
 // [2026-05-16] Real Supervisor API client — zero mock.
 import type { NodeDef, SupervisorEvent } from '../types';
 import { API, LONG_TIMEOUT_MS, fetchWithDeadline, type DeadlineInit } from './core';
+import { EventChunkAssembler, type EventChunkFrame } from './wsChunks';
 
 export type UsageRange = 'today' | '7d' | '30d' | 'all';
 
@@ -312,7 +313,6 @@ let _globalWsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let _globalWsReconnectDelay = 1000;
 
 export function connectGlobalWS(
-  lastSeq: number,
   onEvent: (event: SupervisorEvent) => void,
   onOpen?: () => void,
   onDisconnect?: () => void,
@@ -332,21 +332,29 @@ export function connectGlobalWS(
   const wsUrl = `${wsProtocol}//${window.location.host}/v1/ws${_wsToken ? `?token=${encodeURIComponent(_wsToken)}` : ''}`;
   const ws = new WebSocket(wsUrl);
   _globalWs = ws;
+  const chunks = new EventChunkAssembler();
 
   ws.onopen = () => {
-    // [2026-06-03] Why: /v1/ws uses a global sequence cursor, unlike the old
-    // per-session endpoint. How: send the latest known EventLog seq across all
-    // sessions once the socket opens. Purpose: reconnect catch-up covers every
-    // session without session event polling.
+    // 前端不消费补发：只收实时，断线期间的状态靠重连后重载当前会话历史补齐。
     _globalWsReconnectDelay = 1000;
-    ws.send(JSON.stringify({ last_seq: Math.max(0, lastSeq || 0) }));
+    ws.send(JSON.stringify({ last_seq: 0 }));
     onOpen?.();
   };
 
   ws.onmessage = (msgEvent) => {
     try {
-      const data = JSON.parse(msgEvent.data);
+      let data = JSON.parse(msgEvent.data);
+      if (data?.type === 'event_chunk') {
+        data = chunks.add(data as EventChunkFrame);
+        if (!data) return;
+      }
       if (data.type === 'ping') return;
+      // stream_gap：服务端随后以 4010 关闭，走与断线相同的重连 + 历史重载。
+      if (data.type === 'stream_gap') return;
+      if (data.type === 'event_too_large') {
+        console.warn('[ws] event too large, skipped', data);
+        return;
+      }
       onEvent(data as SupervisorEvent);
     } catch {
       // [2026-06-03] Why: the global stream is append-only and should tolerate
@@ -381,32 +389,6 @@ export function disconnectGlobalWS(): void {
     _globalWs.close();
     _globalWs = null;
   }
-}
-
-export function connectSessionWS(
-  sessionId: string,
-  lastSeq: number,
-  onEvent: (event: SupervisorEvent) => void,
-  onOpen?: () => void,
-  onDisconnect?: () => void,
-): void {
-  // [2026-06-03] Compatibility wrapper. Why: the legacy chatStore still imports the
-  // old per-session helper. How: route it through the global WebSocket and filter by
-  // session id at the client boundary. Purpose: avoid keeping two WebSocket designs
-  // while chatStore has moved to all-session realtime delivery.
-  connectGlobalWS(
-    lastSeq,
-    (event) => { if (event.session_id === sessionId) onEvent(event); },
-    onOpen,
-    onDisconnect,
-  );
-}
-
-export function disconnectSessionWS(): void {
-  // [2026-06-03] Compatibility wrapper. Why: existing legacy call sites still call
-  // disconnectSessionWS during teardown. How: delegate to the global cleanup helper.
-  // Purpose: reset paths remain functional without reintroducing per-session sockets.
-  disconnectGlobalWS();
 }
 
 // ── Health ──

@@ -35,7 +35,7 @@ def _append(state, n: int = 1) -> None:
 
 def _wait_subscribed(state) -> None:
     deadline = time.monotonic() + 5
-    while not state.eventlog._global_subscribers:
+    while not state.eventlog._subscribers:
         assert time.monotonic() < deadline
         time.sleep(0.01)
 

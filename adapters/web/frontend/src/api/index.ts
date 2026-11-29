@@ -4,8 +4,6 @@ export {
   // Supervisor sessions instead of replacing per-session sockets.
   connectGlobalWS,
   disconnectGlobalWS,
-  connectSessionWS,
-  disconnectSessionWS,
   checkHealth,
   getAdminState,
   checkAdminAuth,

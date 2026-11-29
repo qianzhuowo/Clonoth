@@ -8,7 +8,8 @@ user files edited by the agent are out of scope.
 A write goes to a sibling ``.{name}.XXXX.tmp`` (same directory, same file
 system), is flushed and fsynced, gets the target's existing mode (or the
 process umask default for a new file), then ``os.replace`` swaps it in. The
-directory is not fsynced. ``engine/data_cleanup.py`` removes ``.*.tmp`` left
+directory is not fsynced. ``engine/data_cleanup.py`` removes ``.*.tmp`` under
+data/ and config/ left
 behind by a killed process.
 
 Because every state write passes here, this is also where configuration

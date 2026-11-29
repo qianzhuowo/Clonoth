@@ -5,7 +5,7 @@ Crontab every 6h. Pure Python, no LLM calls.
 
 1. events.jsonl rotation (>50MB → keep 3 backups)
 2. temp files: chat_dump/chunk/compact/messages, temp_summary, clonoth_fs
-   leftovers **/.*.tmp (>24h)
+   leftovers data/**/.*.tmp and config/**/.*.tmp (>24h)
 3. artifacts (>24h)
 4. attachments (>24h)
 5. QQ/NapCat internal media/cache files (>7d, conservative; NapCat/temp kept)
@@ -27,6 +27,7 @@ from clonoth_fs import atomic_write_yaml
 
 # ── Paths ──────────────────────────────────────
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+CONFIG_DIR = DATA_DIR.parent / "config"
 EVENTS_FILE = DATA_DIR / "events.jsonl"
 SIGNALS_FILE = DATA_DIR / "signals.jsonl"
 LOG_FILE = DATA_DIR / "logs" / "cleanup.log"
@@ -74,9 +75,9 @@ STOCKTOOL_CACHE_MAX_AGE = float(os.getenv("CLONOTH_STOCKTOOL_CACHE_MAX_AGE_SECON
 
 TEMP_GLOBS = [
     "chat_dump_*", "chat_chunk_*", "chat_compact_*", "chat_messages_*",
-    # clonoth_fs temp files left by a process killed mid-write
-    "**/.*.tmp",
 ]
+# clonoth_fs temp files left by a process killed mid-write; state lives in data/ and config/.
+FS_TEMP_GLOB = "**/.*.tmp"
 
 # Child Session 隔离（Phase C）：过期 child session 的 JSONL 文件清理
 # child_*.jsonl 超过此时间未修改则删除。与 runtime.yaml 中 child_session.ttl_hours 对齐。
@@ -197,14 +198,15 @@ def purge_dir(directory: Path, max_age: float, label: str, recursive=False):
 def purge_temp_globs():
     cutoff = time.time() - TEMP_MAX_AGE
     deleted = 0
-    for pat in TEMP_GLOBS:
-        for p in DATA_DIR.glob(pat):
-            try:
-                if p.is_file() and p.stat().st_mtime < cutoff:
-                    p.unlink()
-                    deleted += 1
-            except Exception:
-                pass
+    targets = [p for pat in TEMP_GLOBS for p in DATA_DIR.glob(pat)]
+    targets += [p for root in (DATA_DIR, CONFIG_DIR) for p in root.glob(FS_TEMP_GLOB)]
+    for p in targets:
+        try:
+            if p.is_file() and p.stat().st_mtime < cutoff:
+                p.unlink()
+                deleted += 1
+        except Exception:
+            pass
     logging.info("[temp] deleted %d files", deleted)
 
 

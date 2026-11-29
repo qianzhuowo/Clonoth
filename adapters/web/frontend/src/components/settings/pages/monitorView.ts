@@ -1,0 +1,98 @@
+// 监控页的纯展示映射（单测见 monitorView.test.ts）：状态 → 文案/样式、配置差异 → 一行文字。
+import type { ConfigFileChange, ConfigKeyChange, DeliveryOutcome, FlowStatus, MonitorTimelineItem } from '../../../api/supervisorClient';
+
+export type Tone = 'ok' | 'warn' | 'bad' | 'muted';
+
+export const TONE_CLASS: Record<Tone, string> = {
+  ok: 'border-emerald-500/40 text-emerald-600 dark:text-emerald-400',
+  warn: 'border-amber-500/40 text-amber-600 dark:text-amber-400',
+  bad: 'border-red-500/50 text-red-600 dark:text-red-400',
+  muted: 'border-[var(--duties-border)] text-[var(--duties-secondary)]',
+};
+
+const FLOW_STATUS: Record<FlowStatus, { label: string; tone: Tone }> = {
+  replied: { label: '已回复', tone: 'ok' },
+  running: { label: '处理中', tone: 'warn' },
+  failed: { label: '失败', tone: 'bad' },
+  dead_letter: { label: '死信', tone: 'bad' },
+  cancelled: { label: '已取消', tone: 'muted' },
+  no_reply: { label: '无回复', tone: 'muted' },
+};
+
+const DELIVERY: Record<DeliveryOutcome, { label: string; tone: Tone }> = {
+  sent: { label: '已投递', tone: 'ok' },
+  retry: { label: '重试中', tone: 'warn' },
+  dead_letter: { label: '死信', tone: 'bad' },
+  unknown: { label: '无回执', tone: 'muted' },
+};
+
+const TASK_STATUS: Record<string, Tone> = { completed: 'ok', failed: 'bad', cancelled: 'muted' };
+
+export function flowStatusView(status: string): { label: string; tone: Tone } {
+  return FLOW_STATUS[status as FlowStatus] ?? { label: status, tone: 'muted' };
+}
+
+export function deliveryView(outcome: string | null): { label: string; tone: Tone } | null {
+  if (!outcome) return null;
+  return DELIVERY[outcome as DeliveryOutcome] ?? { label: outcome, tone: 'muted' };
+}
+
+export function taskTone(status: string): Tone {
+  return TASK_STATUS[status] ?? 'warn';
+}
+
+export function formatDuration(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined) return '—';
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+  return `${Math.floor(ms / 60_000)}m${Math.round((ms % 60_000) / 1000)}s`;
+}
+
+export function formatTime(ts: string | null | undefined): string {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return ts;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getMonth() + 1}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+const TIMELINE_LABEL: Record<MonitorTimelineItem['kind'], string> = {
+  inbound: '入站',
+  task: '任务',
+  llm: 'LLM 调用',
+  llm_retry: 'LLM 重试',
+  outbound: '出站',
+  receipt: '投递回执',
+};
+
+export function timelineLabel(item: MonitorTimelineItem): string {
+  const base = TIMELINE_LABEL[item.kind] ?? item.kind;
+  if (item.kind === 'task') return `${base} ${item.task_id ?? ''} · ${item.status ?? ''}`.trim();
+  if (item.kind === 'receipt') return `${base} · ${deliveryView(item.outcome ?? null)?.label ?? ''}`;
+  if (item.kind === 'inbound' || item.kind === 'outbound') return `${base} #${item.seq}`;
+  return item.llm_request_id ? `${base} ${item.llm_request_id}` : base;
+}
+
+function show(value: unknown): string {
+  if (value === undefined) return '∅';
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+export function describeKeyChange(change: ConfigKeyChange): string {
+  if (change.secret) return `${change.key}：已修改`;
+  if (change.op === 'add') return `${change.key}：+ ${show(change.new)}`;
+  if (change.op === 'remove') return `${change.key}：- ${show(change.old)}`;
+  return `${change.key}：${show(change.old)} → ${show(change.new)}`;
+}
+
+const FILE_OP: Record<ConfigFileChange['op'], string> = { create: '新建', update: '修改', delete: '删除' };
+
+export function describeFileChange(file: ConfigFileChange): string {
+  const op = FILE_OP[file.op] ?? file.op;
+  if (file.changes) {
+    const more = (file.changed_keys ?? file.changes.length) - file.changes.length;
+    return `${op} ${file.file}（${file.changed_keys ?? file.changes.length} 项${more > 0 ? `，仅列前 ${file.changes.length}` : ''}）`;
+  }
+  const lines = file.op === 'delete' ? '' : ` +${file.lines_added ?? 0}/-${file.lines_removed ?? 0} 行`;
+  return `${op} ${file.file}${lines}${file.sha12 ? ` · ${file.sha12}` : ''}`;
+}

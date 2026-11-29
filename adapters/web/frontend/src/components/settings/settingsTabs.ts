@@ -25,6 +25,7 @@ const ModelSettingsPage = lazyNamed(loadModelPage, 'ModelSettingsPage');
 const ModelHeaderActions = lazyNamed(loadModelPage, 'ModelHeaderActions');
 const MimoAudioSettingsPage = lazyNamed(() => import('./pages/MimoAudioSettingsPage'), 'MimoAudioSettingsPage');
 const UsageSettingsPage = lazyNamed(() => import('./pages/UsageSettingsPage'), 'UsageSettingsPage');
+const MonitorSettingsPage = lazyNamed(() => import('./pages/MonitorSettingsPage'), 'MonitorSettingsPage');
 const SystemSettingsPage = lazyNamed(() => import('./pages/SystemSettingsPage'), 'SystemSettingsPage');
 const ApprovalsSettingsPage = lazyNamed(() => import('./pages/ApprovalsSettingsPage'), 'ApprovalsSettingsPage');
 const AgentsSettingsPage = lazyNamed(() => import('./pages/AgentsSettingsPage'), 'AgentsSettingsPage');
@@ -87,6 +88,7 @@ export const settingsTabs: SettingsTabDefinition[] = ([
   // Symbol icon, explicit order, and contextual right panel. Purpose: future settings
   // navigation remains data-driven through this one registry.
   { id: 'usage', section: 'system', label: '用量', keywords: 'token 计费 定价 费用', icon: 'monitoring', order: 3.5, Page: UsageSettingsPage },
+  { id: 'monitor', section: 'system', label: '监控', keywords: '链路 入站 出站 投递 回执 死信 重试 审计 配置变更', icon: 'hub', order: 3.7, Page: MonitorSettingsPage },
   { id: 'system', section: 'system', label: '系统', keywords: '重启 重载 运行状态 runtime', icon: 'settings_power', order: 4, Page: SystemSettingsPage },
   { id: 'approvals', section: 'chat', label: '审批', icon: 'approval', order: 5, Page: ApprovalsSettingsPage },
   { id: 'agents', section: 'chat', label: '节点', keywords: 'agent node yaml 委派', icon: 'smart_toy', order: 6, Page: AgentsSettingsPage, RightPanel: AgentsSettingsRightPanel },

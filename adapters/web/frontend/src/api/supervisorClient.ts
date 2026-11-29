@@ -130,6 +130,158 @@ export async function updateModelPricing(
   })).json();
 }
 
+// ── Monitor（消息全链路与配置变更，后端从事件日志等现有数据源投影，supervisor/monitor.py）──
+
+export type FlowStatus = 'replied' | 'failed' | 'dead_letter' | 'running' | 'cancelled' | 'no_reply';
+export type DeliveryOutcome = 'sent' | 'retry' | 'dead_letter' | 'unknown';
+
+export interface MonitorFlowSummary {
+  inbound_seq: number;
+  ts: string;
+  session_id: string;
+  channel: string | null;
+  conversation_key: string | null;
+  text: string;
+  status: FlowStatus;
+  delivery: DeliveryOutcome | null;
+  duration_ms: number | null;
+  tasks: number;
+  outbounds: number;
+}
+
+export interface MonitorTask {
+  task_id: string;
+  node_id: string | null;
+  kind: string | null;
+  status: string;
+  caller_task_id: string | null;
+  depth: number;
+  created_at: string | null;
+  updated_at: string | null;
+  duration_ms: number | null;
+  error: string;
+}
+
+export interface MonitorLlmCall {
+  ts: string | null;
+  ok: boolean;
+  task_id: string | null;
+  llm_request_id: string | null;
+  node_id: string | null;
+  provider?: string | null;
+  model?: string | null;
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  cached_prompt_tokens?: number;
+  elapsed_ms?: number;
+  attempt?: number | null;
+  status_code?: number | null;
+  failure_kind?: string | null;
+  delay_sec?: number | null;
+  error?: string | null;
+  /** 有审计记录时为读取链接（用 getLlmAudit 按 llm_request_id 取）。 */
+  audit: string | null;
+}
+
+export interface MonitorReceipt {
+  seq: number;
+  ts: string;
+  outcome: DeliveryOutcome;
+  ambiguous: boolean;
+  attempt: number | null;
+  replay_generation: number | null;
+  error: string;
+}
+
+export interface MonitorOutbound {
+  seq: number;
+  ts: string;
+  task_id: string | null;
+  node_id: string | null;
+  llm_request_id: string | null;
+  text: string;
+  attachments: number;
+  delivery: DeliveryOutcome;
+  receipts: MonitorReceipt[];
+}
+
+export interface MonitorTimelineItem {
+  ts: string | null;
+  kind: 'inbound' | 'task' | 'llm' | 'llm_retry' | 'outbound' | 'receipt';
+  seq?: number;
+  task_id?: string;
+  status?: string;
+  llm_request_id?: string | null;
+  outcome?: DeliveryOutcome;
+}
+
+export interface MonitorFlow {
+  inbound: { seq: number; ts: string; session_id: string; channel: string | null; conversation_key: string | null; text: string; attachments: number };
+  status: FlowStatus;
+  delivery: DeliveryOutcome | null;
+  duration_ms: number | null;
+  tasks: MonitorTask[];
+  llm_calls: MonitorLlmCall[];
+  outbounds: MonitorOutbound[];
+  timeline: MonitorTimelineItem[];
+}
+
+export interface ConfigKeyChange {
+  key: string;
+  op?: 'add' | 'remove';
+  /** 键名像密钥：只记“已修改”，不带值。 */
+  secret?: boolean;
+  old?: unknown;
+  new?: unknown;
+}
+
+export interface ConfigFileChange {
+  file: string;
+  op: 'create' | 'update' | 'delete';
+  changes?: ConfigKeyChange[];
+  changed_keys?: number;
+  lines_added?: number;
+  lines_removed?: number;
+  sha12?: string;
+}
+
+export interface ConfigChange {
+  seq: number;
+  ts: string;
+  actor: string;
+  method: string;
+  path: string;
+  files: ConfigFileChange[];
+}
+
+export interface MonitorPage<T> {
+  items: T[];
+  /** 反向扫描达到事件日志读取上限，更早的记录不在本页。 */
+  truncated: boolean;
+}
+
+function pageQuery(limit: number, beforeSeq?: number): string {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (beforeSeq) params.set('before_seq', String(beforeSeq));
+  return params.toString();
+}
+
+export async function getMonitorFlows(beforeSeq?: number, limit = 20): Promise<MonitorPage<MonitorFlowSummary>> {
+  return (await apiFetch(`/admin/monitor/flows?${pageQuery(limit, beforeSeq)}`)).json();
+}
+
+export async function getMonitorFlow(inboundSeq: number): Promise<MonitorFlow> {
+  return (await apiFetch(`/admin/monitor/flows/${inboundSeq}`)).json();
+}
+
+export async function getLlmAudit(requestId: string): Promise<unknown> {
+  return (await apiFetch(`/admin/monitor/llm-audits/${encodeURIComponent(requestId)}`)).json();
+}
+
+export async function getConfigChanges(beforeSeq?: number, limit = 50): Promise<MonitorPage<ConfigChange>> {
+  return (await apiFetch(`/admin/config/changes?${pageQuery(limit, beforeSeq)}`)).json();
+}
+
 // ── Helper ──
 
 /**

@@ -318,6 +318,55 @@ class EventLog:
             for f, _ in files:
                 f.close()
 
+    def iter_before(
+        self, before_seq: int | None = None, *, max_bytes: int = HISTORY_SCAN_MAX_BYTES,
+    ) -> Iterator[dict[str, Any]]:
+        """按 seq 降序产出 seq < before_seq 的事件（None 表示从最新一条开始）。
+
+        iter_after 的反向对偶（监控与配置变更列表用）：先内存环（含 transient），再从
+        events.jsonl 与 .1 尾部反向逐行读（只含落盘事件），文件读取不超过 max_bytes。
+        读到上限仍未到最旧文件头时抛 EventHistoryGap；读完全部历史则正常结束。
+        """
+        files: list[tuple[Any, int]] = []
+        with self._lock:
+            latest = self._seq
+            memory = list(self._events)
+            for p in (self._path, self._rotated_path):  # 新→旧
+                try:
+                    f = p.open("rb")
+                except FileNotFoundError:
+                    continue
+                f.seek(0, 2)
+                files.append((f, f.tell()))
+        cursor = latest + 1 if before_seq is None else int(before_seq)
+        try:
+            for e in reversed(memory):
+                seq = int(e.get("seq") or 0)
+                if seq < cursor:
+                    cursor = seq
+                    yield e
+            if memory:
+                cursor = min(cursor, int(memory[0].get("seq") or 0))
+            scanned = 0
+            for f, size in files:
+                try:
+                    for _off, line in _reverse_lines(f, size, max_bytes - scanned):
+                        seq = _line_seq(line)
+                        if seq is None or seq >= cursor:
+                            continue
+                        try:
+                            evt = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        cursor = seq
+                        yield evt
+                except _ScanLimit:
+                    raise EventHistoryGap(earliest_seq=cursor, latest_seq=latest) from None
+                scanned += size
+        finally:
+            for f, _ in files:
+                f.close()
+
     def _read_after(
         self, after_seq: int, keep: Callable[[dict[str, Any]], bool], limit: int | None,
     ) -> list[dict[str, Any]]:

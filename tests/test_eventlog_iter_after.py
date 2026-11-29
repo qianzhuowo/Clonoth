@@ -78,3 +78,26 @@ def test_polling_returns_recent_window_when_history_expired(tmp_path: Path) -> N
     assert _seqs(log.list_all_events(after_seq=0)) == [46, 47, 48, 49, 50]
     assert _seqs(log.list_all_events(after_seq=0, limit=2)) == [46, 47]
     assert _seqs(log.list_all_events(after_seq=40, limit=3)) == [41, 42, 43]
+
+def test_iter_before_descends_through_memory_then_files(tmp_path: Path) -> None:
+    path = tmp_path / "events.jsonl"
+    log = EventLog(path, run_id="r")
+    _fill(log, 30)
+    path.rename(tmp_path / "events.jsonl.1")
+    _fill(log, 30)
+    log.append(session_id="s", component="t", type_="stream_delta", transient=True)
+    log._events = log._events[-5:]  # 56..61，61 只在内存
+    assert _seqs(log.iter_before()) == list(range(61, 0, -1))
+    assert _seqs(log.iter_before(20)) == list(range(19, 0, -1))
+
+
+def test_iter_before_scan_limit_reports_gap(tmp_path: Path) -> None:
+    log = EventLog(tmp_path / "events.jsonl", run_id="r")
+    _fill(log, 200, size=1000)
+    log._events = log._events[-5:]
+    seen: list[int] = []
+    with pytest.raises(EventHistoryGap) as exc:
+        for evt in log.iter_before(max_bytes=20_000):
+            seen.append(int(evt["seq"]))
+    assert seen == list(range(200, 200 - len(seen), -1)) and 10 < len(seen) < 200
+    assert exc.value.earliest_seq == seen[-1]

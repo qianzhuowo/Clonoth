@@ -40,13 +40,9 @@ async def get_mimo_audio_config_secret(
 @router.post("/v1/config/mimo-audio", response_model=MimoAudioConfigPublic)
 async def update_mimo_audio_config(
     body: MimoAudioConfigUpdateIn,
-    st: SupervisorState = Depends(get_state),
     cs: ConfigStore = Depends(get_config_store),
 ) -> MimoAudioConfigPublic:
-    out = cs.update_mimo_audio(body)
-    st.eventlog.append(session_id="__system__", component="supervisor", type_="config_updated",
-                       payload={"mimo_audio": out.model_dump(mode="json"), "ts": _now().isoformat()})
-    return out
+    return cs.update_mimo_audio(body)
 
 
 @router.post("/v1/config/reload", response_model=ConfigReloadOut)

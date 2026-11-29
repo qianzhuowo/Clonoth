@@ -10,20 +10,47 @@ system), is flushed and fsynced, gets the target's existing mode (or the
 process umask default for a new file), then ``os.replace`` swaps it in. The
 directory is not fsynced. ``engine/data_cleanup.py`` removes ``.*.tmp`` left
 behind by a killed process.
+
+Because every state write passes here, this is also where configuration
+changes are observed: ``supervisor/config_audit.py`` installs a write observer
+for the duration of an admin write request (``observe_writes``). The observer
+is called before each ``atomic_write_text`` / ``remove_file`` with the target
+path and the new text (``None`` for a removal); it must not raise.
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import os
 import tempfile
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, Callable
 
 import yaml
 
 # Read once at import: os.umask can only be queried by setting it.
 _UMASK = os.umask(0o022)
 os.umask(_UMASK)
+
+WriteObserver = Callable[[Path, "str | None"], None]
+_observer: contextvars.ContextVar[WriteObserver | None] = contextvars.ContextVar(
+    "clonoth_fs_write_observer", default=None,
+)
+
+
+def observe_writes(observer: WriteObserver | None) -> contextvars.Token:
+    """Install ``observer`` for the current context; undo with ``_observer.reset(token)``."""
+    return _observer.set(observer)
+
+
+def reset_observer(token: contextvars.Token) -> None:
+    _observer.reset(token)
+
+
+def _notify(path: Path, text: str | None) -> None:
+    observer = _observer.get()
+    if observer is not None:
+        observer(path, text)
 
 
 def open_temp(path: Path) -> tuple[BinaryIO, Path]:
@@ -61,6 +88,7 @@ def atomic_write_text(path: str | Path, text: str, *, mode: int | None = None) -
     ``mode`` is for secrets (e.g. ``0o600``): the file never exists with a wider mode.
     """
     path = Path(path)
+    _notify(path, text)
     handle, tmp = open_temp(path)
     try:
         handle.write(text.encode("utf-8"))
@@ -80,6 +108,7 @@ def atomic_write_yaml(path: str | Path, obj: Any) -> None:
 
 def remove_file(path: str | Path) -> bool:
     """Delete a state file; returns whether it existed."""
+    _notify(Path(path), None)
     try:
         Path(path).unlink()
     except FileNotFoundError:

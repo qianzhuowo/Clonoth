@@ -20,6 +20,7 @@ from . import (
     events,
     health,
     inbound,
+    monitor,
     plugins,
     remote,
     session_controls,
@@ -48,5 +49,6 @@ CORE_ROUTERS = (
     events.router,
     sessions.router,
     session_controls.router,
+    monitor.router,
     admin_config.router,
 )

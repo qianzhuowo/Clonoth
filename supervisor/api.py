@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from clonoth_runtime import load_runtime_config
 
 from .auth import init_web_auth, install as install_auth
+from .config_audit import ConfigAuditMiddleware
 from .config_store import ConfigStore
 from .local_onnx_tts import LocalOnnxTts, config_from_mapping
 from .panel_auth import PanelAuth
@@ -54,6 +55,8 @@ def create_app(
     # 插件 public 路径）。PanelAuth 先构造，中间件经 app.state.panel_auth 调用它。
     app.state.panel_auth = PanelAuth()
     install_auth(app)
+    # 配置审计在鉴权外层：未通过鉴权的请求得到 401，不产生事件。
+    app.add_middleware(ConfigAuditMiddleware, eventlog=state.eventlog, workspace_root=state.workspace_root)
 
     @app.on_event("startup")
     async def _remote_workers_startup() -> None:

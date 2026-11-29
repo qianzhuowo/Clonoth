@@ -8,7 +8,6 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from engine.node import load_node
 
-from .._helpers import _now
 from ..config_store import ConfigStore
 from ..state import SupervisorState
 from ..types import (
@@ -38,11 +37,6 @@ def _config_call(fn: Any, *args: Any, **kwargs: Any) -> Any:
         raise HTTPException(status_code=400, detail=str(e))
 
 
-def _log_channel_change(st: SupervisorState, what: str) -> None:
-    st.eventlog.append(session_id="__system__", component="supervisor", type_="config_updated",
-                       payload={"channels": what, "ts": _now().isoformat()})
-
-
 @router.get("/v1/config/channels")
 async def get_channels(cs: ConfigStore = Depends(get_config_store)) -> dict[str, Any]:
     return _channels_out(cs.get_channels_public())
@@ -53,13 +47,11 @@ async def upsert_channel(
     channel_id: str,
     body: ChannelUpdateIn,
     cs: ConfigStore = Depends(get_config_store),
-    st: SupervisorState = Depends(get_state),
 ) -> dict[str, Any]:
     from providers import registry as provider_registry
     if body.type is not None and body.type.strip().lower() not in provider_registry.list():
         raise HTTPException(status_code=400, detail=f"未知类型 '{body.type}'，可选：{provider_registry.list()}")
     out = _config_call(cs.upsert_channel, channel_id, **body.model_dump())
-    _log_channel_change(st, f"upsert {channel_id}")
     return _channels_out(out)
 
 
@@ -67,10 +59,8 @@ async def upsert_channel(
 async def delete_channel(
     channel_id: str,
     cs: ConfigStore = Depends(get_config_store),
-    st: SupervisorState = Depends(get_state),
 ) -> dict[str, Any]:
     out = _config_call(cs.delete_channel, channel_id)
-    _log_channel_change(st, f"delete {channel_id}")
     return _channels_out(out)
 
 
@@ -78,11 +68,9 @@ async def delete_channel(
 async def set_main_model(
     body: MainModelIn,
     cs: ConfigStore = Depends(get_config_store),
-    st: SupervisorState = Depends(get_state),
 ) -> dict[str, Any]:
     """Change the main model (used by !model / /切换模型)."""
     cid = _config_call(cs.set_main_model, body.model)
-    _log_channel_change(st, f"model {cid} -> {body.model}")
     return {"channel": cid, "model": body.model.strip()}
 
 
@@ -131,10 +119,8 @@ async def update_fallbacks(
     role: str,
     body: FallbacksUpdateIn,
     cs: ConfigStore = Depends(get_config_store),
-    st: SupervisorState = Depends(get_state),
 ) -> dict[str, Any]:
     out = _config_call(cs.update_fallbacks, role, body.fallbacks)
-    _log_channel_change(st, f"fallbacks {role}")
     return _channels_out(out)
 
 
@@ -157,5 +143,4 @@ async def update_node_model(
     if node is None or node.type != "ai":
         raise HTTPException(status_code=404, detail=f"不是 AI 节点：{node_id}")
     out = _config_call(cs.update_node_model, node_id, channel=body.channel, model=body.model)
-    _log_channel_change(st, f"node {node_id}")
     return out

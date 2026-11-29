@@ -71,39 +71,46 @@ def init_web_auth(data_dir: Path) -> None:
         print("[admin] Web JWT 不可用 (缺少 bcrypt/PyJWT)，仅使用 admin token", flush=True)
 
 
-def verify_admin_token(request: Request) -> None:
-    """Dual-mode auth: try JWT first, then fall back to admin token.
+def _credential_actor(request: Request) -> str | None:
+    """Who the request's credential belongs to, or None when it carries none valid.
 
-    This lets the Web UI use JWT while machine clients (engine, SDK, bots)
-    continue to use the static admin token.
+    Dual-mode: JWT first (``web:<sub>``), then the static admin token (``token``),
+    so the Web UI uses JWT while machine clients (engine, SDK, bots) keep the token.
     """
     auth = request.headers.get("Authorization", "")
     bearer_value = auth[7:].strip() if auth.startswith("Bearer ") else ""
 
-    # 1) Try JWT if web_auth is configured
     wa = get_web_auth()
     if wa and wa.available and wa.setup_completed and bearer_value:
         payload = wa.verify_jwt(bearer_value)
         if payload is not None:
-            return  # JWT valid
+            return f"web:{payload.get('sub') or ''}"
 
-    # 2) Fall back to admin token
     token = get_admin_token()
-    if bearer_value == token:
-        return
-    if request.query_params.get("token") == token:
-        return
+    if bearer_value == token or request.query_params.get("token") == token:
+        return "token"
+    return None
 
-    raise HTTPException(status_code=401, detail="Unauthorized")
+
+def verify_admin_token(request: Request) -> None:
+    """Raise 401 unless the request carries a valid JWT or admin token."""
+    if _credential_actor(request) is None:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+def request_actor(request: Request) -> str:
+    """Audit identity: ``web:<user>`` (JWT), ``token`` (admin token), ``panel`` (plugin panel cookie)."""
+    actor = _credential_actor(request)
+    if actor is not None:
+        return actor
+    if request.app.state.panel_auth.permits(request):
+        return "panel"
+    return "anonymous"
 
 
 def is_authenticated(request: Request) -> bool:
     """Same decision as the middleware for a non-exempt /v1/ request."""
-    try:
-        verify_admin_token(request)
-        return True
-    except HTTPException:
-        return request.app.state.panel_auth.permits(request)
+    return _credential_actor(request) is not None or request.app.state.panel_auth.permits(request)
 
 
 async def verify_ws(websocket: WebSocket) -> bool:

@@ -16,6 +16,7 @@
    }
   ],
   "middleware": [
+   "ConfigAuditMiddleware",
    "BaseHTTPMiddleware"
   ],
   "plugin_routes": [
@@ -137,6 +138,16 @@
     "name": "all_tool_names",
     "path": "/v1/admin/config/all-tool-names",
     "response_model": "list[str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "config_changes",
+    "path": "/v1/admin/config/changes",
+    "response_model": "dict[str, typing.Any]"
    },
    {
     "auth": "admin",
@@ -1373,6 +1384,7 @@
    }
   ],
   "middleware": [
+   "ConfigAuditMiddleware",
    "BaseHTTPMiddleware"
   ],
   "plugin_routes": [
@@ -1514,6 +1526,16 @@
     "name": "all_tool_names",
     "path": "/v1/admin/config/all-tool-names",
     "response_model": "list[str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "config_changes",
+    "path": "/v1/admin/config/changes",
+    "response_model": "dict[str, typing.Any]"
    },
    {
     "auth": "admin",
@@ -2767,6 +2789,7 @@
    }
   ],
   "middleware": [
+   "ConfigAuditMiddleware",
    "BaseHTTPMiddleware"
   ],
   "plugin_routes": [
@@ -2905,6 +2928,16 @@
     "name": "all_tool_names",
     "path": "/v1/admin/config/all-tool-names",
     "response_model": "list[str]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "config_changes",
+    "path": "/v1/admin/config/changes",
+    "response_model": "dict[str, typing.Any]"
    },
    {
     "auth": "admin",

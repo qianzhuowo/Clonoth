@@ -458,10 +458,12 @@ class OutboundStore:
                 )
             if record.status == "delivering" and record.lease_until > time.time():
                 raise OutboundOwnershipError(f"cannot force replay active delivery: {record.key}")
+            # 重投从现在重新计等待时间：否则超过 outbound_max_pending_age 的旧回复会被 expire_pending
+            # 立刻重新转成死信，/重发 只得到一条死信提示。
             self._db.execute(
                 """UPDATE outbound SET status='pending',owner='',lease_until=0,next_retry=0,
-                last_error='',replay_generation=replay_generation+1 WHERE key=?""",
-                (record.key,),
+                last_error='',received_at=?,replay_generation=replay_generation+1 WHERE key=?""",
+                (time.time(), record.key),
             )
             row = self._db.execute("SELECT * FROM outbound WHERE key=?", (record.key,)).fetchone()
         return self._record(row)

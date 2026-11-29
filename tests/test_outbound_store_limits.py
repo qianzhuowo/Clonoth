@@ -78,3 +78,18 @@ def test_router_expiry_runs_dead_letter_callback(tmp_path: Path) -> None:
     asyncio.run(router._expire_overage_outbound(now=3601))
     assert calls == [("qq_group:1", "outbound_message")]
     assert [r.seq for r in router._outbound_store.dead_letters()] == [7]
+
+
+def test_force_replay_restarts_pending_age(tmp_path: Path) -> None:
+    """/重发 重投超过 max_pending_age 的旧回复：从重投时刻重新计时，不能立刻又转成死信。"""
+    import time as _time
+
+    store = OutboundStore(tmp_path / "o.sqlite3")
+    old = _enqueue(store, 1, received_at=1000)
+    store._db.execute("UPDATE outbound SET status='dead_letter' WHERE key=?", (old.key,))
+
+    replayed = store.force_replay(event_id=old.event_id, seq=old.seq, record_type=old.record_type)
+
+    assert replayed.status == "pending" and replayed.received_at >= _time.time() - 5
+    assert store.expire_pending(max_age=3600) == []
+    assert _status(store) == {1: "pending"}

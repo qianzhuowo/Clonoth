@@ -100,7 +100,7 @@ Inbound message → Supervisor creates Task → Engine executes Node → Tool ca
 | `engine/conversation_store.py` | Conversation JSONL read/write |
 | `engine/hooks/registry.py` | Hook registration and dispatch |
 | `engine/inference/llm_call.py` | Unified LLM call with retry (fallback via `engine/builtin/fallback_provider.py`) |
-| `clonoth_channels.py` | Channel scheme: channels, role slots, node models, fallbacks |
+| `clonoth_channels.py` | Channel scheme: channels, role slots, node models, per-role fallbacks (main / image / image_gpt) |
 | `config/nodes/*.yaml` | Node definitions (model, tools, personality) |
 | `data/config.yaml` | Runtime configuration |
 | `data/policy.yaml` | Approval and security policies |

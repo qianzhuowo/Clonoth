@@ -1,6 +1,7 @@
 // [2026-05-16] Real Supervisor API client — zero mock.
 import type { NodeDef, SupervisorEvent } from '../types';
 import { API, LONG_TIMEOUT_MS, fetchWithDeadline, type DeadlineInit } from './core';
+import { takeWebReceipt } from './webDeliveryReceipt';
 import { EventChunkAssembler, type EventChunkFrame } from './wsChunks';
 
 export type UsageRange = 'today' | '7d' | '30d' | 'all';
@@ -133,7 +134,8 @@ export async function updateModelPricing(
 // ── Monitor（消息全链路与配置变更，后端从事件日志等现有数据源投影，supervisor/monitor.py）──
 
 export type FlowStatus = 'replied' | 'failed' | 'dead_letter' | 'running' | 'cancelled' | 'no_reply';
-export type DeliveryOutcome = 'sent' | 'retry' | 'dead_letter' | 'unknown';
+/** not_applicable：该会话所在渠道没有投递回执机制（如 cli）。 */
+export type DeliveryOutcome = 'sent' | 'retry' | 'dead_letter' | 'unknown' | 'not_applicable';
 
 export interface MonitorFlowSummary {
   inbound_seq: number;
@@ -141,7 +143,10 @@ export interface MonitorFlowSummary {
   session_id: string;
   channel: string | null;
   conversation_key: string | null;
+  /** 用户原话（适配器的 display_text，缺省为 text），截断。 */
   text: string;
+  /** 该链路最后一条出站的文本摘要。 */
+  reply: string;
   status: FlowStatus;
   delivery: DeliveryOutcome | null;
   duration_ms: number | null;
@@ -216,7 +221,8 @@ export interface MonitorTimelineItem {
 }
 
 export interface MonitorFlow {
-  inbound: { seq: number; ts: string; session_id: string; channel: string | null; conversation_key: string | null; text: string; attachments: number };
+  /** text 为用户原话（完整）；context_text 为模型收到的完整文本（适配器拼了上下文时才有）。 */
+  inbound: { seq: number; ts: string; session_id: string; channel: string | null; conversation_key: string | null; text: string; context_text?: string; attachments: number };
   status: FlowStatus;
   delivery: DeliveryOutcome | null;
   duration_ms: number | null;
@@ -256,8 +262,8 @@ export interface ConfigChange {
 
 export interface MonitorPage<T> {
   items: T[];
-  /** 反向扫描达到事件日志读取上限，更早的记录不在本页。 */
-  truncated: boolean;
+  /** 续读游标（作为下一页的 before_seq）；null 表示已读到最早的轮转文件。 */
+  next_before_seq: number | null;
 }
 
 function pageQuery(limit: number, beforeSeq?: number): string {
@@ -536,6 +542,7 @@ export function connectGlobalWS(
         return;
       }
       onEvent(data as SupervisorEvent);
+      reportWebDelivery(data as SupervisorEvent);
     } catch {
       // [2026-06-03] Why: the global stream is append-only and should tolerate
       // malformed frames. How: ignore the bad frame only. Purpose: one malformed
@@ -559,6 +566,17 @@ export function connectGlobalWS(
     // Purpose: the store has one recovery path for long-lived global realtime.
     ws.close();
   };
+}
+
+/** Web 渠道回执（见 webDeliveryReceipt.ts）；尽力而为，失败不影响页面。 */
+function reportWebDelivery(event: SupervisorEvent): void {
+  const receipt = takeWebReceipt(event);
+  if (!receipt) return;
+  void _fetch(`/sessions/${encodeURIComponent(receipt.sessionId)}/events`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'delivery_receipt', payload: receipt.payload }),
+  }).catch(() => undefined);
 }
 
 export function disconnectGlobalWS(): void {

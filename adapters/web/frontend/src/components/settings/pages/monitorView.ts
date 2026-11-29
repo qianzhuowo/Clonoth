@@ -24,6 +24,7 @@ const DELIVERY: Record<DeliveryOutcome, { label: string; tone: Tone }> = {
   retry: { label: '重试中', tone: 'warn' },
   dead_letter: { label: '死信', tone: 'bad' },
   unknown: { label: '无回执', tone: 'muted' },
+  not_applicable: { label: '不适用', tone: 'muted' },
 };
 
 const TASK_STATUS: Record<string, Tone> = { completed: 'ok', failed: 'bad', cancelled: 'muted' };
@@ -39,6 +40,12 @@ export function deliveryView(outcome: string | null): { label: string; tone: Ton
 
 export function taskTone(status: string): Tone {
   return TASK_STATUS[status] ?? 'warn';
+}
+
+/** 列表底部：还有更早历史时给“加载更多/继续向前查找”，读到最早的轮转文件才说到头。 */
+export function pagerView(count: number, next: number | null): { more: boolean; label: string } {
+  if (next === null) return { more: false, label: count ? '已到最早记录' : '暂无记录' };
+  return { more: true, label: count ? '加载更多' : `本次未找到，继续向前查找（#${next} 之前）` };
 }
 
 export function formatDuration(ms: number | null | undefined): string {

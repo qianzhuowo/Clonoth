@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import * as supervisorClient from '../../../api/supervisorClient';
-import type { ConfigChange, MonitorFlow, MonitorFlowSummary, MonitorPage } from '../../../api/supervisorClient';
+import type { MonitorFlow, MonitorPage } from '../../../api/supervisorClient';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { errorText, notify } from '../../../store/toastStore';
 import { Modal } from '../../common/Modal';
 import {
   TONE_CLASS, deliveryView, describeFileChange, describeKeyChange, flowStatusView, formatDuration, formatTime,
-  taskTone, timelineLabel, type Tone,
+  pagerView, taskTone, timelineLabel, type Tone,
 } from './monitorView';
 import { AuthRequired, Card, PageHeader } from './settingsPagePrimitives';
 
@@ -20,39 +20,45 @@ function Badge({ label, tone }: { label: string; tone: Tone }) {
   return <span className={`inline-block border px-1.5 py-0.5 font-mono text-[0.65rem] ${TONE_CLASS[tone]}`}>{label}</span>;
 }
 
-function TruncatedNote({ show }: { show: boolean }) {
-  if (!show) return null;
-  return <p className="mt-3 font-mono text-[0.65rem] text-[var(--duties-tertiary)]">已到事件日志可扫描范围，更早的记录不再列出。</p>;
-}
+/** 一次点击最多连续请求几页：每页后端只扫有限字节，没找到记录时自动接着往前扫。 */
+const AUTO_SCAN_ROUNDS = 8;
 
-/** 分页列表：首屏 + “加载更多”（before_seq），刷新时从最新重读。 */
-function usePaged<T>(load: (beforeSeq?: number) => Promise<MonitorPage<T>>, seqOf: (item: T) => number, enabled: boolean) {
+/** 分页列表：首屏 + 续读游标 next_before_seq（跨轮转文件），刷新时从最新重读。 */
+function usePaged<T>(load: (beforeSeq?: number) => Promise<MonitorPage<T>>, enabled: boolean) {
   const [items, setItems] = useState<T[]>([]);
-  const [truncated, setTruncated] = useState(false);
+  const [next, setNext] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const fetchPage = useCallback(async (more: boolean) => {
     setLoading(true);
     setError('');
     try {
-      const last = more ? items[items.length - 1] : undefined;
-      const page = await load(last ? seqOf(last) : undefined);
-      setItems(current => (more ? [...current, ...page.items] : page.items));
-      setTruncated(page.truncated);
-      return page;
+      let cursor = more ? next ?? undefined : undefined;
+      const found: T[] = [];
+      for (let round = 0; round < AUTO_SCAN_ROUNDS; round += 1) {
+        const page = await load(cursor);
+        found.push(...page.items);
+        cursor = page.next_before_seq ?? undefined;
+        if (found.length > 0 || cursor === undefined) break;
+      }
+      setItems(current => (more ? [...current, ...found] : found));
+      setNext(cursor ?? null);
     } catch (cause) {
       setError(errorText(cause, '未知错误'));
-      return null;
     } finally {
       setLoading(false);
     }
-  }, [items, load, seqOf]);
+  }, [next, load]);
   useEffect(() => { if (enabled) void fetchPage(false); }, [enabled]); // eslint-disable-line react-hooks/exhaustive-deps
-  return { items, truncated, loading, error, fetchPage };
+  return { items, next, loading, error, fetchPage };
 }
 
-const flowSeq = (item: MonitorFlowSummary) => item.inbound_seq;
-const changeSeq = (item: ConfigChange) => item.seq;
+function PagerFooter({ paged }: { paged: { items: unknown[]; next: number | null; loading: boolean; fetchPage: (more: boolean) => Promise<void> } }) {
+  if (paged.loading && paged.items.length === 0) return null;
+  const view = pagerView(paged.items.length, paged.next);
+  if (!view.more) return <p className="mt-3 font-mono text-[0.65rem] text-[var(--duties-tertiary)]">{view.label}</p>;
+  return <button type="button" className={`${buttonClass} mt-3`} disabled={paged.loading} onClick={() => void paged.fetchPage(true)}>{paged.loading ? '查找中…' : view.label}</button>;
+}
 const loadFlows = (beforeSeq?: number) => supervisorClient.getMonitorFlows(beforeSeq);
 const loadChanges = (beforeSeq?: number) => supervisorClient.getConfigChanges(beforeSeq);
 
@@ -62,6 +68,10 @@ function FlowDetail({ flow, onAudit }: { flow: MonitorFlow; onAudit: (requestId:
     <div>
       <div className="flex flex-wrap items-center gap-2"><Badge {...status} /><span className="font-mono text-xs text-[var(--duties-secondary)]">#{flow.inbound.seq} · {flow.inbound.channel || '—'} · {formatDuration(flow.duration_ms)}</span></div>
       <p className="mt-2 whitespace-pre-wrap break-words text-sm">{flow.inbound.text || '（无文本）'}</p>
+      {flow.inbound.context_text && <details className="mt-2 text-xs">
+        <summary className="cursor-pointer font-mono text-[var(--duties-secondary)]">模型收到的完整文本（含适配器上下文）</summary>
+        <pre className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono text-[0.65rem] text-[var(--duties-secondary)]">{flow.inbound.context_text}</pre>
+      </details>}
       <p className="mt-1 font-mono text-[0.65rem] text-[var(--duties-tertiary)]">{flow.inbound.session_id}{flow.inbound.conversation_key ? ` · ${flow.inbound.conversation_key}` : ''}</p>
     </div>
 
@@ -114,7 +124,7 @@ function FlowDetail({ flow, onAudit }: { flow: MonitorFlow; onAudit: (requestId:
 }
 
 function FlowsView({ adminToken }: { adminToken: string }) {
-  const flows = usePaged(loadFlows, flowSeq, Boolean(adminToken));
+  const flows = usePaged(loadFlows, Boolean(adminToken));
   const [selected, setSelected] = useState<number | null>(null);
   const [flow, setFlow] = useState<MonitorFlow | null>(null);
   const [detailError, setDetailError] = useState('');
@@ -167,12 +177,12 @@ function FlowsView({ adminToken }: { adminToken: string }) {
               <button type="button" className={`w-full px-2 py-2 text-left hover:bg-[var(--duties-muted)] ${selected === item.inbound_seq ? 'bg-[var(--duties-muted)]' : ''}`} onClick={() => void openFlow(item.inbound_seq)}>
                 <div className="flex flex-wrap items-center gap-1.5"><Badge {...status} />{delivery && item.status !== 'dead_letter' && <Badge {...delivery} />}<span className="font-mono text-[0.65rem] text-[var(--duties-tertiary)]">{formatTime(item.ts)} · {item.channel || '—'} · {formatDuration(item.duration_ms)}</span></div>
                 <p className="mt-1 truncate text-xs">{item.text || '（无文本）'}</p>
+                {item.reply && <p className="mt-0.5 truncate text-xs text-[var(--duties-secondary)]">↳ {item.reply}</p>}
               </button>
             </li>;
           })}
         </ul>}
-        {!flows.truncated && flows.items.length > 0 && <button type="button" className={`${buttonClass} mt-3`} disabled={flows.loading} onClick={() => void flows.fetchPage(true)}>加载更多</button>}
-        <TruncatedNote show={flows.truncated} />
+        <PagerFooter paged={flows} />
       </Card>
       <Card title="链路详情">
         {detailError ? <p className="text-sm text-[var(--duties-danger)]">{detailError}</p>
@@ -187,7 +197,7 @@ function FlowsView({ adminToken }: { adminToken: string }) {
 }
 
 function ChangesView({ adminToken }: { adminToken: string }) {
-  const changes = usePaged(loadChanges, changeSeq, Boolean(adminToken));
+  const changes = usePaged(loadChanges, Boolean(adminToken));
   return <Card title="配置变更" description="每次成功的配置写入一条：谁、哪个接口、改了哪些键。密钥只记“已修改”，代码与文档类文件只记行数与指纹。">
     <div className="mb-3"><button type="button" className={buttonClass} disabled={changes.loading} onClick={() => void changes.fetchPage(false)}>{changes.loading ? '刷新中…' : '刷新'}</button></div>
     {changes.error && <p role="alert" className="mb-3 border border-[var(--duties-danger)]/40 p-3 text-sm text-[var(--duties-danger)]">变更加载失败：{changes.error}</p>}
@@ -200,8 +210,7 @@ function ChangesView({ adminToken }: { adminToken: string }) {
         </div>)}
       </li>)}
     </ul>}
-    {!changes.truncated && changes.items.length > 0 && <button type="button" className={`${buttonClass} mt-3`} disabled={changes.loading} onClick={() => void changes.fetchPage(true)}>加载更多</button>}
-    <TruncatedNote show={changes.truncated} />
+    <PagerFooter paged={changes} />
   </Card>;
 }
 

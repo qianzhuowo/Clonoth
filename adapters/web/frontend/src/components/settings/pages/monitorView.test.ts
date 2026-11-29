@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { deliveryView, describeFileChange, describeKeyChange, flowStatusView, formatDuration, timelineLabel } from './monitorView';
+import { deliveryView, describeFileChange, describeKeyChange, flowStatusView, formatDuration, pagerView, timelineLabel } from './monitorView';
 
 describe('monitorView', () => {
   it('maps flow and delivery states to label and tone', () => {
@@ -9,6 +9,7 @@ describe('monitorView', () => {
     expect(flowStatusView('weird')).toEqual({ label: 'weird', tone: 'muted' });
     expect(deliveryView(null)).toBeNull();
     expect(deliveryView('unknown')?.label).toBe('无回执');
+    expect(deliveryView('not_applicable')?.label).toBe('不适用');
   });
 
   it('never shows a secret value and keeps add/remove/update distinct', () => {
@@ -23,6 +24,12 @@ describe('monitorView', () => {
       .toBe('修改 tools/a.py +3/-1 行 · abc');
     expect(describeFileChange({ file: 'config/runtime.yaml', op: 'update', changes: [{ key: 'a', old: 1, new: 2 }], changed_keys: 41 }))
       .toBe('修改 config/runtime.yaml（41 项，仅列前 1）');
+  });
+
+  it('only says the list ended when the oldest history was reached', () => {
+    expect(pagerView(3, null)).toEqual({ more: false, label: '已到最早记录' });
+    expect(pagerView(0, 812).more).toBe(true);
+    expect(pagerView(5, 812)).toEqual({ more: true, label: '加载更多' });
   });
 
   it('formats durations and timeline labels', () => {

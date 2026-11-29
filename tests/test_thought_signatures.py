@@ -18,17 +18,18 @@ import pytest
 from engine.conversation_store import ConversationStore, Message
 from engine.inference import llm_call
 from engine.inference.loop_state import _LoopState
-from engine.inference.thought_signatures import SKIP_SIGNATURE, strip_message, strip_thought_signatures
+from engine.inference.thought_signatures import strip_message, strip_thought_signatures
 from engine.runner import _message_to_history_dict
 from engine.signals.bus import SignalBus
-from providers.base import ProviderResponse
+from providers.base import SKIP_THOUGHT_SIGNATURE as SKIP_SIGNATURE, ProviderResponse
 from providers.failure import classify
 from providers.gemini import GeminiProvider
 from providers.openai import OpenAIProvider
 
-REAL_SIG = "CsYBAXLI2nwRealLookingSignature0123456789abcdefABCDEF+/=="
+REAL_SIG = "CsYBAXLI2nwRealLookingSignature0123456789abcdefABCDEF" * 4
 # Gateways sometimes hand out a fake signature: base64 of a UUID.
-FAKE_SIG = base64.b64encode(str(uuid.UUID(int=7)).encode()).decode()
+FAKE_SIG = base64.b64encode(str(uuid.UUID(int=7)).encode()).decode().rstrip("=")
+_SIG_WORDS = ("thought_signature", "thoughtSignature", "__thought__")
 OPENAI_SIG_ERROR = "Corrupted thought signature."
 GEMINI_SIG_ERROR = json.dumps({"error": {
     "code": 400, "message": "Unable to submit request because Thought signature is not valid.",
@@ -44,6 +45,9 @@ GEMINI_SIG_ERROR = json.dumps({"error": {
     (400, OPENAI_SIG_ERROR),
     (400, "Gemini error 400 INVALID_ARGUMENT: reason INVALID_THOUGHT_SIGNATURE"),
     (400, GEMINI_SIG_ERROR),
+    (400, "litellm.BadRequestError: VertexAIException BadRequestError - {\"error\": {\"code\": 400, "
+          "\"message\": \"Corrupted thought signature.\", \"status\": \"INVALID_ARGUMENT\", "
+          "\"details\": [{\"reason\": \"INVALID_THOUGHT_SIGNATURE\"}]}}"),
     (200, "Current provider response failed: Corrupted thought signature."),
 ])
 def test_signature_errors_classify_as_bad_signature(status, error):
@@ -61,12 +65,15 @@ def test_other_400_stays_invalid_request():
 # ---------------------------------------------------------------------------
 
 def _history(sig=REAL_SIG, channel="ch", model="m"):
-    call_id = f"call_1__thought__{sig.replace('+', '_').replace('/', '_').replace('=', '_')}"
+    # As Gemini behind LiteLLM returns it: the signature in the id suffix,
+    # extra_content, provider_specific_fields and on the message itself.
+    call_id = f"call_1764300000__thought__{sig}"
     return [
         {"role": "user", "content": "run it"},
-        {"role": "assistant", "content": "ok", "tool_calls": [
+        {"role": "assistant", "content": "ok", "thoughtSignature": sig, "tool_calls": [
             {"id": call_id, "name": "bash", "arguments": {"cmd": "ls"},
-             "extra_content": {"google": {"thought_signature": sig}}},
+             "extra_content": {"google": {"thoughtSignature": sig}},
+             "provider_specific_fields": {"thought_signature": sig}},
         ], "_meta": {"channel": channel, "model": model, "metadata": {"gemini": {"raw_parts": [
             {"functionCall": {"name": "bash", "args": {"cmd": "ls"}}, "thoughtSignature": sig},
             {"text": "ok", "thoughtSignature": sig},
@@ -81,12 +88,11 @@ def test_strip_covers_every_signature_position(sig):
     msgs = _history(sig)
     out, removed = strip_thought_signatures(msgs)
     raw = json.dumps(out)
-    assert sig not in raw and "__thought__" not in raw
-    # extra_content, the id pair, two raw parts
-    assert removed == 5
+    assert sig not in raw and not any(w in raw for w in _SIG_WORDS)
+    # message field, extra_content, provider_specific_fields, the id pair, two raw parts
+    assert removed == 7
     tc = out[1]["tool_calls"][0]
-    assert tc["id"] == "call_1" and out[2]["tool_call_id"] == "call_1"
-    assert tc["extra_content"] == {"google": {"thought_signature": SKIP_SIGNATURE}}
+    assert set(tc) == {"id", "name", "arguments"} and "thoughtSignature" not in out[1]
     assert out[1]["_meta"]["metadata"]["gemini"]["raw_parts"] == [
         {"functionCall": {"name": "bash", "args": {"cmd": "ls"}}}, {"text": "ok"}]
     # Content untouched, input not mutated, unchanged messages reused.
@@ -102,6 +108,30 @@ def test_strip_stored_rows_and_legacy_parts():
         "metadata": {"legacy": {"raw_parts": [{"text": "", "thoughtSignature": "s2"}]}}}}
     out, removed = strip_message(row)
     assert removed == 2 and "thoughtSignature" not in json.dumps(out)
+
+
+def test_thought_id_suffix_is_cut_on_call_and_result_alike():
+    long_id = "call_1764300000__thought__" + "A" * 220
+    assert len(long_id) > 240
+    msgs = [
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": long_id, "type": "function", "function": {"name": "f", "arguments": "{}"}},
+            {"id": "call_plain", "type": "function", "function": {"name": "g", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": long_id, "content": "r1"},
+        {"role": "tool", "tool_call_id": "call_plain", "content": "r2"},
+    ]
+    out, removed = strip_thought_signatures(msgs)
+    assert [tc["id"] for tc in out[0]["tool_calls"]] == ["call_1764300000", "call_plain"]
+    assert [m["tool_call_id"] for m in out[1:]] == ["call_1764300000", "call_plain"]
+    assert removed == 2 and out[2] is msgs[2]
+
+
+def test_raw_gemini_function_ids_are_cut_too():
+    msg = {"role": "assistant", "content": "", "_meta": {"metadata": {"gemini": {"raw_parts": [
+        {"functionCall": {"id": "c1__thought__x", "name": "f", "args": {}}}]}}}}
+    out, removed = strip_message(msg)
+    assert removed == 1
+    assert out["_meta"]["metadata"]["gemini"]["raw_parts"][0]["functionCall"]["id"] == "c1"
 
 
 def test_id_that_is_only_a_signature_gets_a_stable_replacement():
@@ -215,15 +245,20 @@ def test_signature_error_resends_once_without_signatures(tmp_path, signals):
 
     resp, ls = run(up, fn)
     assert resp.ok and resp.text == "done" and len(up.bodies) == 2
-    assert REAL_SIG.split("+")[0] in up.bodies[0] and "__thought__" in up.bodies[0]
-    assert REAL_SIG.split("+")[0] not in up.bodies[1] and "__thought__" not in up.bodies[1]
-    assert SKIP_SIGNATURE in up.bodies[1]
+    assert REAL_SIG in up.bodies[0] and "call_1764300000__thought__" in up.bodies[0]
+    # Clean id, no signature field of any kind (what the gateway accepts).
+    assert REAL_SIG not in up.bodies[1] and not any(w in up.bodies[1] for w in _SIG_WORDS)
+    assert SKIP_SIGNATURE not in up.bodies[1]
+    sent = json.loads(up.bodies[1])["messages"]
+    assert [tc["id"] for m in sent for tc in m.get("tool_calls") or []] == ["call_1764300000"]
+    assert [m["tool_call_id"] for m in sent if m["role"] == "tool"] == ["call_1764300000"]
     # The task's history is clean for its next steps; no ordinary retry was used.
     assert strip_thought_signatures(ls.messages)[1] == 0
     assert not [s for s in signals if s.name == "llm.retry"]
     [sig] = [s for s in signals if s.name == "llm.signature.stripped"]
     assert sig.payload["session_id"] == "s1" and sig.payload["request_removed"] >= 3
-    assert sig.payload["history_removed"] == 5
+    # Stored rows have no message-level signature field (Message keeps known keys only).
+    assert sig.payload["history_removed"] == 6
     assert REAL_SIG not in json.dumps(sig.payload)
 
 
@@ -233,7 +268,7 @@ def test_stored_history_is_clean_for_the_next_turn(tmp_path, signals):
     run(Upstream(OPENAI_SIG_400, OPENAI_OK), lambda http: llm_call._call_llm_with_retry(
         make_state(tmp_path, openai_provider(http), _history(), store), 0))
     raw = (tmp_path / "conversations" / "s1.jsonl").read_text(encoding="utf-8")
-    assert REAL_SIG not in raw and "__thought__" not in raw
+    assert REAL_SIG not in raw and not any(w in raw for w in _SIG_WORDS)
     assert [json.loads(line)["content"] for line in raw.splitlines()] == [m["content"] for m in msgs]
 
     # Next turn: history reloaded from the store goes out without signatures, first try.
@@ -243,7 +278,7 @@ def test_stored_history_is_clean_for_the_next_turn(tmp_path, signals):
     resp = run(up, lambda http: llm_call._call_llm_with_retry(
         make_state(tmp_path, openai_provider(http), history, fresh), 0))
     assert resp.ok and len(up.bodies) == 1
-    assert REAL_SIG.split("+")[0] not in up.bodies[0] and "__thought__" not in up.bodies[0]
+    assert REAL_SIG not in up.bodies[0] and not any(w in up.bodies[0] for w in _SIG_WORDS)
 
 
 def test_still_failing_after_strip_goes_to_fallback_without_signatures(tmp_path, signals):
@@ -263,7 +298,9 @@ def test_still_failing_after_strip_goes_to_fallback_without_signatures(tmp_path,
     assert (f.kind, f.try_next) == ("bad_signature", True)
     assert second.ok and second.text == "from backup" and len(up.bodies) == 3
     backup_body = up.bodies[2]
-    assert REAL_SIG.split("+")[0] not in backup_body and "__thought__" not in backup_body
+    assert REAL_SIG not in backup_body and "__thought__" not in backup_body
+    # Only the Gemini provider's own bypass value remains on the replayed call.
+    assert backup_body.count("thoughtSignature") == backup_body.count(SKIP_SIGNATURE) == 1
 
 
 def test_gemini_native_signature_error_uses_the_same_path(tmp_path, signals):
@@ -277,8 +314,8 @@ def test_gemini_native_signature_error_uses_the_same_path(tmp_path, signals):
 
     resp = run(up, fn)
     assert resp.ok and len(up.bodies) == 2
-    assert REAL_SIG.split("+")[0] in up.bodies[0]
-    assert REAL_SIG.split("+")[0] not in up.bodies[1]
+    assert REAL_SIG in up.bodies[0]
+    assert REAL_SIG not in up.bodies[1]
     # The provider marks the replayed function call with Gemini's bypass value.
     assert SKIP_SIGNATURE in up.bodies[1]
     assert [s.name for s in signals].count("llm.signature.stripped") == 1

@@ -29,7 +29,7 @@ from .loop_state import _LoopState, _persist_ctx, _short
 # message_to_llm 反序列化：在发送 LLM 前做格式转换（role 修正 + 内部字段剥离）
 from .tool_format import build_llm_messages, sanitize_control_tool_history
 from ..hooks import HookContext, hook_registry
-from ..context_window import meter, request_view
+from ..context_window import meter, readback, request_view
 # Phase 1: Signal System — 引入信号总线，用于 LLM 调用的可观测性
 # 在 while True 循环前发射 llm.call.start，在 return resp 前发射 llm.call.end，
 # 在重试路径发射 llm.retry，在不可重试失败时发射 llm.error。
@@ -50,9 +50,7 @@ async def _strip_stored_signatures(ls: _LoopState) -> tuple[list[str], int]:
     """Strip thought signatures from the persisted history this task replays:
     its own session plus the session it was branched or forked from."""
     store = getattr(ls.rctx, "conversation_store", None)
-    sessions = list(dict.fromkeys(s for s in (
-        getattr(ls.rctx, "child_session_id", ""), ls.rctx.session_id, getattr(ls.rctx, "parent_session_id", ""),
-    ) if s))
+    sessions = readback.session_ids(ls.rctx)
     if store is None or not sessions:
         return sessions, 0
     removed = 0
@@ -190,6 +188,8 @@ async def _llm_messages_for_call(ls: _LoopState) -> list[dict[str, Any]]:
     meter.restore(scope, ls.messages)
     view, report = request_view.apply(ls, ls.messages, scope)
     request_view.task_state(ls)["report"] = report
+    if report is not None and report.folded:
+        readback.ensure_tool(ls)
     if report is not None and report.changed:
         await ls.rctx.emit_event("context_request_view", {
             "node_id": ls.node.id, "task_id": ls.rctx.task_id, **report.event_payload(),
@@ -242,12 +242,13 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
     """
     from engine.builtin.preempt import is_preempt_deferred_for_output_reject
 
-    tools_arg = ls.openai_tools if ls.openai_tools else None
     # 注意：不能修改 ls.messages 本身，它是运行时状态；请求视图、格式转换、
     # 图片策略都只作用于本次请求的副本。
     llm_messages = await _request_messages(ls, step)
     if isinstance(llm_messages, TaskAction):
         return llm_messages
+    # Read after the view: a first fold adds read_tool_result to ls.openai_tools.
+    tools_arg = ls.openai_tools if ls.openai_tools else None
     # engine.context_window: estimate what is actually sent (after before_llm_call)
     # so the provider's prompt_tokens calibrates the same quantity.
     _ctx_scope = meter.scope_of(ls.provider)
@@ -607,6 +608,7 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
             _report = request_view.task_state(ls).get("report")
             if _report is not None and _report.changed:
                 llm_messages = rebuilt
+                tools_arg = ls.openai_tools if ls.openai_tools else None
                 _ctx_est = meter.estimate(llm_messages, tools_arg)
                 resp = None
                 continue

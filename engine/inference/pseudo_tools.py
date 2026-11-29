@@ -28,6 +28,7 @@ _PSEUDO_TOOL_NAMES = frozenset({
     "spawn_worker",
     "manage_workers",
     "dispatch_to",
+    "read_tool_result",
 })
 
 DISPATCH_TOOL_PREFIX = "dispatch_to_"
@@ -40,6 +41,16 @@ def _is_pseudo_tool_name(name: str) -> bool:
         tool_name.startswith(DISPATCH_TOOL_PREFIX)
         and bool(tool_name[len(DISPATCH_TOOL_PREFIX):].strip())
     )
+
+
+def control_tool_enabled(node: Any, name: str) -> bool:
+    """Node yaml ``control_tools``: "all" (default), "none", or a list of names."""
+    raw = getattr(node, "control_tools", "all")
+    if isinstance(raw, str):
+        return raw.strip().lower() != "none"
+    if isinstance(raw, list):
+        return name in {str(x).strip() for x in raw if isinstance(x, str)}
+    return True
 
 
 def allowed_pseudo_names(openai_tools: list[dict], node: Any = None) -> set[str]:
@@ -972,21 +983,8 @@ def build_node_tool_specs(
             allowed.add(leg_name)
     openai_tools = _to_openai_tools(tool_specs) if tool_specs else []
 
-    _ct_raw = getattr(node, "control_tools", "all")
-    if isinstance(_ct_raw, str):
-        _ct_none = _ct_raw.strip().lower() == "none"
-        _ct_allow: set[str] | None = None
-    elif isinstance(_ct_raw, list):
-        _ct_none = False
-        _ct_allow = {str(x).strip() for x in _ct_raw if isinstance(x, str)}
-    else:
-        _ct_none = False
-        _ct_allow = None
-
     def _ctl(name: str) -> bool:
-        if _ct_none:
-            return False
-        return _ct_allow is None or name in _ct_allow
+        return control_tool_enabled(node, name)
 
     delegate_targets = [
         str(t).strip() for t in list(node.delegate_targets or [])

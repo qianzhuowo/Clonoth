@@ -37,7 +37,7 @@ supervisor: {}
 子结构：
 
 - `compact`：上下文压缩配置，例如 `threshold_tokens` 和 `keep_recent`。
-- `context`：单次请求上限 `request_max_tokens`（0 = `compact.threshold_tokens` × 1.25）。超限时只在发出的请求里折叠旧工具结果、必要时省略更早的完整任务，历史不变。所有走推理循环的节点（含 fallback 替代调用）都经过它；生图插件 draw agent 的独立调用循环暂不经过。
+- `context`：单次请求上限 `request_max_tokens`（0 = `compact.threshold_tokens` × 1.25）。超限时只在发出的请求里折叠旧工具结果、必要时省略更早的完整任务，历史不变。所有走推理循环的节点（含 fallback 替代调用）都经过它；生图插件 draw agent 的独立调用循环暂不经过。本任务第一次折叠后才向模型提供 `read_tool_result`（按 call_id 分页读回原文，每页 ≤12000 字、每任务 ≤48000 字，只读本会话/子会话/父会话；节点 `control_tools` 可关闭）。
 - `child_session`：子会话隔离配置，例如 `ttl_hours`、`max_per_parent`、`main_session_enabled`。
 - `retry`：LLM 调用失败后的重试配置，例如最大重试次数、初始延迟、最大延迟和退避倍数。
 - `http`：引擎 HTTP 客户端超时。

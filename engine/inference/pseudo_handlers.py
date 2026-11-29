@@ -170,6 +170,13 @@ async def _handle_pseudo_tool(ls: _LoopState, pseudo_call, step: int) -> TaskAct
         _emit_pseudo_tool_result(ls, pseudo_call, "ok")
         return None
 
+    # read_tool_result: 非终止，按 tool_call_id 读回被请求视图折叠的工具结果
+    if pseudo_call.name == "read_tool_result":
+        from ..context_window import readback
+
+        _emit_pseudo_tool_result(ls, pseudo_call, json.dumps(readback.handle(ls, args), ensure_ascii=False))
+        return None
+
     # compact_context: 非终止，手动压缩
     if pseudo_call.name == "compact_context":
         return await _handle_pseudo_compact(ls, pseudo_call, step)

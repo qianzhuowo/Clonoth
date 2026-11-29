@@ -56,6 +56,7 @@ class _Frozen:
     folded: set[str] = field(default_factory=set)
     omitted: list[str] = field(default_factory=list)
     tokens: dict = field(default_factory=dict)  # meter.estimate cache
+    readback: bool = False  # read_tool_result is offered to this node (control_tools)
 
 
 def is_tool_result_message(message: Any) -> bool:
@@ -68,12 +69,15 @@ def is_tool_result_message(message: Any) -> bool:
     return isinstance(meta, dict) and meta.get("message_type") == "tool_result"
 
 
-def fold_note(call_id: str, original_chars: int) -> str:
+def fold_note(call_id: str, original_chars: int, readback: bool) -> str:
+    if readback:
+        return (f"\n...[folded for this request: {original_chars:,} chars originally; "
+                f"read_tool_result(call_id=\"{call_id}\") pages it back]")
     return f"\n...[folded for this request: {original_chars:,} chars originally]"
 
 
-def folded_content(content: str, call_id: str) -> str:
-    return content[:FOLD_HEAD_CHARS] + fold_note(call_id, len(content))
+def folded_content(content: str, call_id: str, readback: bool) -> str:
+    return content[:FOLD_HEAD_CHARS] + fold_note(call_id, len(content), readback)
 
 
 def omission_note(count: int) -> dict[str, Any]:
@@ -91,7 +95,9 @@ def _frozen(ls: Any) -> _Frozen:
     state = task_state(ls)
     frozen = state.get("view")
     if frozen is None:
-        frozen = state["view"] = _Frozen()
+        from engine.inference.pseudo_tools import control_tool_enabled
+
+        frozen = state["view"] = _Frozen(readback=control_tool_enabled(getattr(ls, "node", None), "read_tool_result"))
     return frozen
 
 
@@ -180,7 +186,7 @@ def _render(messages: list[dict[str, Any]], frozen: _Frozen, omitted_ids: set[in
         call_id = str(message.get("tool_call_id") or "")
         if call_id and call_id in frozen.folded and is_tool_result_message(message) \
                 and isinstance(message.get("content"), str):
-            view.append({**message, "content": folded_content(message["content"], call_id)})
+            view.append({**message, "content": folded_content(message["content"], call_id, frozen.readback)})
             continue
         view.append(message)
     return view
@@ -228,7 +234,7 @@ def apply(ls: Any, messages: list[dict[str, Any]], scope: str) -> tuple[list[dic
             frozen.folded.add(call_id)
             changed = True
             before = meter.message_tokens(message)
-            after = meter.message_tokens({**message, "content": folded_content(content, call_id)})
+            after = meter.message_tokens({**message, "content": folded_content(content, call_id, frozen.readback)})
             total -= before - after
         for tid, _segment in segments:
             if total <= target:

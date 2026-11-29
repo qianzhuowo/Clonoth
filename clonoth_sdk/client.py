@@ -348,11 +348,31 @@ class ClonothClient:
                         earliest_seq=int(data.get("earliest_seq") or 0),
                     )
                 if data.get("type") == "event_too_large":
-                    logger.warning(
-                        "ws_event_too_large seq=%s event_type=%s bytes=%s",
-                        data.get("seq"), data.get("event_type"), data.get("bytes"),
-                    )
+                    # 单事件超过 WS 分片上限：经 HTTP 取回原事件再照常交出；HTTP 失败则抛出，
+                    # 由 EventRouter 断线重连、按游标重新补发。取不到（未落盘或已轮转清理）才只交出占位。
+                    full = await self._fetch_event(int(data.get("seq") or 0))
+                    if full is None:
+                        logger.warning(
+                            "ws_event_too_large_lost seq=%s event_type=%s bytes=%s",
+                            data.get("seq"), data.get("event_type"), data.get("bytes"),
+                        )
+                    else:
+                        data = {**full, "replayed": True} if data.get("replayed") else full
                 yield data
+
+    async def _fetch_event(self, seq: int) -> dict[str, Any] | None:
+        """按 seq 经 GET /v1/events 取回一条落盘事件（不受 WS 分片上限约束）。"""
+        if seq <= 0:
+            return None
+        resp = await self._http().get(
+            f"{self._base_url}/v1/events", params={"after_seq": seq - 1, "limit": 1},
+        )
+        resp.raise_for_status()
+        rows = resp.json()
+        # 历史已过期时接口返回最近窗口，必须核对 seq。
+        if rows and isinstance(rows[0], dict) and int(rows[0].get("seq") or 0) == seq:
+            return rows[0]
+        return None
 
     # ================================================================
     #  Approval — 审批决策

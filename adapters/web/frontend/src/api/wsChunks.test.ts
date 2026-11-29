@@ -127,4 +127,16 @@ describe('connectGlobalWS', () => {
     expect(JSON.parse(ws.sent[0])).toEqual({ last_seq: 0 });
     expect(onResync).toHaveBeenCalledTimes(1);
   });
+
+  it('event_too_large：不下发占位，游标前移并立即重新拉取', async () => {
+    const events: unknown[] = [];
+    const onResync = vi.fn();
+    let ws = await open((e) => events.push(e), onResync);
+    ws.onmessage?.({ data: JSON.stringify({ type: 'event_too_large', seq: 12, session_id: 's', event_type: 'tool_call_end', bytes: 9 << 20 }) });
+    expect(events).toEqual([]);
+    expect(onResync).toHaveBeenCalledTimes(1);
+    ws.close();
+    ws = await open(() => {}, onResync);
+    expect(JSON.parse(ws.sent[0])).toEqual({ last_seq: 12 });
+  });
 });

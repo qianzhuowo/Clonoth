@@ -53,3 +53,56 @@ def test_oversized_event_becomes_placeholder() -> None:
     assert placeholder["type"] == "event_too_large"
     assert (placeholder["seq"], placeholder["event_type"], placeholder["replayed"]) == (9, "tool_call_end", True)
     assert placeholder["bytes"] > 8 * 1024 * 1024
+
+
+def test_sdk_recovers_oversized_event_over_http(monkeypatch) -> None:
+    import httpx
+    import websockets
+
+    from clonoth_sdk.client import ClonothClient
+
+    full = {"schema_version": 1, "seq": 9, "event_id": "e9", "ts": "2026-01-01T00:00:00+00:00",
+            "run_id": "r", "session_id": "s", "component": "c", "type": "outbound_message",
+            "payload": {"text": "x" * 100}}
+    frames = [
+        {"type": "event_too_large", "seq": 9, "session_id": "s", "event_type": "outbound_message",
+         "bytes": 9 << 20, "replayed": True},
+        {"type": "event_too_large", "seq": 10, "session_id": "s", "event_type": "tool_call_end", "bytes": 9 << 20},
+    ]
+
+    class _Socket:
+        async def send(self, _text: str) -> None:
+            pass
+
+        def __aiter__(self):
+            return self._gen()
+
+        async def _gen(self):
+            for f in frames:
+                yield json.dumps(f)
+
+    class _Connect:
+        def __init__(self, *_a, **_k) -> None:
+            pass
+
+        async def __aenter__(self):
+            return _Socket()
+
+        async def __aexit__(self, *_exc) -> None:
+            return None
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        after = int(request.url.params["after_seq"])
+        # seq 10 未落盘：接口返回的是别的事件，必须核对 seq。
+        return httpx.Response(200, json=[full] if after == 8 else [{**full, "seq": 11}])
+
+    monkeypatch.setattr(websockets, "connect", _Connect)
+    client = ClonothClient("http://127.0.0.1:1")
+    client._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+    async def run() -> list[dict]:
+        return [e async for e in client.ws_connect(last_seq=8)]
+
+    got = asyncio.run(run())
+    assert got[0] == {**full, "replayed": True}
+    assert got[1]["type"] == "event_too_large" and got[1]["seq"] == 10

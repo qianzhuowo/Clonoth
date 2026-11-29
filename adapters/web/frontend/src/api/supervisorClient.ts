@@ -531,7 +531,8 @@ export function connectGlobalWS(
       const seq = Number(data.seq) || 0;
       if (seq > _globalWsLastSeq) _globalWsLastSeq = seq;
       if (data.type === 'event_too_large') {
-        console.warn('[ws] event too large, skipped', data);
+        // 单事件超过分片上限不下发正文：游标已前移，正文靠重新拉取当前会话拿回。
+        onResync?.();
         return;
       }
       onEvent(data as SupervisorEvent);

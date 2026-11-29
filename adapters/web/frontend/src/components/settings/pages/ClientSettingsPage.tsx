@@ -10,6 +10,7 @@ import {
   type ApprovalLevel,
   shouldAutoApproveTool,
   type TitleGenerationMode,
+  type ThemePreference,
   useClientPrefsStore,
 } from '../../../store/clientPrefsStore';
 import { useSettingsStore } from '../../../store/settingsStore';
@@ -144,6 +145,12 @@ const TITLE_OPTIONS: Array<{ value: TitleGenerationMode; label: string; descript
   { value: 'first-message', label: '首条消息', description: '使用首条消息文本，最多保留 50 个字符。' },
 ];
 
+const THEME_OPTIONS: Array<{ value: ThemePreference; label: string }> = [
+  { value: 'light', label: '浅色' },
+  { value: 'dark', label: '暗色' },
+  { value: 'system', label: '跟随系统' },
+];
+
 function toolListFromApi(names: string[]): string[] {
   // [2026-06-01] Why: the backend may return duplicated, empty, or unsorted names
   // as tools are registered from multiple sources. How: trim, de-duplicate, and sort
@@ -232,11 +239,13 @@ export const ClientSettingsPage = () => {
     titleGeneration,
     thinkingDefaultCollapsed,
     toolResultsDefaultCollapsed,
+    theme,
     setApprovalLevel,
     setAutoApproveTool,
     setTitleGeneration,
     setThinkingDefaultCollapsed,
     setToolResultsDefaultCollapsed,
+    setTheme,
   } = useClientPrefsStore();
   const { adminToken, entryNodeId, setEntryNodeId } = useSettingsStore();
   const [allToolNames, setAllToolNames] = useState<string[]>([]);
@@ -330,6 +339,34 @@ export const ClientSettingsPage = () => {
             这些偏好只保存在当前浏览器中，不会修改后端策略、共享会话状态或服务器配置。
           </p>
         </header>
+
+        <section className="border border-[var(--duties-border)] bg-[var(--duties-panel)] p-4">
+          <h2 className="font-mono text-sm font-semibold">外观主题</h2>
+          <p className="mt-1 text-xs leading-5 text-[var(--duties-secondary)]">
+            切换即时生效。跟随系统时会随操作系统的浅 / 暗配色自动变化。
+          </p>
+          <div aria-label="外观主题" className="mt-3 grid grid-cols-3 border border-[var(--duties-border)]" role="radiogroup">
+            {THEME_OPTIONS.map((option, index) => {
+              const selected = theme === option.value;
+              return (
+                <button
+                  aria-checked={selected}
+                  className={`px-3 py-2 font-mono text-xs transition-colors ${index > 0 ? 'border-l border-[var(--duties-border)]' : ''} ${
+                    selected
+                      ? 'bg-[var(--duties-text)] font-semibold text-[var(--duties-bg)]'
+                      : 'bg-[var(--duties-bg)] text-[var(--duties-secondary)] hover:bg-[var(--duties-hover)] hover:text-[var(--duties-text)]'
+                  }`}
+                  key={option.value}
+                  onClick={() => setTheme(option.value)}
+                  role="radio"
+                  type="button"
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+        </section>
 
         <section className="border border-[var(--duties-border)] bg-[var(--duties-panel)] p-4">
           <h2 className="font-mono text-sm font-semibold">入口节点</h2>

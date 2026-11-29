@@ -897,7 +897,7 @@ async def _maybe_handle_clear_context_command(
 
     清理范围：Supervisor 会话（含在途任务、子会话、上下文文件）、适配器本地的
     群聊历史缓存，以及该会话尚在队列中的消息。不影响长期记忆（见 /清除群记忆）。
-    返回回复文本；None 表示不是本命令。
+    返回回复文本；None 表示不是本命令；空串表示已重投、不额外回复（重投的那条回复本身就是反馈）。
     """
     if not _is_clear_context_command(user_text):
         return None
@@ -951,4 +951,4 @@ async def _maybe_handle_resend_command(*, user_text: str, conversation_key: str)
         "onebot_resend_requested",
         extra={"conversation_key": conversation_key, "event_seq": record.seq, "status": record.status},
     )
-    return "🔁 正在重新投递上一条回复。"
+    return ""

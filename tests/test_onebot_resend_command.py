@@ -60,7 +60,7 @@ def test_resend_replays_latest_dead_letter_of_this_conversation(
 
     resend = runtime.commands._maybe_handle_resend_command
     assert asyncio.run(resend(user_text="你好", conversation_key="qq_group:1")) is None
-    assert asyncio.run(resend(user_text="/重发", conversation_key="qq_group:1")) == "🔁 正在重新投递上一条回复。"
+    assert asyncio.run(resend(user_text="/重发", conversation_key="qq_group:1")) == ""
 
     bot.fail = False
     for record in router._outbound_store.due():

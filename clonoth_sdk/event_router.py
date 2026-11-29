@@ -36,13 +36,16 @@ from typing import Any, Awaitable, Callable
 
 from .approval import ApprovalTracker, auto_approve
 from .callbacks import AdapterCallbacks
-from .client import ClonothClient
+from .client import ClonothClient, StreamGap
 from .config import BotConfig
 from .outbound_store import OutboundRecord, OutboundStore
 from .state import ChildTaskState, MainTaskState, SessionState, TriggerInfo
 from .types import DeliveryContext, Event
 
 logger = logging.getLogger("clonoth_sdk.event_router")
+
+# 补发（replayed）事件中只分发这些类型，其余只推进游标。
+_REPLAY_DISPATCH_TYPES = frozenset({"outbound_message", "intermediate_reply"})
 
 # --------------------------------------------------------------------------
 #  协议标记清理
@@ -76,7 +79,8 @@ class EventRouter:
     """WebSocket 事件消费主循环 + 协议状态管理 + 适配器分发。
 
     [2026-06-03] WS-only mode. HTTP poll fallback has been removed.
-    /v1/events is now purely a log/audit endpoint.
+    /v1/events is now purely a log/audit endpoint. 重连时以 after_seq 请求补发，
+    补发事件只分发 outbound_message / intermediate_reply。
 
     通过全局 WebSocket /v1/ws 消费实时事件，处理协议状态（trigger 匹配、
     session 映射、watermark 推进、审批去重），然后通过 AdapterCallbacks
@@ -292,6 +296,10 @@ class EventRouter:
                     break
                 if raw_event.get("type") == "ping":
                     continue
+                if raw_event.get("replayed") and raw_event.get("type") not in _REPLAY_DISPATCH_TYPES:
+                    # 补发只为找回断线期间的回复；旧审批/进度/任务事件重放会重复触发副作用。
+                    self._after_seq = max(self._after_seq, int(raw_event.get("seq") or 0))
+                    continue
                 event = Event.from_dict(raw_event)
                 accepted = await self._dispatch(event)
                 # Runtime receive cursor may advance after local outbox acceptance.
@@ -302,6 +310,17 @@ class EventRouter:
                     self._after_seq = max(self._after_seq, event.seq)
             if self._running:
                 raise ConnectionError("WebSocket stream ended")
+        except StreamGap as gap:
+            if gap.reason == "history_expired":
+                # 游标之后的历史已轮转掉：期间的回复找不回，跳到服务端当前 seq 重连。
+                logger.warning(
+                    "outbound_gap_detected after_seq=%s earliest_seq=%s latest_seq=%s",
+                    self._after_seq, gap.earliest_seq, gap.latest_seq,
+                )
+                self._after_seq = max(self._after_seq, gap.latest_seq)
+            else:
+                # 本连接积压溢出：保留游标，重连后由补发找回。
+                logger.warning("ws_stream_gap reason=%s after_seq=%s", gap.reason, self._after_seq)
         finally:
             sweep_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):

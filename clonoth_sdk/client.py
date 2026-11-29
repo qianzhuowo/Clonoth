@@ -27,6 +27,17 @@ import httpx
 from .types import MainModel, Event, HealthInfo, InboundResult, RunningTask
 
 
+class StreamGap(Exception):
+    """WS 事件流不连续：reason 为 subscriber_overflow（本连接积压溢出）或
+    history_expired（last_seq 之后的历史已不可得，latest_seq 为服务端当前最大 seq）。"""
+
+    def __init__(self, *, reason: str, latest_seq: int = 0, earliest_seq: int = 0):
+        super().__init__(f"stream gap: {reason} earliest={earliest_seq} latest={latest_seq}")
+        self.reason = reason
+        self.latest_seq = latest_seq
+        self.earliest_seq = earliest_seq
+
+
 class ClonothClient:
     """Clonoth Supervisor HTTP API 客户端。
 
@@ -219,8 +230,8 @@ class ClonothClient:
     async def ws_connect(self, last_seq: int = 0) -> AsyncGenerator[dict[str, Any], None]:
         """连接全局 WebSocket 事件流，逐条 yield 解析后的事件字典。
 
-        对应 WS /v1/ws。调用方发送 {"last_seq": N} 作为协议兼容帧，
-        Supervisor 不再 replay 历史事件，仅推送连接后的实时事件。
+        对应 WS /v1/ws。首帧发送 {"last_seq": N}：N>0 时 Supervisor 先补发 seq>N 的历史事件
+        （带 ``replayed: true``）再转实时。事件流不连续时收到 ``stream_gap``，抛 StreamGap。
         """
         # [SDK WS 2026-05-19] Why: EventRouter needs lower-latency delivery than
         # HTTP polling while keeping /v1/events as fallback. How: derive /v1/ws
@@ -268,6 +279,12 @@ class ClonothClient:
                     # events. Purpose: EventRouter and adapters only see durable
                     # EventLog rows.
                     continue
+                if data.get("type") == "stream_gap":
+                    raise StreamGap(
+                        reason=str(data.get("reason") or ""),
+                        latest_seq=int(data.get("latest_seq") or 0),
+                        earliest_seq=int(data.get("earliest_seq") or 0),
+                    )
                 yield data
 
     # ================================================================

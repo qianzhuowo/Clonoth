@@ -3,12 +3,15 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 from datetime import datetime, timezone
-from typing import Any
+from itertools import islice
+from typing import Any, Iterator
 
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
 
 from .. import auth
+from ..eventlog import EventHistoryGap, EventLog
 from ..state import SupervisorState
 from ..types import (
     Event,
@@ -178,18 +181,18 @@ async def global_ws(websocket: WebSocket, st: SupervisorState = Depends(get_stat
         return
     await websocket.accept()
 
-    # [2026-06-03] Why: replay is removed. WS is a pure live-forward stream.
-    # Web frontend rebuilds state via loadSessionHistoryIntoStore(); SDK uses
-    # _init_seq() to fast-forward before connecting. No client depends on WS
-    # catch-up replay. How: consume the optional initial message for backward
-    # compat, then go straight to the live loop. Purpose: eliminate full-history
-    # replay that caused 109KB tool_call_end events to blow up browsers and
-    # stale approval_requested events to trigger 404 auto-approve errors.
+    # 初始帧 {"last_seq": N}：N>0 时先订阅再按 seq 补发（带 replayed:true），之后转实时并按 seq
+    # 去重；历史覆盖不到时发 stream_gap{history_expired} 并关闭 4010。
+    # Web 前端发 0（靠历史重载）；SDK 发已处理游标，补发中只消费回复类事件。
+    last_seq = 0
     try:
-        await asyncio.wait_for(
+        first = await asyncio.wait_for(
             websocket.receive_text(),
             timeout=WS_INITIAL_MESSAGE_TIMEOUT_SEC,
         )
+        parsed = json.loads(first)
+        if isinstance(parsed, dict):
+            last_seq = max(0, int(parsed.get("last_seq") or 0))
     except asyncio.TimeoutError:
         pass
     except WebSocketDisconnect:
@@ -201,6 +204,16 @@ async def global_ws(websocket: WebSocket, st: SupervisorState = Depends(get_stat
     sent_seq = 0
     receive_task: asyncio.Task | None = None
     try:
+        if last_seq > 0:
+            try:
+                sent_seq = await _replay_after(websocket, st.eventlog, last_seq)
+            except EventHistoryGap as gap:
+                await send_ws_json(websocket, {
+                    "type": "stream_gap", "reason": "history_expired",
+                    "earliest_seq": gap.earliest_seq, "latest_seq": gap.latest_seq,
+                })
+                await websocket.close(code=WS_STREAM_GAP_CLOSE_CODE, reason="stream_gap")
+                return
         receive_task = asyncio.create_task(websocket.receive_text())
         while True:
             event_task = asyncio.create_task(queue.get())
@@ -264,6 +277,24 @@ async def global_ws(websocket: WebSocket, st: SupervisorState = Depends(get_stat
             with contextlib.suppress(Exception):
                 receive_task.result()
         st.eventlog.unsubscribe_global(queue)
+
+
+def _take(events: Iterator[dict[str, Any]], n: int) -> list[dict[str, Any]]:
+    return list(islice(events, n))
+
+
+async def _replay_after(websocket: WebSocket, eventlog: EventLog, after_seq: int) -> int:
+    """按批在线程中读历史（文件回退可能扫描数 MB），逐条以 replayed:true 发出；返回已发最大 seq。"""
+    events = eventlog.iter_after(after_seq)
+    sent = after_seq
+    try:
+        while batch := await asyncio.to_thread(_take, events, 200):
+            for evt in batch:
+                await send_ws_json(websocket, {**evt, "replayed": True})
+                sent = max(sent, int(evt.get("seq") or 0))
+    finally:
+        events.close()
+    return sent
 
 
 @router.get("/v1/events", response_model=list[Event])

@@ -8,6 +8,7 @@ import { create } from 'zustand';
 
 import type { ChannelSummary } from '../api/supervisorClient';
 import type { NodeDef } from '../types';
+import { entryNodes } from '../utils/entryNodes';
 
 const LS_KEY_TOKEN = 'clonoth_admin_token';
 const LS_KEY_NODE = 'clonoth_entry_node';
@@ -30,19 +31,30 @@ function readStoredWidth(key: string, fallback: number, min: number, max: number
   return fallback;
 }
 
+/**
+ * 某个已存在会话实际使用的节点与模型（GET active_node / switch_node 的结果）。
+ * 只描述 sessionId 这一个会话：读取方用 sessionNodeFor 按会话取，换了会话就拿不到上一个会话的值。
+ */
+export interface SessionNodeState {
+  sessionId: string;
+  nodeId: string;
+  isOverride: boolean;
+  defaultNodeId: string;
+  effectiveProvider: string;
+  effectiveModel: string;
+  effectiveBaseUrl: string;
+}
+
 interface SettingsState {
   adminToken: string | null;
   isAuthenticated: boolean;
   isConnected: boolean;
+  /** 客户端设置里的默认入口（持久化）；可能是旧值，用 newConversationEntryNodeId 读。 */
   entryNodeId: string;
   availableNodes: NodeDef[];
-  // Active node tracking
-  activeNodeId: string;
-  activeNodeIsOverride: boolean;
-  defaultNodeId: string;
-  activeEffectiveProvider: string;
-  activeEffectiveModel: string;
-  activeEffectiveBaseUrl: string;
+  sessionNode: SessionNodeState | null;
+  /** 欢迎页（还没有会话）为下一个新会话选的入口，首条消息发出后清空。 */
+  pendingEntryNodeId: string;
   // Channels from GET /v1/config (no secrets).
   channels: ChannelSummary[];
   // [2026-06-01] Session-level provider override cache.
@@ -76,7 +88,8 @@ interface SettingsState {
   setConnected: (v: boolean) => void;
   setEntryNodeId: (id: string) => void;
   setAvailableNodes: (nodes: NodeDef[]) => void;
-  setActiveNode: (nodeId: string, isOverride: boolean, defaultId: string, effective?: { provider?: string; model?: string; baseUrl?: string }) => void;
+  setSessionNode: (sessionId: string, nodeId: string, isOverride: boolean, defaultId: string, effective?: { provider?: string; model?: string; baseUrl?: string }) => void;
+  setPendingEntryNodeId: (id: string) => void;
   setChannelConfig: (channels: ChannelSummary[]) => void;
   setSessionProviderOverride: (override: SessionProviderOverride | null) => void;
   setPendingProviderOverride: (override: SessionProviderOverride | null) => void;
@@ -94,12 +107,8 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   isConnected: false,
   entryNodeId: localStorage.getItem(LS_KEY_NODE) || '',
   availableNodes: [],
-  activeNodeId: '',
-  activeNodeIsOverride: false,
-  defaultNodeId: '',
-  activeEffectiveProvider: '',
-  activeEffectiveModel: '',
-  activeEffectiveBaseUrl: '',
+  sessionNode: null,
+  pendingEntryNodeId: '',
   channels: [],
   sessionProviderOverride: null,
   pendingProviderOverride: null,
@@ -127,14 +136,18 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     set({ entryNodeId: id });
   },
   setAvailableNodes: (nodes) => set({ availableNodes: nodes }),
-  setActiveNode: (nodeId, isOverride, defaultId, effective) => set({
-    activeNodeId: nodeId,
-    activeNodeIsOverride: isOverride,
-    defaultNodeId: defaultId,
-    activeEffectiveProvider: effective?.provider || '',
-    activeEffectiveModel: effective?.model || '',
-    activeEffectiveBaseUrl: effective?.baseUrl || '',
+  setSessionNode: (sessionId, nodeId, isOverride, defaultId, effective) => set({
+    sessionNode: {
+      sessionId,
+      nodeId,
+      isOverride,
+      defaultNodeId: defaultId,
+      effectiveProvider: effective?.provider || '',
+      effectiveModel: effective?.model || '',
+      effectiveBaseUrl: effective?.baseUrl || '',
+    },
   }),
+  setPendingEntryNodeId: (id) => set({ pendingEntryNodeId: id }),
   setChannelConfig: (channels) => set({ channels }),
   setSessionProviderOverride: (override) => set({ sessionProviderOverride: override }),
   setPendingProviderOverride: (override) => set({ pendingProviderOverride: override }),
@@ -155,4 +168,17 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   setNeedsSetup: (v) => set({ needsSetup: v }),
 }));
 
+/** sessionId 会话的节点状态；存着的是别的会话（如刚离开的子会话）时返回 null。 */
+export function sessionNodeFor(state: Pick<SettingsState, 'sessionNode'>, sessionId: string): SessionNodeState | null {
+  return sessionId && state.sessionNode?.sessionId === sessionId ? state.sessionNode : null;
+}
+
+/**
+ * 新会话的入口节点：欢迎页的选择优先，其次是客户端默认入口；都按 entryNodes 规则校验，
+ * 持久化的旧值若是子节点或已不存在就不用。返回 '' 表示交给后端默认入口。
+ */
+export function newConversationEntryNodeId(state: Pick<SettingsState, 'pendingEntryNodeId' | 'entryNodeId' | 'availableNodes'>): string {
+  const entries = new Set(entryNodes(state.availableNodes).map((node) => node.id));
+  return [state.pendingEntryNodeId, state.entryNodeId].find((id) => Boolean(id) && entries.has(id)) || '';
+}
 export type { SessionProviderOverride, SettingsState };

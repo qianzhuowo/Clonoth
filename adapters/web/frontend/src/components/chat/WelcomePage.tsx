@@ -3,7 +3,7 @@
 // Node/model selector reuses the same settingsStore + SessionConfigModal as Header.
 import { type ReactNode, useState } from 'react';
 
-import { useSettingsStore } from '../../store/settingsStore';
+import { newConversationEntryNodeId, useSettingsStore } from '../../store/settingsStore';
 import { Icon } from '../common';
 import { SessionConfigModal } from '../settings/SessionConfigModal';
 
@@ -12,15 +12,16 @@ interface WelcomePageProps {
 }
 
 export const WelcomePage = ({ composer }: WelcomePageProps) => {
-  const { activeNodeId, entryNodeId, activeEffectiveModel, availableNodes, pendingProviderOverride } = useSettingsStore();
+  const { availableNodes, pendingProviderOverride } = useSettingsStore();
   const [configFocus, setConfigFocus] = useState<'node' | 'model' | null>(null);
 
-  const displayNodeId = activeNodeId || entryNodeId || '';
+  // 欢迎页还没有会话：只显示新会话会用的入口，不读任何已存在会话的节点/模型。
+  const displayNodeId = useSettingsStore(newConversationEntryNodeId);
   const activeNode = availableNodes.find((n) => n.id === displayNodeId);
   const pendingModel = pendingProviderOverride && typeof pendingProviderOverride === 'object' && 'model' in pendingProviderOverride
     ? String(pendingProviderOverride.model || '')
     : '';
-  const displayModel = pendingModel || activeEffectiveModel || '(默认)';
+  const displayModel = pendingModel || '(默认)';
 
   return (
     <>

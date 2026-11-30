@@ -19,7 +19,7 @@ import {
   updateSessionWorkspace,
 } from '../../api/supervisorClient';
 import { useChatStore } from '../../store/chatStore';
-import { useSettingsStore } from '../../store/settingsStore';
+import { newConversationEntryNodeId, sessionNodeFor, useSettingsStore } from '../../store/settingsStore';
 import { errorText, notify } from '../../store/toastStore';
 import { useViewStore } from '../../store/viewStore';
 import type { NodeDef } from '../../types';
@@ -129,15 +129,11 @@ export const SessionConfigPanel = ({ sessionId, focus = 'default' }: SessionConf
   const {
     adminToken,
     availableNodes,
-    activeNodeId,
-    activeNodeIsOverride,
-    defaultNodeId,
-    entryNodeId,
-    activeEffectiveModel,
-    activeEffectiveBaseUrl,
+    pendingEntryNodeId,
     channels,
     sessionProviderOverride,
-    setActiveNode,
+    setSessionNode,
+    setPendingEntryNodeId,
     setAvailableNodes,
     setChannelConfig,
     setSessionProviderOverride,
@@ -154,9 +150,17 @@ export const SessionConfigPanel = ({ sessionId, focus = 'default' }: SessionConf
   const connectionStatus = useChatStore((state) => state.connectionStatus);
 
   const switchableNodes = useMemo(() => getSwitchableNodes(availableNodes), [availableNodes]);
-  const displayNodeId = activeNodeId || entryNodeId || defaultNodeId;
+  // 有会话：只展示这个会话的节点（按会话取，不会拿到上一个会话的值）；
+  // 没有会话（欢迎页）：展示并编辑新会话的入口。
+  const sessionNode = useSettingsStore((state) => sessionNodeFor(state, sid));
+  const newEntryNodeId = useSettingsStore(newConversationEntryNodeId);
+  const displayNodeId = sid ? sessionNode?.nodeId || '' : newEntryNodeId;
+  const nodeIsOverride = sid ? Boolean(sessionNode?.isOverride) : Boolean(pendingEntryNodeId);
+  const selectedOverrideNodeId = sid ? (sessionNode?.isOverride ? sessionNode.nodeId : '') : pendingEntryNodeId;
   const activeNode = availableNodes.find(n => n.id === displayNodeId);
   // 后端 /active_node 返回已解析结果；前端只展示，不再自行推导 fallback。
+  const activeEffectiveModel = sessionNode?.effectiveModel || '';
+  const activeEffectiveBaseUrl = sessionNode?.effectiveBaseUrl || '';
   const effectiveModel = activeEffectiveModel || '（默认）';
   const effectiveBaseUrl = activeEffectiveBaseUrl || '（默认）';
   const effectiveModelSourceLabel = activeEffectiveModel ? '（后端解析）' : '（默认）';
@@ -173,7 +177,7 @@ export const SessionConfigPanel = ({ sessionId, focus = 'default' }: SessionConf
     if (sid) {
       setSessionProviderOverride(null);
       getActiveNode(sid)
-        .then(r => setActiveNode(r.node_id, r.is_override, r.default_node_id, {
+        .then(r => setSessionNode(sid, r.node_id, r.is_override, r.default_node_id, {
           provider: r.effective_provider || '',
           model: r.effective_model || '',
           baseUrl: r.effective_base_url || '',
@@ -216,7 +220,7 @@ export const SessionConfigPanel = ({ sessionId, focus = 'default' }: SessionConf
         setEdit(editFrom(pending));
       }
     }
-  }, [adminToken, availableNodes.length, setActiveNode, setAvailableNodes, setChannelConfig, setSessionProviderOverride, sid]);
+  }, [adminToken, availableNodes.length, setSessionNode, setAvailableNodes, setChannelConfig, setSessionProviderOverride, sid]);
 
   const handleCopySessionId = async () => {
     if (!sid) return;
@@ -230,7 +234,7 @@ export const SessionConfigPanel = ({ sessionId, focus = 'default' }: SessionConf
 
   const handleSwitchNode = async (targetId: string) => {
     if (!sid) {
-      setActiveNode(targetId, Boolean(targetId), defaultNodeId || '', undefined);
+      setPendingEntryNodeId(targetId);
       notify.success('节点已为下一条消息保存');
       return;
     }
@@ -238,7 +242,7 @@ export const SessionConfigPanel = ({ sessionId, focus = 'default' }: SessionConf
     try {
       const result = await switchNode(sid, targetId);
       if (result?.ok) {
-        setActiveNode(result.target_node_id, result.is_override, result.default_node_id || '', {
+        setSessionNode(sid, result.target_node_id, result.is_override, result.default_node_id || '', {
           provider: result.effective_provider || '',
           model: result.effective_model || '',
           baseUrl: result.effective_base_url || '',
@@ -283,7 +287,7 @@ export const SessionConfigPanel = ({ sessionId, focus = 'default' }: SessionConf
       setSessionProviderOverride(saved);
       setEdit(editFrom(saved));
       const active = await getActiveNode(sid);
-      setActiveNode(active.node_id, active.is_override, active.default_node_id, {
+      setSessionNode(sid, active.node_id, active.is_override, active.default_node_id, {
         provider: active.effective_provider || '',
         model: active.effective_model || '',
         baseUrl: active.effective_base_url || '',
@@ -359,7 +363,7 @@ export const SessionConfigPanel = ({ sessionId, focus = 'default' }: SessionConf
       setSessionProviderOverride(cleared);
       setEdit(EMPTY_EDIT);
       const active = await getActiveNode(sid);
-      setActiveNode(active.node_id, active.is_override, active.default_node_id, {
+      setSessionNode(sid, active.node_id, active.is_override, active.default_node_id, {
         provider: active.effective_provider || '',
         model: active.effective_model || '',
         baseUrl: active.effective_base_url || '',
@@ -429,14 +433,14 @@ export const SessionConfigPanel = ({ sessionId, focus = 'default' }: SessionConf
               <p className="mt-0.5 truncate font-mono text-[0.6rem] text-[var(--duties-tertiary)]">{displayNodeId || '（未设置）'}</p>
             </div>
             <span className="flex-shrink-0 font-mono text-[0.55rem] uppercase tracking-[0.12em] text-[var(--duties-tertiary)]">
-              {activeNodeIsOverride ? '覆盖' : '默认'}
+              {nodeIsOverride ? '覆盖' : '默认'}
             </span>
           </div>
           <select
             className="mb-2 w-full border border-[var(--duties-border)] bg-[var(--duties-bg)] px-2 py-1.5 font-mono text-[0.65rem] text-[var(--duties-text)] outline-none focus:border-[var(--duties-text)]"
             disabled={nodeSaving}
             onChange={e => handleSwitchNode(e.target.value)}
-            value={activeNodeIsOverride ? activeNodeId : ''}
+            value={selectedOverrideNodeId}
           >
             <option value="">使用默认节点</option>
             {switchableNodes.map(n => (

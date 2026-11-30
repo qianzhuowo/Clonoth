@@ -59,6 +59,7 @@ import {
   selectHasActiveChildNodesFromState,
 } from './eventRouting';
 import { hydrateStructuredHistory, removeConversationMessages } from './historyHydration';
+import { newConversationEntryNodeId, useSettingsStore } from './settingsStore';
 import { resetEventPumpState, startEventPump, stopEventPump } from './eventPump';
 import {
   loadContextUsageIntoStore,
@@ -353,7 +354,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
     saveTitleCache(cache);
   },
 
-  sendMessage: async (text, attachments, entryNodeId, providerOverride) => {
+  sendMessage: async (text, attachments, providerOverride) => {
     const trimmed = text.trim();
     const displayText = stripClientOnlyTtsInstruction(trimmed);
     if (!trimmed && (!attachments || attachments.length === 0)) return;
@@ -385,7 +386,6 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
           text: trimmed,
           attachments: uploadedAttachments,
           use_context: true,
-          entry_node_id: entryNodeId,
           provider_override: providerOverride ?? undefined,
           session_id: temporarySessionId,
         });
@@ -486,6 +486,11 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
     saveLastActiveConversationId(conversationId);
     const existingConversation = get().conversations.find((conversation) => conversation.id === conversationId);
     const conversationKey = getConversationKey(existingConversation || { id: conversationId });
+    // 入口节点只在这条消息新建会话时指定，且只按 newConversationEntryNodeId 的规则取；
+    // 后端把 payload 入口排在会话记录之前，已有会话（含子会话）再带会改掉它的路由。
+    const entryNodeId = existingConversation?.sessionId
+      ? undefined
+      : newConversationEntryNodeId(useSettingsStore.getState()) || undefined;
 
     set((current) => ({
       conversations: upsertConversationMeta(current.conversations, {
@@ -515,6 +520,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
         provider_override: providerOverride ?? undefined,
       });
       sessionId = result.session_id;
+      if (!existingConversation?.sessionId) useSettingsStore.getState().setPendingEntryNodeId('');
       const inboundSeq = result.inbound_seq;
       if (inboundSeq != null) {
         const optimisticId = `message:${conversationId}:user:inbound:${inboundSeq}`;

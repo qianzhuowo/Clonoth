@@ -41,7 +41,7 @@ const MainApp = () => {
   const viewingChildConversationKey = useChatStore((state) => state.viewingChildConversationKey);
   const childNodes = useChatStore((state) => state.childNodes);
   const exitChildSession = useChatStore((state) => state.exitChildSession);
-  const { activeNodeId, entryNodeId, pendingProviderOverride, setPendingProviderOverride } = useSettingsStore();
+  const { pendingProviderOverride, setPendingProviderOverride } = useSettingsStore();
   const viewMode = useViewStore(state => state.viewMode);
   // [AutoC 2026-08-26] 订阅 panelOverlay：overlay 开关必须立即反映到布局。
   // 此前 viewRegistry.rightOverlay 用 getState() 命令式读取，没有任何订阅者，
@@ -107,13 +107,12 @@ const MainApp = () => {
   }, [setConnected]);
 
   const handleSend = async (text: string, attachments?: Attachment[]) => {
-    const nodeId = activeNodeId || entryNodeId || undefined;
     // [2026-06-16] Pass the welcome-page model selection so the backend applies it
     // during session creation, before the first task runs.
     const override = pendingProviderOverride && Object.keys(pendingProviderOverride).length > 0
       ? pendingProviderOverride
       : null;
-    await sendMessage(text, attachments, nodeId, override);
+    await sendMessage(text, attachments, override);
     if (override) setPendingProviderOverride(null);
   };
 

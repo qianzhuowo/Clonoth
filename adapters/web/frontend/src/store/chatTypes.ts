@@ -99,7 +99,8 @@ export interface ChatStoreState extends ChatState {
   createConversation: () => string;
   deleteConversation: (id: string) => void;
   renameConversation: (id: string, newTitle: string) => void;
-  sendMessage: (text: string, attachments?: any[], entryNodeId?: string, providerOverride?: Record<string, unknown> | null) => Promise<void>;
+  /** 发往新会话时入口节点按 settingsStore.newConversationEntryNodeId 取；已有会话或子会话不指定入口。 */
+  sendMessage: (text: string, attachments?: any[], providerOverride?: Record<string, unknown> | null) => Promise<void>;
   retryMessage: (messageId: string, newText?: string) => Promise<void>;
   cancelCurrentTask: () => Promise<void>;
   preemptCurrentTask: (message: string, attachments?: Attachment[]) => Promise<void>;

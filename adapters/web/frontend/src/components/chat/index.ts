@@ -4,7 +4,6 @@ export { ChildNodePanel } from './ChildNodePanel';
 export { ContextPopover } from './ContextPopover';
 export { MessageCard } from './MessageCard';
 export { MessageList } from './MessageList';
-export { NodePickerModal } from './NodePickerModal';
 export { NoticeBlockView } from './NoticeBlockView';
 export { RenderBlockView } from './RenderBlockView';
 export { TextBlockView } from './TextBlockView';

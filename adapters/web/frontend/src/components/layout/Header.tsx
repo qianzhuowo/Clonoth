@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 
 import { getActiveNode, getAppConfig, getNodes, getSessionWorkspace } from '../../api/supervisorClient';
 import { usePluginsStore } from '../../store/pluginsStore';
-import { useSettingsStore } from '../../store/settingsStore';
+import { sessionNodeFor, useSettingsStore } from '../../store/settingsStore';
 import { useViewStore } from '../../store/viewStore';
 import { Button, Icon } from '../common';
 import { PluginSlotHost } from '../plugins/PluginSlotHost';
@@ -24,10 +24,11 @@ interface HeaderProps {
 
 export const Header = ({ title, sessionId, isGenerating, onTitleChange, viewingChildNodeId, onExitChildSession }: HeaderProps) => {
   const {
-    adminToken, availableNodes, activeNodeId, entryNodeId, activeEffectiveModel,
-    setActiveNode, setChannelConfig, setAvailableNodes,
+    adminToken, availableNodes,
+    setSessionNode, setChannelConfig, setAvailableNodes,
   } = useSettingsStore();
-  const displayNodeId = activeNodeId || entryNodeId || '';
+  const sessionNode = useSettingsStore((state) => sessionNodeFor(state, sessionId));
+  const displayNodeId = sessionNode?.nodeId || '';
   const activeNode = availableNodes.find(n => n.id === displayNodeId);
   const [configModalFocus, setConfigModalFocus] = useState<'node' | 'model' | 'workspace' | 'title' | null>(null);
   const [draftTitle, setDraftTitle] = useState(title);
@@ -40,7 +41,7 @@ export const Header = ({ title, sessionId, isGenerating, onTitleChange, viewingC
   useEffect(() => { setDraftTitle(title); }, [title]);
 
   // 后端 /active_node 返回已解析的有效模型；Header 不再自行拼 fallback。
-  const displayModel = activeEffectiveModel || '(默认)';
+  const displayModel = sessionNode?.effectiveModel || '(默认)';
 
   const openSessionConfigModal = (focus: 'node' | 'model' | 'workspace' | 'title') => {
     if (focus === 'title') {
@@ -64,14 +65,14 @@ export const Header = ({ title, sessionId, isGenerating, onTitleChange, viewingC
     if (!sessionId || sessionId === 'no-session') return;
     getActiveNode(sessionId)
       .then(r => {
-        setActiveNode(r.node_id, r.is_override, r.default_node_id, {
+        setSessionNode(sessionId, r.node_id, r.is_override, r.default_node_id, {
           provider: r.effective_provider || '',
           model: r.effective_model || '',
           baseUrl: r.effective_base_url || '',
         });
       })
       .catch(() => {});
-  }, [sessionId, setActiveNode]);
+  }, [sessionId, setSessionNode]);
 
   // Fetch global config once
   useEffect(() => {

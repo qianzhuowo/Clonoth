@@ -373,12 +373,15 @@ class EventLog:
                 f.close()
 
     def iter_from(self, seq: int, *, max_bytes: int = HISTORY_SCAN_MAX_BYTES) -> Iterator[dict[str, Any]]:
-        """按 seq 升序产出 seq >= seq 的落盘事件，读满 max_bytes 即静默结束（监控详情用）。
+        """按 seq 升序产出 seq >= seq 的落盘事件，直到最新（监控列表补读与详情用）。
 
-        与 iter_after 不同：不要求读到最新、不抛 gap；seq 早于最旧文件时从最旧文件头开始。
+        与 iter_after 不同：边读边产出，读满 max_bytes 仍未到最新时才抛 EventHistoryGap
+        （earliest_seq 为第一条没读到的 seq），调用方据此知道结果不完整；seq 早于最旧文件时从
+        最旧文件头开始。
         """
         target = max(0, int(seq or 0))
         with self._lock:
+            latest = self._seq
             files = self._open_history()
         try:
             budget = max_bytes
@@ -386,7 +389,7 @@ class EventLog:
                 for off, raw in _forward_lines(f, start, end):
                     budget -= len(raw) + 1
                     if budget < 0:
-                        return
+                        raise EventHistoryGap(earliest_seq=_line_seq(raw) or latest + 1, latest_seq=latest)
                     try:
                         evt = json.loads(raw)
                     except json.JSONDecodeError:

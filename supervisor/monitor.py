@@ -225,9 +225,14 @@ def summarize(flow: dict[str, Any]) -> dict[str, Any]:
         "inbound_seq": inbound["seq"], "ts": inbound["ts"], "session_id": inbound["session_id"],
         "channel": inbound["channel"], "conversation_key": inbound["conversation_key"],
         "text": inbound["text"], "reply": _clip(flow["outbounds"][-1]["text"]) if flow["outbounds"] else "",
-        "status": flow["status"], "delivery": flow["delivery"],
+        "status": flow["status"], "delivery": flow["delivery"], "complete": flow["complete"],
         "duration_ms": flow["duration_ms"], "tasks": len(flow["tasks"]), "outbounds": len(flow["outbounds"]),
     }
+
+
+def _settled(flow: dict[str, Any]) -> bool:
+    """后续事件不会再改变的结论：已回复（或死信）且投递有了终局。"""
+    return flow["status"] in ("replied", "dead_letter") and flow["delivery"] in ("sent", "dead_letter", "not_applicable")
 
 
 def list_flows(eventlog: EventLog, *, limit: int, before_seq: int | None) -> dict[str, Any]:
@@ -235,9 +240,12 @@ def list_flows(eventlog: EventLog, *, limit: int, before_seq: int | None) -> dic
 
     One bounded reverse scan (``iter_before``): it meets every later event of a flow
     before the flow's inbound. Events of a listed flow that are newer than
-    ``before_seq`` (read by the previous page) come from a bounded forward read.
-    ``next_before_seq`` continues the list (also when the scan budget ran out before
-    ``limit`` flows were found); None means the oldest history file was reached.
+    ``before_seq`` (read by the previous page) come from a forward read bounded by
+    LOOKAHEAD_BYTES; when it stops before the newest event, flows whose status could
+    still change are marked ``complete: false`` instead of showing a stale
+    "running" / "no reply". ``next_before_seq`` continues the list (also when the scan
+    budget ran out before ``limit`` flows were found); None means the oldest history
+    file was reached.
     """
     buckets: dict[int, list[dict[str, Any]]] = {}
     found: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
@@ -259,14 +267,20 @@ def list_flows(eventlog: EventLog, *, limit: int, before_seq: int | None) -> dic
                 break
     except EventHistoryGap as gap:
         next_before = gap.earliest_seq
+    truncated = False
     if before_seq is not None and found:
         wanted = {s["seq"]: later for s, later in found}
-        for evt in eventlog.iter_from(before_seq, max_bytes=LOOKAHEAD_BYTES):
-            s = slim(evt)
-            if s is not None and s.get("source_inbound_seq") in wanted:
-                wanted[s["source_inbound_seq"]].append(s)
-    items = [summarize(project_flow([s, *later], [], {})) for s, later in found]
-    return {"items": items, "next_before_seq": next_before}
+        try:
+            for evt in eventlog.iter_from(before_seq, max_bytes=LOOKAHEAD_BYTES):
+                s = slim(evt)
+                if s is not None and s.get("source_inbound_seq") in wanted:
+                    wanted[s["source_inbound_seq"]].append(s)
+        except EventHistoryGap:
+            truncated = True
+    flows = [project_flow([s, *later], [], {}) for s, later in found]
+    for flow in flows:
+        flow["complete"] = not truncated or _settled(flow)
+    return {"items": [summarize(flow) for flow in flows], "next_before_seq": next_before}
 
 
 def find_audit(workspace_root: Path, request_id: str) -> Path | None:
@@ -291,21 +305,28 @@ def flow_detail(eventlog: EventLog, usage_store: Any, workspace_root: Path, inbo
     """Full projection of one flow; None when the inbound is not (or no longer) in the history files.
 
     Reads forward from the inbound (located by seq in any rotated file), at most
-    HISTORY_SCAN_MAX_BYTES: later events of a very long flow can be missing.
+    HISTORY_SCAN_MAX_BYTES: when later events of a very long flow lie beyond that, the
+    projection says ``complete: false``.
     """
     events: list[dict[str, Any]] = []
-    for evt in eventlog.iter_from(inbound_seq):
-        s = slim(evt, full=True)
-        if not events:
-            if s is None or s["type"] != "inbound_message" or s["seq"] != inbound_seq:
-                return None
-            events.append(s)
-        elif s is not None and s.get("source_inbound_seq") == inbound_seq:
-            events.append(s)
+    complete = True
+    try:
+        for evt in eventlog.iter_from(inbound_seq):
+            s = slim(evt, full=True)
+            if not events:
+                if s is None or s["type"] != "inbound_message" or s["seq"] != inbound_seq:
+                    return None
+                events.append(s)
+            elif s is not None and s.get("source_inbound_seq") == inbound_seq:
+                events.append(s)
+    except EventHistoryGap:
+        complete = False
     if not events:
         return None
     task_ids = [e["task_id"] for e in events if e["type"].startswith("task_") and "task_id" in e]
     rows = usage_store.rows_for_tasks(task_ids)
     request_ids = [str(r.get("llm_request_id") or "") for r in rows]
     request_ids += [str(e.get("llm_request_id") or "") for e in events if e["type"] == "llm_retry"]
-    return project_flow(events, rows, audit_index(workspace_root, request_ids))
+    flow = project_flow(events, rows, audit_index(workspace_root, request_ids))
+    flow["complete"] = complete
+    return flow

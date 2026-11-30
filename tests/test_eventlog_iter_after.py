@@ -142,6 +142,12 @@ def test_iter_before_and_iter_from_seek_into_rotated_files(tmp_path: Path) -> No
     assert _seqs(log.iter_before(21, max_bytes=20_000)) == list(range(20, 0, -1))
     assert _seqs(log.iter_from(75, max_bytes=10**6))[:3] == [75, 76, 77]
     assert _seqs(log.iter_from(75, max_bytes=10**6))[-1] == 130
-    bounded = _seqs(log.iter_from(75, max_bytes=5_000))
+    bounded: list[int] = []
+    with pytest.raises(EventHistoryGap) as exc:
+        for evt in log.iter_from(75, max_bytes=5_000):
+            bounded.append(int(evt["seq"]))
     assert bounded == list(range(75, 75 + len(bounded))) and 0 < len(bounded) < 10
-    assert _seqs(log.iter_from(0, max_bytes=2_000))[0] == 1
+    assert exc.value.earliest_seq == bounded[-1] + 1  # 读满上限未到最新：告知第一条没读到的 seq
+    first = log.iter_from(0, max_bytes=2_000)
+    assert int(next(first)["seq"]) == 1  # 早于最旧文件：从最旧文件头开始
+    first.close()

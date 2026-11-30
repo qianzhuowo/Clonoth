@@ -63,10 +63,11 @@ const loadFlows = (beforeSeq?: number) => supervisorClient.getMonitorFlows(befor
 const loadChanges = (beforeSeq?: number) => supervisorClient.getConfigChanges(beforeSeq);
 
 function FlowDetail({ flow, onAudit }: { flow: MonitorFlow; onAudit: (requestId: string) => void }) {
-  const status = flowStatusView(flow.status);
+  const status = flowStatusView(flow.status, flow.complete);
   return <div className="space-y-4">
     <div>
       <div className="flex flex-wrap items-center gap-2"><Badge {...status} /><span className="font-mono text-xs text-[var(--duties-secondary)]">#{flow.inbound.seq} · {flow.inbound.channel || '—'} · {formatDuration(flow.duration_ms)}</span></div>
+      {!flow.complete && <p className="mt-1 font-mono text-[0.65rem] text-[var(--duties-warning)]">链路后续事件超过单次读取上限，以下只含已读到的部分（当前阶段：{flowStatusView(flow.status).label}）</p>}
       <p className="mt-2 whitespace-pre-wrap break-words text-sm">{flow.inbound.text || '（无文本）'}</p>
       {flow.inbound.context_text && <details className="mt-2 text-xs">
         <summary className="cursor-pointer font-mono text-[var(--duties-secondary)]">模型收到的完整文本（含适配器上下文）</summary>
@@ -171,8 +172,8 @@ function FlowsView({ adminToken }: { adminToken: string }) {
       <Card title="最近入站" description="每条入站一行；内部派发不单列。状态取自任务快照与投递回执。">
         {flows.items.length === 0 && !flows.loading ? <p className="text-xs text-[var(--duties-tertiary)]">暂无记录</p> : <ul className="divide-y divide-[var(--duties-border)]">
           {flows.items.map(item => {
-            const status = flowStatusView(item.status);
-            const delivery = deliveryView(item.delivery);
+            const status = flowStatusView(item.status, item.complete);
+            const delivery = item.complete ? deliveryView(item.delivery) : null;
             return <li key={item.inbound_seq}>
               <button type="button" className={`w-full px-2 py-2 text-left hover:bg-[var(--duties-muted)] ${selected === item.inbound_seq ? 'bg-[var(--duties-muted)]' : ''}`} onClick={() => void openFlow(item.inbound_seq)}>
                 <div className="flex flex-wrap items-center gap-1.5"><Badge {...status} />{delivery && item.status !== 'dead_letter' && <Badge {...delivery} />}<span className="font-mono text-[0.65rem] text-[var(--duties-tertiary)]">{formatTime(item.ts)} · {item.channel || '—'} · {formatDuration(item.duration_ms)}</span></div>

@@ -168,3 +168,27 @@ def test_delivery_not_applicable_without_receipt_channel(tmp_path: Path) -> None
                    payload={"source_inbound_seq": seq, "text": "a"})  # 出站不带 conversation_key
     rows = monitor.list_flows(log, limit=5, before_seq=None)["items"]
     assert [(r["conversation_key"], r["delivery"]) for r in rows] == [("web:1", "unknown"), ("cli:1", "not_applicable")]
+
+
+def test_truncated_lookahead_marks_unsettled_flows_incomplete(tmp_path: Path, monkeypatch) -> None:
+    log = EventLog(tmp_path / "events.jsonl", run_id="r")
+    settled = int(log.append(session_id="s", component="shell", type_="inbound_message",
+                             payload={"channel": "cli", "conversation_key": "cli:1", "text": "早"})["seq"])
+    log.append(session_id="s", component="shell", type_="outbound_message",
+               payload={"source_inbound_seq": settled, "text": "答"})
+    a = _inbound(log, "长链路")
+    b = _inbound(log, "翻页游标")
+    _pad(log, 30)  # 超过补读上限后 A 才回复
+    log.append(session_id="s", component="shell", type_="outbound_message",
+               payload={"source_inbound_seq": a, "text": "迟到的回复"})
+    monkeypatch.setattr(monitor, "LOOKAHEAD_BYTES", 5_000)
+    rows = {r["inbound_seq"]: r for r in monitor.list_flows(log, limit=5, before_seq=b)["items"]}
+    assert (rows[a]["status"], rows[a]["complete"]) == ("running", False)  # 不当成“处理中”结论
+    assert (rows[settled]["status"], rows[settled]["complete"]) == ("replied", True)
+    monkeypatch.setattr(monitor, "LOOKAHEAD_BYTES", 10**6)
+    rows = {r["inbound_seq"]: r for r in monitor.list_flows(log, limit=5, before_seq=b)["items"]}
+    assert (rows[a]["status"], rows[a]["complete"]) == ("replied", True)
+    # 详情同样告知没读全。
+    monkeypatch.setattr(log, "iter_from", lambda seq: EventLog.iter_from(log, seq, max_bytes=5_000))
+    detail = monitor.flow_detail(log, UsageStore(tmp_path / "usage.db"), tmp_path, a)
+    assert (detail["status"], detail["complete"]) == ("running", False)

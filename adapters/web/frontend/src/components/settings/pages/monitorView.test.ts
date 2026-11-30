@@ -7,6 +7,7 @@ describe('monitorView', () => {
     expect(flowStatusView('dead_letter')).toEqual({ label: '死信', tone: 'bad' });
     expect(flowStatusView('replied').tone).toBe('ok');
     expect(flowStatusView('weird')).toEqual({ label: 'weird', tone: 'muted' });
+    expect(flowStatusView('running', false)).toEqual({ label: '状态未完整', tone: 'warn' });
     expect(deliveryView(null)).toBeNull();
     expect(deliveryView('unknown')?.label).toBe('无回执');
     expect(deliveryView('not_applicable')?.label).toBe('不适用');

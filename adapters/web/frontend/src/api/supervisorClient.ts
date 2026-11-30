@@ -149,6 +149,8 @@ export interface MonitorFlowSummary {
   reply: string;
   status: FlowStatus;
   delivery: DeliveryOutcome | null;
+  /** false：单次读取量到上限仍未读到该链路的全部后续事件，status/delivery 可能已变化。 */
+  complete: boolean;
   duration_ms: number | null;
   tasks: number;
   outbounds: number;
@@ -225,6 +227,8 @@ export interface MonitorFlow {
   inbound: { seq: number; ts: string; session_id: string; channel: string | null; conversation_key: string | null; text: string; context_text?: string; attachments: number };
   status: FlowStatus;
   delivery: DeliveryOutcome | null;
+  /** false：详情读取到上限仍未读到全部后续事件。 */
+  complete: boolean;
   duration_ms: number | null;
   tasks: MonitorTask[];
   llm_calls: MonitorLlmCall[];

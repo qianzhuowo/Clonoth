@@ -29,7 +29,9 @@ const DELIVERY: Record<DeliveryOutcome, { label: string; tone: Tone }> = {
 
 const TASK_STATUS: Record<string, Tone> = { completed: 'ok', failed: 'bad', cancelled: 'muted' };
 
-export function flowStatusView(status: string): { label: string; tone: Tone } {
+/** complete=false：未读到链路的全部后续事件，不把阶段性的“处理中/无回复”当成结论显示。 */
+export function flowStatusView(status: string, complete = true): { label: string; tone: Tone } {
+  if (!complete) return { label: '状态未完整', tone: 'warn' };
   return FLOW_STATUS[status as FlowStatus] ?? { label: status, tone: 'muted' };
 }
 

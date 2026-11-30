@@ -283,6 +283,7 @@ const ABORT_REASON_LABELS: Record<string, string> = {
   reply_quality: '回复未通过检查，已重新生成',
   fallback: '原渠道失败，已改用备用渠道',
   replaced: '已被替换',
+  preempt: '回复发出前收到新消息，已合并重新生成',
 };
 
 export function describeAbortReason(reason: string): string {

@@ -8,6 +8,7 @@ import { useUnsavedChanges } from '../../../hooks/useUnsavedChanges';
 import { useSettingsStore } from '../../../store/settingsStore';
 import { errorText, notify } from '../../../store/toastStore';
 import { Button } from '../../common';
+import { QQFacePicker } from './QQFacePicker';
 import { AuthRequired, Card, FieldLabel, PageHeader, PageShell, SelectInput, TextInput } from './settingsPagePrimitives';
 
 type Section = 'debounce' | 'pacing' | 'forward' | 'receipt' | 'voice_reply' | 'notices';
@@ -196,15 +197,15 @@ export const QQSettingsPage = () => {
           <Row>
             <div>
               <FieldLabel htmlFor="qq-rproc">处理中</FieldLabel>
-              <TextInput id="qq-rproc" value={value.receipt.processing_emoji} onChange={(e) => setIn('receipt', { processing_emoji: e.target.value.trim() })} />
+              <QQFacePicker id="qq-rproc" value={value.receipt.processing_emoji} placeholder="留空：不贴" onChange={(v) => setIn('receipt', { processing_emoji: v })} />
             </div>
             <div>
               <FieldLabel htmlFor="qq-rdone">完成</FieldLabel>
-              <TextInput id="qq-rdone" value={value.receipt.done_emoji} placeholder="留空：只撤销处理中" onChange={(e) => setIn('receipt', { done_emoji: e.target.value.trim() })} />
+              <QQFacePicker id="qq-rdone" value={value.receipt.done_emoji} placeholder="留空：只撤销处理中" onChange={(v) => setIn('receipt', { done_emoji: v })} />
             </div>
             <div>
               <FieldLabel htmlFor="qq-rfail">失败</FieldLabel>
-              <TextInput id="qq-rfail" value={value.receipt.failed_emoji} placeholder="留空：只撤销并发文字提示" onChange={(e) => setIn('receipt', { failed_emoji: e.target.value.trim() })} />
+              <QQFacePicker id="qq-rfail" value={value.receipt.failed_emoji} placeholder="留空：只撤销并发文字提示" onChange={(v) => setIn('receipt', { failed_emoji: v })} />
             </div>
           </Row>
         </div>

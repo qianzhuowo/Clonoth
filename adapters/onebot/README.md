@@ -185,6 +185,11 @@ QQ 语音输入会自动调用 Supervisor 的 `/v1/audio/transcribe` 转写为�
 
 状态只前进不回退，撤销只撤自己贴的表情。`qq.receipt.reactions: false` 关闭全部表情（含模型的 `[REACT:]`）。
 
+WebUI 「设置 → QQ」的三个表情字段带选择器（搜索、点选，也可手填 id）。内置表 `adapters/web/frontend/src/components/settings/pages/qqFaces.json`
+取自 [koishijs/QFace](https://github.com/koishijs/QFace)（MIT）的 `_index.json`：未隐藏的系统表情（id 即
+`set_msg_emoji_like` 的 `emoji_id`）与单码点 Unicode emoji（id 为十进制码点），约 320 项、6 KB。图片不打包，
+系统表情从 `koishi.js.org/QFace` 加载，失败时只显示名称；emoji 直接显示字符。并非每个系统表情都能用作回应，贴不上时换一个。
+
 ## Docker 注意事项
 
 - NapCat 容器重启后会丢失 QQ 登录 session，需要用手机重新扫码登录。**不要随意重启 NapCat 容器**。

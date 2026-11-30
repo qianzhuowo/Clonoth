@@ -72,6 +72,16 @@ class OneBotSendNotStartedError(OneBotSendError):
         )
 
 
+class OneBotNotConnectedError(OneBotSendError):
+    """No QQ bot is connected (adapter just started, NapCat reconnecting); nothing was sent.
+
+    A transient state, not a contract violation: the outbox retries with backoff.
+    """
+
+    def __init__(self, message: str):
+        super().__init__(message, retryable=True, definitely_not_sent=True)
+
+
 class OneBotSendContractError(OneBotSendError):
     """Invalid local send request; retrying without changing inputs cannot help."""
 
@@ -367,7 +377,7 @@ async def protected_claim_send(
 def validate_send_request(bot: Any, target: Mapping[str, Any] | None) -> str:
     """Validate mandatory routing inputs and return the normalized target identity."""
     if bot is None:
-        raise OneBotSendContractError("OneBot send missing bot")
+        raise OneBotNotConnectedError("OneBot send: QQ bot not connected")
     if target is None:
         raise OneBotSendContractError("OneBot send missing target")
     return target_identity(target)

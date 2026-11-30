@@ -39,6 +39,7 @@ from _onebot_emoji_handler import (  # type: ignore[import-not-found]  # noqa: E
 from _onebot_send_contract import (  # type: ignore[import-not-found]  # noqa: E402
     IdempotencyOwnershipError,
     OneBotAmbiguousAckError,
+    OneBotNotConnectedError,
     OneBotSendContractError,
     OneBotSendNotStartedError,
     OutboundSendContext,
@@ -91,8 +92,9 @@ def _load_config(name: str):
 
 
 def test_missing_bot_and_target_are_explicit_contract_errors() -> None:
-    with pytest.raises(OneBotSendContractError, match="missing bot"):
+    with pytest.raises(OneBotNotConnectedError, match="not connected") as not_connected:
         validate_send_request(None, {"type": "group", "group_id": 1})
+    assert not_connected.value.retryable is True
     with pytest.raises(OneBotSendContractError, match="missing target"):
         validate_send_request(_Bot(), None)
     with pytest.raises(OneBotSendContractError, match="missing group_id"):

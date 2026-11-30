@@ -11,6 +11,7 @@ from .send_contract import IdempotencyClaim
 from .send_contract import IdempotencyOwnershipError
 from .send_contract import OneBotAmbiguousAckError
 from .send_contract import OneBotAttachmentBatchError
+from .send_contract import OneBotNotConnectedError
 from .send_contract import OneBotSendContractError
 from .send_contract import OneBotSendError
 from .send_contract import OutboundSendContext
@@ -91,6 +92,14 @@ def _get_fallback_bot() -> Optional[Bot]:
         return get_bot()
     except Exception:
         return None
+
+
+def _require_bot(bot: Optional[Bot], where: str) -> Bot:
+    """投递用的 Bot：优先调用方已知的，否则取当前连接的；都没有说明 Bot 还没连上，按可重试失败处理。"""
+    bot = bot or _get_fallback_bot()
+    if bot is None:
+        raise OneBotNotConnectedError(f"{where}: QQ bot not connected")
+    return bot
 
 
 async def _inline_emoji_segments(

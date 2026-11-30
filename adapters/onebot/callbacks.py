@@ -108,12 +108,8 @@ class TangQiuCallbacks:
             # 并用 send_reply 发送 "✓ 完成"/"⚠️ 已取消" 等进度收尾状态；QQ 没有进度卡片，
             # 忽略即可。正文由 SDK 另走 send_to_channel 投递。
             return
-        bot = platform_data.get("bot") or send._get_fallback_bot()
+        bot = send._require_bot(platform_data.get("bot"), f"send_reply session={trigger.session_id}")
         target = send._target_from_platform_data(platform_data) or state.ANON.target_from_conversation_key(trigger.conversation_key)
-        if not bot:
-            raise OneBotSendContractError(
-                f"send_reply missing bot for session={trigger.session_id}"
-            )
         if not target:
             raise OneBotSendContractError(
                 f"send_reply missing target for session={trigger.session_id}"
@@ -157,11 +153,7 @@ class TangQiuCallbacks:
             raise OneBotSendContractError(
                 f"send_reply_attachment missing target for session={session_id}"
             )
-        bot = target.get("bot") or send._get_fallback_bot()
-        if not bot:
-            raise OneBotSendContractError(
-                f"send_reply_attachment missing bot for session={session_id}"
-            )
+        bot = send._require_bot(target.get("bot"), f"send_reply_attachment session={session_id}")
         await send._send_attachment_path(bot, target, Path(path))
 
     async def send_intermediate_reply(
@@ -176,12 +168,8 @@ class TangQiuCallbacks:
         if not text:
             return
         platform_data = trigger.platform_data
-        bot = platform_data.get("bot") or send._get_fallback_bot()
+        bot = send._require_bot(platform_data.get("bot"), f"send_intermediate_reply session={trigger.session_id}")
         target = send._target_from_platform_data(platform_data) or state.ANON.target_from_conversation_key(trigger.conversation_key)
-        if not bot:
-            raise OneBotSendContractError(
-                f"send_intermediate_reply missing bot for session={trigger.session_id}"
-            )
         if not target:
             raise OneBotSendContractError(
                 f"send_intermediate_reply missing target for session={trigger.session_id}"
@@ -235,11 +223,7 @@ class TangQiuCallbacks:
         # qq_forward op=recent 的查询 bucket 保持一致。
         if not target.get("conversation_key"):
             target["conversation_key"] = state.ANON.real_conversation_key(conversation_key)
-        bot = state._conversation_bots.get(conversation_key) or send._get_fallback_bot()
-        if not bot:
-            raise OneBotSendContractError(
-                f"send_to_channel missing bot for conversation={conversation_key}"
-            )
+        bot = send._require_bot(state._conversation_bots.get(conversation_key), f"send_to_channel conversation={conversation_key}")
         send_context = delivery_context or context_from_sources(
             platform_data=callback_data.get("platform_data"),
             conversation_key=conversation_key,

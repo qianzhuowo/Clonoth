@@ -7,6 +7,7 @@ from typing import Any
 import yaml
 
 import clonoth_channels as chn
+import clonoth_qq_behavior as qqb
 from clonoth_fs import atomic_write_text, atomic_write_yaml
 from clonoth_runtime import load_runtime_config
 
@@ -283,6 +284,22 @@ class ConfigStore:
             data["node_models"] = block
             self._save_raw(data)
             return {"node_id": node_id, **self._ref_public(data, "node_models", node_id)}
+
+    # ---- qq behaviour (schema: clonoth_qq_behavior) ----
+
+    def get_qq_behavior(self) -> dict[str, Any]:
+        with self._lock:
+            return qqb.dump(qqb.parse(self._load_raw().get("qq")))
+
+    def update_qq_behavior(self, patch: dict[str, Any]) -> dict[str, Any]:
+        """Merge a (partial) update into the ``qq:`` block; raises QQBehaviorError before writing."""
+        with self._lock:
+            data = self._load_raw()
+            current = qqb.dump(qqb.parse(data.get("qq")))
+            cfg = qqb.parse(qqb.merge(current, patch), strict=True)
+            data["qq"] = qqb.dump(cfg)
+            self._save_raw(data)
+            return data["qq"]
 
     # ---- audio (schema: supervisor/tts) ----
 

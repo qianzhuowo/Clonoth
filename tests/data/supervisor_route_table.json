@@ -803,6 +803,26 @@
     "auth": "admin",
     "kind": "http",
     "methods": [
+     "GET"
+    ],
+    "name": "get_qq_behavior_config",
+    "path": "/v1/config/qq-behavior",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_qq_behavior_config",
+    "path": "/v1/config/qq-behavior",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
      "POST"
     ],
     "name": "reload_config",
@@ -2215,6 +2235,26 @@
     ],
     "name": "update_node_model",
     "path": "/v1/config/node-models/{node_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_qq_behavior_config",
+    "path": "/v1/config/qq-behavior",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_qq_behavior_config",
+    "path": "/v1/config/qq-behavior",
     "response_model": "dict[str, typing.Any]"
    },
    {
@@ -3647,6 +3687,26 @@
     ],
     "name": "update_node_model",
     "path": "/v1/config/node-models/{node_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_qq_behavior_config",
+    "path": "/v1/config/qq-behavior",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "update_qq_behavior_config",
+    "path": "/v1/config/qq-behavior",
     "response_model": "dict[str, typing.Any]"
    },
    {

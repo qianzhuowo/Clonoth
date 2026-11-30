@@ -19,7 +19,7 @@ from .thought_signatures import strip_thought_signatures
 # <｜DSML｜tool_calls> 之类的协议文本。
 from providers.dsml import StreamFilter as _DSMLStreamFilter
 from providers.failure import BAD_SIGNATURE, COOLDOWN, EMPTY, QUOTA_KINDS, TOO_LONG, classify, retry_delay
-from providers.base import ProviderResponse
+from providers.base import ProviderResponse, ToolCall
 from ..attachments import prepare_messages_for_llm
 from ..vision import images_allowed, strip_and_describe_images
 from ..thinking_leak import move_leaked_thinking
@@ -615,6 +615,9 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
 
         break  # 成功或不可重试，退出重试循环
 
+    if resp.ok and not resp.tool_calls and ls.formatter is not None:
+        resp = await _parse_text_tool_calls(ls, resp, request_id)
+
     # Phase 1: Signal — 循环结束，发射 llm.call.end 信号
     # 此时 resp 可能是成功响应，也可能是不可重试的失败响应
     _elapsed = round((time.monotonic() - _sig_t0) * 1000, 1)
@@ -633,6 +636,40 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
     _bus.emit(Signal(name="llm.call.end", payload=_end_payload, span_id=_span_id))
 
     return resp
+
+
+async def _parse_text_tool_calls(ls: _LoopState, resp: ProviderResponse, request_id: str) -> ProviderResponse:
+    """Tool calls the model wrote as text (json tool mode) become structured calls.
+
+    Done once per provider call, here, so the main call, retries, fallback and
+    other replacement calls all hand after_llm_call the same normalized shape.
+    """
+    parsed = ls.formatter.parse_tool_calls(resp)
+    if not parsed:
+        return resp
+    clean_text = ls.formatter.get_plain_text(resp)
+    normalized = ProviderResponse(
+        ok=True,
+        text=clean_text,
+        tool_calls=[ToolCall(id=p.id, name=p.name, arguments=p.arguments) for p in parsed],
+        reasoning=resp.reasoning,
+        thought_summary=resp.thought_summary,
+        status_code=resp.status_code,
+        usage=resp.usage,
+        inline_data=resp.inline_data,
+        provider_meta=resp.provider_meta,
+    )
+    # [stream-clean 2026-05-31] JSON tool mode streams protocol markers
+    # (<<<TOOL_CALL>>>) into stream_delta; the cleaned text replaces those
+    # blocks in the frontend.
+    if clean_text and clean_text.strip() and ls.use_stream:
+        await ls.rctx.emit_event("stream_text_final", {
+            "node_id": ls.node.id,
+            "task_id": ls.rctx.task_id,
+            "llm_request_id": request_id,
+            "text": clean_text,
+        })
+    return normalized
 
 
 def _build_failure_action(ls: _LoopState, resp, step: int, retry_attempt: int = 0) -> TaskAction:

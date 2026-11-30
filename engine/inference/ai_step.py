@@ -58,7 +58,7 @@ from .tool_format import (
     sanitize_control_tool_history,
 )
 from .message_model import MessageMeta, set_message_meta
-from providers.base import BaseProvider, ToolCall, ProviderResponse
+from providers.base import BaseProvider
 # Phase 3 Hook System：引入 hook registry 与上下文对象。
 # 原因：before_tool_call 的业务检查要从 ai_step.py 的硬编码分支迁出。
 # 做法：ai_step 只负责构造 HookContext 并触发 registry；具体规则由 handler 实现。
@@ -1374,40 +1374,6 @@ async def run_ai_node(
                 "step": step,
                 "usage": resp.usage,
             })
-
-        # ---- 从文本中解析工具调用（formatter 统一处理）----
-        if not resp.tool_calls:
-            _parsed = formatter.parse_tool_calls(resp)
-            if _parsed:
-                _clean_text = formatter.get_plain_text(resp)
-                resp = ProviderResponse(
-                    ok=True,
-                    text=_clean_text,
-                    tool_calls=[
-                        ToolCall(id=p.id, name=p.name, arguments=p.arguments)
-                        for p in _parsed
-                    ],
-                    # [refactor 2026-04-18] thinking → reasoning
-                    reasoning=resp.reasoning,
-                    thought_summary=resp.thought_summary,
-                    status_code=resp.status_code,
-                    usage=resp.usage,
-                    inline_data=resp.inline_data,
-                    provider_meta=resp.provider_meta,
-                )
-                # [stream-clean 2026-05-31] Why: JSON tool mode mixes protocol
-                # markers (<<<TOOL_CALL>>>) into stream_delta output. The markers
-                # are needed for parse_tool_calls but should not remain visible
-                # in the frontend. How: after parsing, emit the cleaned plain text
-                # so the frontend can replace dirty stream blocks. Purpose: the
-                # user sees only the final authoritative text, not raw protocol.
-                if _clean_text and _clean_text.strip() and ls.use_stream:
-                    await ls.rctx.emit_event("stream_text_final", {
-                        "node_id": ls.node.id,
-                        "task_id": ls.rctx.task_id,
-                        "llm_request_id": getattr(ls.rctx, "current_llm_request_id", ""),
-                        "text": _clean_text,
-                    })
 
         if resp.tool_calls:
             action = await _handle_tool_calls(ls, resp, step)

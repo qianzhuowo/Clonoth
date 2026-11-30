@@ -78,8 +78,8 @@ class OneBotNotConnectedError(OneBotSendError):
     A transient state, not a contract violation: the outbox retries with backoff.
     """
 
-    def __init__(self, message: str):
-        super().__init__(message, retryable=True, definitely_not_sent=True)
+    def __init__(self, message: str, *, cause: BaseException | None = None):
+        super().__init__(message, retryable=True, definitely_not_sent=True, cause=cause)
 
 
 class OneBotSendContractError(OneBotSendError):
@@ -387,6 +387,9 @@ def classify_send_exception(exc: BaseException) -> OneBotSendError:
     """Classify known OneBot/NapCat failures by retry safety."""
     if isinstance(exc, OneBotSendError):
         return exc
+    # nonebot：连接已不在（ApiNotAvailable）或发帧时 WebSocket 已关（WebSocketClosed），请求都没发出去。
+    if any(cls.__name__ in ("ApiNotAvailable", "WebSocketClosed") for cls in type(exc).__mro__):
+        return OneBotNotConnectedError(f"OneBot connection unavailable: {type(exc).__name__}: {exc}", cause=exc)
     text = f"{getattr(exc, 'message', '') or ''} {getattr(exc, 'wording', '') or ''} {exc}".lower()
     ambiguous_timeout = "timeout" in text and (
         "sendmsg" in text

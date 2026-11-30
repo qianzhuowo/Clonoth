@@ -53,7 +53,10 @@ def install_nonebot_stubs(monkeypatch: pytest.MonkeyPatch) -> None:
             return (lambda value: value) if func is None else func
 
     nonebot = types.ModuleType("nonebot")
+    # nonebot 的在线 Bot 表；测试往 nonebot.connected 里放 Bot 即“已连接”。
+    nonebot.connected = {}
     nonebot.get_bot = lambda *a, **k: None
+    nonebot.get_bots = lambda: dict(nonebot.connected)
     nonebot.get_driver = lambda: Driver()
     nonebot.on_message = lambda *a, **k: Matcher()
     nonebot.on_notice = lambda *a, **k: Matcher()
@@ -120,6 +123,18 @@ def install_nonebot_stubs(monkeypatch: pytest.MonkeyPatch) -> None:
     }
     for name, module in modules.items():
         monkeypatch.setitem(sys.modules, name, module)
+
+
+def connect_bot(self_id: str = "10001", bot: Any = None) -> Any:
+    """Put a bot into the stubbed nonebot online table (``get_bots()``) and return it."""
+    bot = bot if bot is not None else SimpleNamespace()
+    bot.self_id = self_id
+    sys.modules["nonebot"].connected[self_id] = bot
+    return bot
+
+
+def disconnect_bot(self_id: str = "10001") -> None:
+    sys.modules["nonebot"].connected.pop(self_id, None)
 
 
 def _is_pkg_key(name: str) -> bool:

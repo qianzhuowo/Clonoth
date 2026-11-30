@@ -136,7 +136,6 @@ _conversation_bots: Dict[str, Bot] = {}
 _persisted_session_targets: Dict[str, Dict[str, Any]] = {}
 
 
-_last_bot: Optional[Bot] = None
 
 
 @dataclass

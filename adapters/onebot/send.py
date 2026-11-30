@@ -23,7 +23,7 @@ from .send_contract import validate_send_request
 from clonoth_qq_behavior import Notices
 from clonoth_qq_behavior import Pacing
 from clonoth_qq_behavior import QQBehavior
-from nonebot import get_bot
+from nonebot import get_bots
 from nonebot.adapters.onebot.v11 import Bot
 from nonebot.adapters.onebot.v11 import Message
 from nonebot.adapters.onebot.v11 import MessageSegment
@@ -84,19 +84,21 @@ def _target_from_platform_data(platform_data: Dict[str, Any]) -> Optional[Dict[s
     return None
 
 
-def _get_fallback_bot() -> Optional[Bot]:
-    """获取 fallback 发送用 Bot；EventRouter 可能在 matcher 外触发回调。"""
-    if state._last_bot is not None:
-        return state._last_bot
-    try:
-        return get_bot()
-    except Exception:
-        return None
+def _live_bot(preferred: Optional[Bot] = None) -> Optional[Bot]:
+    """当前在线的 Bot，只认 nonebot 的在线表（断线即移除，重连是新对象）。
+
+    trigger、会话表里存的 Bot 只用来认账号：按 self_id 取在线的那个，断线期间为 None，
+    重连后拿到新对象；不指定账号时取任一在线 Bot。存下来的旧对象从不直接用来发送。
+    """
+    bots = get_bots()
+    if preferred is not None:
+        return bots.get(str(getattr(preferred, "self_id", "")))
+    return next(iter(bots.values()), None)
 
 
-def _require_bot(bot: Optional[Bot], where: str) -> Bot:
-    """投递用的 Bot：优先调用方已知的，否则取当前连接的；都没有说明 Bot 还没连上，按可重试失败处理。"""
-    bot = bot or _get_fallback_bot()
+def _require_bot(preferred: Optional[Bot], where: str) -> Bot:
+    """投递用的在线 Bot；没有说明 Bot 未连接（刚重启 / NapCat 断线），按可重试失败处理。"""
+    bot = _live_bot(preferred)
     if bot is None:
         raise OneBotNotConnectedError(f"{where}: QQ bot not connected")
     return bot

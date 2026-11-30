@@ -16,7 +16,7 @@ import pytest
 
 from clonoth_qq_behavior import QQBehavior
 
-from _onebot_runtime import load_runtime as _load_runtime
+from _onebot_runtime import connect_bot, load_runtime as _load_runtime
 
 from clonoth_sdk.event_router import EventRouter  # noqa: E402
 from clonoth_sdk.outbound_store import OutboundRecord  # noqa: E402
@@ -220,7 +220,7 @@ def test_update_progress_only_notifies_while_search_running(
 
     trigger = TriggerInfo(
         inbound_seq=1, conversation_key="qq_group:1", session_id="s",
-        is_dm=False, platform_data={"event": _Event(), "bot": object()},
+        is_dm=False, platform_data={"event": _Event(), "bot": connect_bot()},
     )
     callbacks = runtime.callbacks.TangQiuCallbacks()
 
@@ -341,7 +341,7 @@ def test_qq_dead_letter_callback_sends_single_notice_and_clears_reacts(
     trigger = TriggerInfo(
         inbound_seq=1, conversation_key="qq_group:100000001", session_id="s", is_dm=False,
         platform_data={
-            "event": _Event(), "bot": object(), "type": "group", "group_id": 100000001,
+            "event": _Event(), "bot": connect_bot(), "type": "group", "group_id": 100000001,
             "conversation_key": "qq_group:100000001",
         },
     )

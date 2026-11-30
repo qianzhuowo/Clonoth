@@ -252,7 +252,7 @@ class TangQiuCallbacks:
         event = platform_data.get("event")
         if not event or not hasattr(event, "message_id"):
             return
-        bot = platform_data.get("bot") or send._get_fallback_bot()
+        bot = send._live_bot(platform_data.get("bot"))
         if not bot:
             return
 
@@ -284,7 +284,7 @@ class TangQiuCallbacks:
         if event_type == "intermediate_reply":
             return
         platform_data: Dict[str, Any] = trigger.platform_data if trigger is not None else {}
-        bot = platform_data.get("bot") or state._conversation_bots.get(conversation_key) or send._get_fallback_bot()
+        bot = send._live_bot(platform_data.get("bot") or state._conversation_bots.get(conversation_key))
         target = None
         if platform_data:
             target = send._target_from_platform_data(platform_data)
@@ -385,7 +385,7 @@ class TangQiuCallbacks:
             logger.warning("approval denied on QQ: no admin users configured id=%s operation=%s", approval_id, operation)
             return
 
-        bot = send._get_fallback_bot()
+        bot = send._live_bot()
         if not bot:
             logger.warning("approval review pending but no QQ bot available: id=%s operation=%s", approval_id, operation)
             return
@@ -433,7 +433,7 @@ class TangQiuCallbacks:
     async def add_reactions(self, trigger: TriggerInfo, emoji_ids: List[str]) -> None:
         """在 QQ 消息上添加表情反应。"""
         platform_data = trigger.platform_data
-        bot = platform_data.get("bot") or send._get_fallback_bot()
+        bot = send._live_bot(platform_data.get("bot"))
         event = platform_data.get("event")
         if not bot or not event or not hasattr(event, "message_id"):
             return

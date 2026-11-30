@@ -193,7 +193,6 @@ _agent_matcher = on_message(rule=Rule(routing._agent_group_rule), priority=10, b
 @_agent_matcher.handle()
 async def _handle_agent(bot: Bot, event: GroupMessageEvent) -> None:
     """把当前 QQ 群请求提交给 ClonothZX。"""
-    state._last_bot = bot
 
     if state._client is None or state._session_state is None:
         await _agent_matcher.finish("Clonoth Agent 尚未初始化，请稍后重试。")
@@ -336,7 +335,6 @@ async def _finish_approval_decision(user_id: int, approval_id: str, decision: st
 @_private_matcher.handle()
 async def _handle_private_agent(bot: Bot, event: PrivateMessageEvent) -> None:
     """把当前 QQ 私聊请求提交给 ClonothZX。"""
-    state._last_bot = bot
 
     if state._client is None or state._session_state is None:
         await _private_matcher.finish("Clonoth Agent 尚未初始化，请稍后重试。")

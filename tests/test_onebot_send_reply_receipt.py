@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from _onebot_runtime import load_runtime
+from _onebot_runtime import connect_bot, load_runtime
 from clonoth_sdk.state import TriggerInfo
 
 
@@ -33,7 +33,7 @@ def test_send_reply_marks_done_after_sending(monkeypatch: pytest.MonkeyPatch, tm
     monkeypatch.setattr(runtime.callbacks.TangQiuCallbacks, "add_reactions", fake_add)
     trigger = TriggerInfo(
         inbound_seq=9, conversation_key="qq_private:5", session_id="s", is_dm=True,
-        platform_data={"bot": object(), "type": "private", "user_id": 5, "event": SimpleNamespace(message_id=1)},
+        platform_data={"bot": connect_bot(), "type": "private", "user_id": 5, "event": SimpleNamespace(message_id=1)},
     )
     asyncio.run(runtime.callbacks.TangQiuCallbacks().send_reply(trigger, text, []))
     assert sent == ["好的"]
@@ -50,6 +50,6 @@ def test_update_progress_without_stored_target_resolves_from_conversation_key(
 
     trigger = TriggerInfo(
         inbound_seq=9, conversation_key="qq_private:5", session_id="s", is_dm=True,
-        platform_data={"bot": object(), "event": SimpleNamespace(message_id=1)},
+        platform_data={"bot": connect_bot(), "event": SimpleNamespace(message_id=1)},
     )
     asyncio.run(runtime.callbacks.TangQiuCallbacks().update_progress(trigger, MainTaskState()))

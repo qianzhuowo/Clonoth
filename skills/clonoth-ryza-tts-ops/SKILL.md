@@ -19,7 +19,7 @@ scan_depth: 0
 
 > 记忆里只留摘要，技术细节以本 skill 为准。
 >
-> 2026-11 起：实现在 `supervisor/tts/ryza_onnx.py`（`TtsService` 的一个后端），配置在 `data/config.yaml` 的 `audio.ryza_onnx`（`package_dir`、`device`、`default_voice`、`seed`、`idle_unload_sec`、`validate_hashes`）。下文提到的 `local_onnx_tts_*` 键与 `supervisor/local_onnx_tts.py` 已删除，旧键在启动时自动迁移；Windows DLL 预加载已删除，CUDA/cuDNN 由环境提供。
+> 2026-11 起：实现在 `supervisor/tts/ryza_onnx.py`（`TtsService` 的一个后端），配置在 `data/config.yaml` 的 `audio.ryza_onnx`（`package_dir`、`device`、`default_voice`、`seed`、`idle_unload_sec`、`validate_hashes`）。下文提到的 `local_onnx_tts_*` 键与旧的 `local_onnx_tts` 模块已删除，旧键在启动时自动迁移；Windows DLL 预加载已删除，CUDA/cuDNN 由环境提供。
 
 ## 1. hybrid 模式（已上线 2026-10-06）
 

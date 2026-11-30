@@ -82,7 +82,7 @@ docs/web_voice_tts_mimo.md
 - 输入栏 TTS 引擎与音色选择，选项来自 `GET /v1/audio/tts/backends`（只显示已启用的后端）；
 - 输入栏 TTS 音量滑块；
 - `[TTS:auto]` 短标记触发 `web_tts_reply_policy` skill；
-- 助手用 `<tts voice="" instruction="" backend="">...</tts>` 标出适合朗读的内容（属性可省略，解析见 `src/utils/ttsMarkup.ts`）；
+- 助手用 `<tts voice="" instruction="" backend="">...</tts>` 标出适合朗读的内容（属性可省略，解析见 `adapters/web/frontend/src/utils/ttsMarkup.ts`）；
 - 多段 TTS 逐段合成并顺序播放；
 - 每段 TTS 音频最多播放 120 秒，超时会自动停止并释放资源；
 - 流式输出过程中提前检测完整 TTS 段并进入播放队列；

@@ -33,7 +33,7 @@ audio:
 
 Web“设置 → 语音”页读写这个块（`GET/POST /v1/config/audio`，写入经配置审计），保存后立即生效。
 
-**一次性迁移**：Supervisor 加载配置时，如果发现旧的 `mimo_audio` 段，或 `config/runtime*.yaml` 里的 `tts_backend`、`local_onnx_tts_*` 键，会先把 `data/config.yaml` 备份为 `data/config.yaml.bak-audio`，再原子写入新的 `audio` 块，并从 `config/runtime.local.yaml` 删除旧键。`mimo_audio` 原样移到 `audio.mimo`；只有配置了模型包路径时才生成 `audio.ryza_onnx`。平台级 `CLONOTH_TTS_BACKEND`、`CLONOTH_{ONEBOT,DISCORD}_TTS_{VOICE,INSTRUCTION,BACKEND}` 已删除，平台只决定音频格式（`*_TTS_FORMAT`）。
+**一次性迁移**：Supervisor 加载配置时，如果发现旧的 `mimo_audio` 段，或 `config/runtime*.yaml` 里的 `tts_backend`、`local_onnx_tts_*` 键，会先把 `data/config.yaml` 备份为 `data/config.yaml.bak-audio`，再原子写入新的 `audio` 块，并从本机覆盖文件 `runtime.local.yaml`（config 目录下，不入库）删除旧键。`mimo_audio` 原样移到 `audio.mimo`；只有配置了模型包路径时才生成 `audio.ryza_onnx`。平台级 `CLONOTH_TTS_BACKEND`、`CLONOTH_{ONEBOT,DISCORD}_TTS_{VOICE,INSTRUCTION,BACKEND}` 已删除，平台只决定音频格式（`*_TTS_FORMAT`）。
 
 ## 2. 接口
 

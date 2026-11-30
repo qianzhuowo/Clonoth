@@ -36,6 +36,7 @@ class FakeRunContext:
         self.workspace = None
         self.task_id = "t1"
         self.events: list[tuple[str, dict]] = []
+        self.total_usage: dict = {}
         self._ids = itertools.count(1)
 
     current_llm_request_id = ""

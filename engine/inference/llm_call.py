@@ -100,6 +100,20 @@ def _failure_fields(failure, resp) -> dict[str, Any]:
 
 
 _REASONING_KEYS = ("reasoning_content", "reasoning", "thinking")
+_USAGE_KEYS = (
+    "prompt_tokens", "completion_tokens", "total_tokens",
+    "cached_prompt_tokens", "cache_write_prompt_tokens", "reasoning_tokens",
+)
+
+
+def _add_usage(rctx: Any, usage: dict[str, int] | None) -> None:
+    """Add one request's token usage to the task total (RunContext.total_usage)."""
+    if not isinstance(usage, dict):
+        return
+    total = rctx.total_usage
+    for key in _USAGE_KEYS:
+        if key in usage:
+            total[key] = total.get(key, 0) + usage[key]
 
 
 def drop_foreign_reasoning(messages: list[dict[str, Any]], channel: str, model: str) -> list[dict[str, Any]]:
@@ -495,6 +509,9 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
 
         # ---- 重试判定（providers.failure 是唯一的分类入口） ----
         failure = classify(resp)
+        # Every actual request is billed, whatever happens to its response next
+        # (retried, rejected by a hook, replaced by fallback).
+        _add_usage(ls.rctx, resp.usage)
         if failure is None:
             meter.observe(_ctx_scope, _ctx_est, (resp.usage or {}).get("prompt_tokens"))
             _report = request_view.task_state(ls).get("report")

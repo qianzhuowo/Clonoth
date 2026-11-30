@@ -142,7 +142,7 @@ engine 推理进程（async afire）：
 | --- | --- | --- |
 | `before_prompt_build` | 初始 messages 组装完成后、发送 LLM 前。 | 过程性拦截；向 prompt 贡献内容应优先用 prompt sections。 |
 | `before_step` | 每轮推理开始前。 | 取消检查、preempt 注入、上下文压缩。 |
-| `after_llm_call` | provider 返回 `ProviderResponse` 后。 | 统计 token 用量。 |
+| `after_llm_call` | provider 返回 `ProviderResponse` 后。 | 替换响应（备用渠道、回复质量检查）。 |
 | `before_tool_call` | 工具执行前。 | finish 并列保护、审批、工具策略。 |
 | `terminal_tool` | 终止型伪工具（finish/ask）实际执行前。 | preempt 拦截：channels 的 `intercepted` 表示已写拦截结果、跳过执行但任务继续。 |
 | `execute_tool` | 真实工具执行策略点（start 事件后、执行前）。 | 执行策略接管：channels 的 `execution`（awaitable 或 async_started 标记），单主。授权仍归 before_tool_call。 |
@@ -167,7 +167,6 @@ supervisor 进程（sync fire）：`on_inbound_message`、`on_schedule_tick`、`
 | `FinishGuardHandler` | `finish_guard` | `before_tool_call` | 100 | 拒绝 `finish()` 与其他非 `intermediate_reply()` 工具在同一轮同时调用，避免任务终止后遗漏其他工具结果。 |
 | `ApprovalHandler` | `approval` | `before_tool_call` | 90 | 在真实工具执行前调用 `RunContext` 上可用的审批接口，并把审批结果归一化为 `HookResult`。 |
 | `AttachmentCollector` | `attachment_collector` | `after_tool_call` | 0 | 从真实工具结果中收集附件，写入局部附件列表和 loop state，供最终输出选择。 |
-| `UsageTracker` | `usage_tracker` | `after_llm_call` | 0 | 读取 `ProviderResponse.usage`，累加到 `RunContext.total_usage`。 |
 | `PlaintextRetryHandler` | `plaintext_retry` | `before_response` | 0 | 处理没有工具调用的纯文本响应。hybrid 模式下生成隐式 finish；tool-only 模式下追加重试提示，超过次数后失败。 |
 | `ContextSnapshotSaver` | `context_snapshot_saver` | `on_task_end`、`on_task_error` | 0 | 保存循环上下文快照，并把 `context_ref` 和 `snapshot_saved` 写入 `ctx.extra`。 |
 | `SpillPolicy` | `spill_policy` | `after_tool_call` | 0 | 工具结果截断与 artifact 溢出策略，经 `result_override` 通道改写结果呈现。 |

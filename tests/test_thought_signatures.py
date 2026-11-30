@@ -152,6 +152,7 @@ class FakeRunContext:
         self.workspace = None
         self.task_id = "t1"
         self.session_id = session_id
+        self.total_usage: dict = {}
         self.child_session_id = ""
         self.parent_session_id = ""
         self.conversation_store = store

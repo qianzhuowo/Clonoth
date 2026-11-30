@@ -34,6 +34,7 @@ class FakeRunContext:
         self.session_id = "s1"
         self.events: list = []
         self.current_llm_request_id = ""
+        self.total_usage: dict = {}
         self._ids = itertools.count(1)
 
     def begin_llm_request(self):

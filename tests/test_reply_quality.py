@@ -142,3 +142,20 @@ def test_with_reply_text_copies(resp):
     assert final_reply(new, HYBRID).text == "fixed"
     assert final_reply(resp, HYBRID).text == view.text          # original untouched
     assert new.provider_meta == {"k": 1} and "raw_parts" in resp.provider_meta
+
+
+# ── H4: usage counted per actual request ────────────────────────────
+
+_U = {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12}
+
+
+def test_usage_of_every_request_is_counted(tmp_path, monkeypatch):
+    async def no_sleep(sec):
+        return None
+    monkeypatch.setattr(llm_call, "_sleep", no_sleep)
+    failed = ProviderResponse(ok=False, status_code=503, error="overloaded", usage=dict(_U))
+    ls = make_state(tmp_path, FakeProvider([failed, _ok("first", usage=dict(_U))]), retry_max=1)
+    asyncio.run(llm_call._call_llm_with_retry(ls, 0))
+    # A replacement call (fallback, or a reply rejected and asked again) adds its own.
+    asyncio.run(llm_call.call_provider_once(ls, 0, FakeProvider([_ok("second", usage=dict(_U))])))
+    assert ls.rctx.total_usage == {"prompt_tokens": 30, "completion_tokens": 6, "total_tokens": 36}

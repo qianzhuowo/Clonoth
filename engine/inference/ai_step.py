@@ -1317,10 +1317,7 @@ async def run_ai_node(
         # P0 Task 内核化：记录实际完成的步数
         ls.rctx.completed_steps = step + 1
 
-        # Phase 3 Hook System：LLM 调用后的 usage 统计交给 UsageTracker。
-        # 原因：token 累加是 after_llm_call 的典型横切逻辑。做法：传入响应和
-        # loop state，由 handler 更新 rctx.total_usage。目的：保持 TaskRecord
-        # 用量统计不变，同时从 ai_step.py 中抽出 bookkeeping。
+        # Token usage is counted per actual request inside _call_llm_with_retry.
         # The hook can request one alternate call without knowing LoopState or
         # duplicating formatting, request IDs, cancellation and preempt handling.
         async def _call_provider(candidate, *, messages=None):

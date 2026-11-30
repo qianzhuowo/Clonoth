@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import asyncio
 import sqlite3
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -15,9 +13,6 @@ from providers.anthropic import _parse_usage as anthropic_usage
 from providers.gemini import _parse_usage as gemini_usage
 from providers.openai import _extract_usage
 from providers.openai_responses import _normalize_usage
-from providers.base import ProviderResponse
-from engine.builtin.usage_tracker import UsageTracker, PLUGIN_META
-from engine.hooks import HookContext, HookRegistry
 from supervisor.usage_store import DEFAULT_MODEL_PRICING, UsageStore
 
 
@@ -196,20 +191,3 @@ def test_empty_stats_and_invalid_pricing_are_atomic(store):
     with pytest.raises(ValueError):
         store.set_pricing("bad", {**good, "input": float("nan")})
 
-
-def test_usage_tracker_runs_after_fallback_response_replacement():
-    registry = HookRegistry()
-    response = ProviderResponse(ok=True, usage=dict(prompt_tokens=10, completion_tokens=5,
-        total_tokens=15, cached_prompt_tokens=3, cache_write_prompt_tokens=2, reasoning_tokens=4))
-
-    async def fallback(ctx):
-        ctx.response = response
-
-    tracker = UsageTracker()
-    registry.register("after_llm_call", fallback, priority=-20)
-    registry.register("after_llm_call", tracker.handle)
-    rctx = SimpleNamespace(total_usage={})
-    ctx = HookContext(messages=[], tools=[], node=None, provider=None,
-                      response=ProviderResponse(ok=False), rctx=rctx)
-    asyncio.run(registry.afire("after_llm_call", ctx))
-    assert rctx.total_usage == response.usage

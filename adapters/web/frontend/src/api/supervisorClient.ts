@@ -962,6 +962,46 @@ export async function updateAudioConfig(token: string, data: AudioConfigUpdate):
   return resp.json();
 }
 
+/** data/config.yaml 的 qq: 段（字段与取值范围见 clonoth_qq_behavior.py）。保存后下一条消息生效。 */
+export interface QQBehavior {
+  group_trigger: 'mention_only' | 'prefix' | 'all';
+  trigger_prefixes: string[];
+  preempt: boolean;
+  quote_trigger: boolean;
+  debounce: { private_seconds: number };
+  split: 'model' | 'paragraph' | 'sentence';
+  chunk_chars: number;
+  pacing: { chars_per_second: number; min_gap_seconds: number; max_gap_seconds: number; max_total_seconds: number };
+  forward: { enabled: boolean; char_threshold: number; segment_threshold: number; image_threshold: number; nickname: string };
+  receipt: { reactions: boolean; processing_emoji: string; done_emoji: string; failed_emoji: string };
+  strip_markdown_asterisk: boolean;
+  strip_markdown_underscore: boolean;
+  auto_like_times: number;
+  notices: {
+    task_failed: string; dead_letter: string; search_first: string; search_still: string;
+    search_interval_seconds: number; search_max: number;
+  };
+}
+
+export async function getQQBehavior(token: string): Promise<QQBehavior> {
+  const resp = await apiFetch('/config/qq-behavior', { headers: authHeaders(token) });
+  return resp.json();
+}
+
+/** 校验失败时后端返回 422，detail 为问题列表；这里拼成一条错误信息抛出。 */
+export async function updateQQBehavior(token: string, data: QQBehavior): Promise<QQBehavior> {
+  const resp = await _fetch('/config/qq-behavior', jsonInit(token, 'PUT', data));
+  if (!resp.ok) {
+    let detail = '';
+    try {
+      const body = await resp.json();
+      detail = Array.isArray(body.detail) ? body.detail.join('；') : String(body.detail || '');
+    } catch { /* ignore */ }
+    throw new Error(`${resp.status}${detail ? ` ${detail}` : ''}`);
+  }
+  return resp.json();
+}
+
 const jsonInit = (token: string, method: string, body?: unknown): RequestInit => ({
   method,
   headers: { 'Content-Type': 'application/json', ...authHeaders(token) },

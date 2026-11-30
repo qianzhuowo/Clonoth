@@ -24,6 +24,7 @@ const ClientSettingsPage = lazyNamed(() => import('./pages/ClientSettingsPage'),
 const ModelSettingsPage = lazyNamed(loadModelPage, 'ModelSettingsPage');
 const ModelHeaderActions = lazyNamed(loadModelPage, 'ModelHeaderActions');
 const AudioSettingsPage = lazyNamed(() => import('./pages/AudioSettingsPage'), 'AudioSettingsPage');
+const QQSettingsPage = lazyNamed(() => import('./pages/QQSettingsPage'), 'QQSettingsPage');
 const UsageSettingsPage = lazyNamed(() => import('./pages/UsageSettingsPage'), 'UsageSettingsPage');
 const MonitorSettingsPage = lazyNamed(() => import('./pages/MonitorSettingsPage'), 'MonitorSettingsPage');
 const SystemSettingsPage = lazyNamed(() => import('./pages/SystemSettingsPage'), 'SystemSettingsPage');
@@ -87,6 +88,7 @@ export const settingsTabs: SettingsTabDefinition[] = ([
   // config are independent settings domains. How: add each page with a Material
   // Symbol icon, explicit order, and contextual right panel. Purpose: future settings
   // navigation remains data-driven through this one registry.
+  { id: 'qq', section: 'chat', label: 'QQ', keywords: 'onebot 群聊 私聊 防抖 合并转发 分段 表情 回执 触发', icon: 'forum', order: 3.2, Page: QQSettingsPage },
   { id: 'usage', section: 'system', label: '用量', keywords: 'token 计费 定价 费用', icon: 'monitoring', order: 3.5, Page: UsageSettingsPage },
   { id: 'monitor', section: 'system', label: '监控', keywords: '链路 入站 出站 投递 回执 死信 重试 审计 配置变更', icon: 'hub', order: 3.7, Page: MonitorSettingsPage },
   { id: 'system', section: 'system', label: '系统', keywords: '重启 重载 运行状态 runtime', icon: 'settings_power', order: 4, Page: SystemSettingsPage },

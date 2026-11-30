@@ -14,6 +14,7 @@ import pytest
 from providers.failure import classify
 from providers.gemini import GeminiProvider
 from providers.gemini_malformed import calls_from_finish_message
+from providers.openai import OpenAIProvider
 
 TOOLS = [{"type": "function", "function": {"name": "lookup", "description": "d",
                                             "parameters": {"type": "object", "properties": {}}}}]
@@ -176,3 +177,70 @@ def test_text_mode_recovers_the_call_after_native_ones(stream):
 def test_text_mode_unrecoverable_malformed_fails(cand):
     resp = _gemini(_sse(cand))
     assert not resp.ok and not resp.tool_calls and classify(resp).kind == "upstream"
+
+
+# ── OpenAI stream end ───────────────────────────────────────────────
+
+
+def _oa_text(t, finish=None):
+    choice = {"delta": {"content": t}}
+    if finish:
+        choice["finish_reason"] = finish
+    return {"choices": [choice]}
+
+
+def _oa_call(args: str, *, idx=0, name="lookup", cid="c1"):
+    return {"choices": [{"delta": {"tool_calls": [
+        {"index": idx, "id": cid, "function": {"name": name, "arguments": args}}]}}]}
+
+
+_DONE = b"data: [DONE]\n\n"
+_RELAY_MALFORMED = {"error": {"message": "MALFORMED_RESPONSE: upstream ended the turn", "code": 500}}
+
+
+def _openai(body: bytes):
+    async def main():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(
+                lambda r: httpx.Response(200, content=body, headers={"content-type": "text/event-stream"}))) as http:
+            p = OpenAIProvider(http=http, api_key="sk-test", base_url="http://llm.invalid/v1", model="m")
+            return await p.chat_stream(messages=MSGS)
+    return asyncio.run(main())
+
+
+@pytest.mark.parametrize("body", [
+    _sse(_oa_text("hi")) + _DONE,
+    _sse(_oa_text("hi"), _oa_text("", "stop")),
+])
+def test_openai_stream_with_done_or_finish_reason_is_ok(body):
+    resp = _openai(body)
+    assert resp.ok and resp.text == "hi"
+
+
+def test_openai_stream_closed_without_done_or_finish_reason_fails_502():
+    resp = _openai(_sse(_oa_text("half")))
+    assert not resp.ok and resp.status_code == 502 and resp.text == "half"
+    assert classify(resp).kind == "upstream"
+
+
+@pytest.mark.parametrize("body", [
+    _sse(_oa_call('{"q": "x"}'), _RELAY_MALFORMED),
+    _sse(_oa_text('<<<TOOL_CALL>>>\n{"name": "lookup", "arguments": {"q": "x"}}\n<<<END_TOOL_CALL>>>\n'),
+         _RELAY_MALFORMED),
+])
+def test_openai_relay_malformed_with_complete_calls_is_accepted(body):
+    resp = _openai(body)
+    assert resp.ok
+    assert resp.provider_meta["recovered_from"] == "malformed_stream"
+
+
+@pytest.mark.parametrize("body", [
+    _sse(_oa_call('{"q": "x"'), _RELAY_MALFORMED),                       # arguments cut off
+    _sse(_oa_call('{"q": "x"}{"q": "y"}'), _RELAY_MALFORMED),            # only parses leniently
+    _sse(_oa_text('<<<TOOL_CALL>>>\n{"name": "lookup", "argu'), _RELAY_MALFORMED),
+    _sse(_oa_text('<<<TOOL_CALL>>>\n{"name": "lookup", "arguments": {}}\n<<<END_TOOL_CALL>>> and more'),
+         _RELAY_MALFORMED),
+    _sse(_oa_text("plain words"), _RELAY_MALFORMED),                      # no call at all
+])
+def test_openai_relay_malformed_with_incomplete_calls_fails(body):
+    resp = _openai(body)
+    assert not resp.ok

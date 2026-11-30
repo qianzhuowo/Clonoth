@@ -1,12 +1,54 @@
 from __future__ import annotations
 
 import json
+import logging
+import re
 from typing import Any, Awaitable, Callable
 
 import httpx
 
 from .base import BaseProvider, ProviderResponse, ToolCall, sanitize_tool_call_id
 from .http_meta import http_failure, transport_failure
+
+log = logging.getLogger(__name__)
+
+_MALFORMED_MARKERS = ("MALFORMED_RESPONSE", "MALFORMED_FUNCTION_CALL")
+_TEXT_CALL_OPEN = re.compile(r"<<<\s*TOOL[\s_-]*CALL\s*>>>", re.IGNORECASE)
+_TEXT_CALL_CLOSE = re.compile(r"<<<\s*END[\s_-]*TOOL[\s_-]*CALL\s*>>>", re.IGNORECASE)
+_TEXT_CALL_BLOCK = re.compile(_TEXT_CALL_OPEN.pattern + r"(.*?)" + _TEXT_CALL_CLOSE.pattern,
+                              re.IGNORECASE | re.DOTALL)
+
+
+def _malformed_but_complete(error: str, text: str | None, tool_calls: list[ToolCall],
+                            native_complete: bool) -> bool:
+    """A stream that ended with a relay's MALFORMED error although every call is whole.
+
+    Whole means: native calls all have a name and arguments that parsed as a JSON
+    object; text tool blocks are all closed, each parses with a name and object
+    arguments, and nothing but whitespace follows the last one. At least one
+    call must exist.
+    """
+    if not any(marker in error for marker in _MALFORMED_MARKERS):
+        return False
+    if tool_calls and not native_complete:
+        return False
+    body = text or ""
+    opens = _TEXT_CALL_OPEN.findall(body)
+    if not opens:
+        return bool(tool_calls)
+    closes = _TEXT_CALL_CLOSE.findall(body)
+    blocks = list(_TEXT_CALL_BLOCK.finditer(body))
+    if len(closes) != len(opens) or len(blocks) != len(opens) or body[blocks[-1].end():].strip():
+        return False
+    for block in blocks:
+        try:
+            call = json.loads(block.group(1))
+        except ValueError:
+            return False
+        if (not isinstance(call, dict) or not isinstance(call.get("name"), str) or not call["name"].strip()
+                or not isinstance(call.get("arguments", {}), dict)):
+            return False
+    return True
 
 
 def _parse_first_json_object(raw: str) -> dict | None:
@@ -351,12 +393,14 @@ class OpenAIProvider(BaseProvider):
                 stream_usage: dict[str, int] | None = None
                 _stream_finish_reason: str | None = None
                 _stream_error: str | None = None
+                stream_done = False
                 async for line in resp.aiter_lines():
                     line = line.strip()
                     if not line or not line.startswith("data: "):
                         continue
                     data_str = line[6:]
                     if data_str == "[DONE]":
+                        stream_done = True
                         break
 
                     try:
@@ -457,6 +501,8 @@ class OpenAIProvider(BaseProvider):
                 reasoning_text = "".join(reasoning_parts) if reasoning_parts else None
 
                 tool_calls: list[ToolCall] = []
+                # Every call's arguments parsed as a JSON object as streamed.
+                native_complete = True
                 for idx in sorted(tc_map.keys()):
                     tc_data = tc_map[idx]
                     name = tc_data["name"]
@@ -464,13 +510,16 @@ class OpenAIProvider(BaseProvider):
                         continue
                     raw_args = "".join(tc_data["arg_parts"])
                     args: dict[str, Any] = {}
+                    parsed_whole = False
                     if raw_args.strip():
                         try:
                             parsed = json.loads(raw_args)
                             args = parsed if isinstance(parsed, dict) else {"_raw": parsed}
+                            parsed_whole = isinstance(parsed, dict)
                         except Exception:
                             fallback = _parse_first_json_object(raw_args)
                             args = fallback if fallback is not None else {"_raw": raw_args}
+                    native_complete = native_complete and parsed_whole
                     tool_calls.append(ToolCall(
                         id=tc_data["id"], name=name.strip(), arguments=args,
                         extra_content=tc_data.get("extra_content"),
@@ -484,18 +533,32 @@ class OpenAIProvider(BaseProvider):
                 # Normal finish_reasons: stop, tool_calls — anything else with no
                 # content is treated as an upstream error.
                 _normal_finish = {"stop", "tool_calls", None}
+                provider_meta = self._build_provider_meta()
+                if _stream_error and _malformed_but_complete(_stream_error, text, tool_calls, native_complete):
+                    # Gemini relays sometimes end a finished tool-call turn with
+                    # MALFORMED_RESPONSE although every call arrived whole.
+                    log.warning("accepting complete tool calls despite stream error: %s", _stream_error[:120])
+                    provider_meta["recovered_from"] = "malformed_stream"
+                    _stream_error = None
+                    _stream_finish_reason = "tool_calls"
                 if _stream_error:
                     return http_failure(resp, _stream_error, text=text,
                                         reasoning=reasoning_text, usage=stream_usage)
                 if _stream_finish_reason not in _normal_finish and not text and not tool_calls:
                     return http_failure(resp, f"Upstream error (finish_reason={_stream_finish_reason})",
                                         reasoning=reasoning_text, usage=stream_usage)
+                # Neither [DONE] nor a finish_reason: the upstream closed the stream
+                # early and what arrived is a fragment.
+                if not stream_done and _stream_finish_reason is None:
+                    return http_failure(resp, "Incomplete stream (no [DONE] and no finish_reason)",
+                                        status_code=502, text=text, reasoning=reasoning_text,
+                                        usage=stream_usage)
 
                 # [refactor 2026-04-18] thinking= → reasoning=，新增 inline_data / provider_meta
                 return ProviderResponse(
                     ok=True, text=text, tool_calls=tool_calls,
                     reasoning=reasoning_text, status_code=status, usage=stream_usage,
-                    inline_data=[], provider_meta=self._build_provider_meta(),
+                    inline_data=[], provider_meta=provider_meta,
                 )
 
         except Exception as e:

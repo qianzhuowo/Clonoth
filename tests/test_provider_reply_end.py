@@ -1,0 +1,117 @@
+"""How a provider turns the end of a reply into ok / failure (providers/gemini.py, providers/openai.py).
+
+Streams and JSON bodies are canned on an httpx.MockTransport; no network.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+
+import httpx
+import pytest
+
+from providers.failure import classify
+from providers.gemini import GeminiProvider
+
+TOOLS = [{"type": "function", "function": {"name": "lookup", "description": "d",
+                                            "parameters": {"type": "object", "properties": {}}}}]
+MSGS = [{"role": "user", "content": "hi"}]
+
+
+def _sse(*events: dict) -> bytes:
+    return b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in events)
+
+
+class _BrokenStream(httpx.AsyncByteStream):
+    def __init__(self, head: bytes):
+        self.head = head
+
+    async def __aiter__(self):
+        yield self.head
+        raise httpx.ReadError("connection reset")
+
+
+def _gemini(body, *, stream=True, tools=None):
+    async def main():
+        def handler(request: httpx.Request) -> httpx.Response:
+            if isinstance(body, httpx.AsyncByteStream):
+                return httpx.Response(200, stream=body)
+            if isinstance(body, bytes):
+                return httpx.Response(200, content=body, headers={"content-type": "text/event-stream"})
+            return httpx.Response(200, json=body)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            p = GeminiProvider(http=http, api_key="k", base_url="http://gem.invalid", model="m")
+            if stream:
+                return await p.chat_stream(messages=MSGS, tools=tools)
+            return await p.chat(messages=MSGS, tools=tools)
+    return asyncio.run(main())
+
+
+def _cand(text=None, reason=None, message=None, parts=None):
+    cand: dict = {"content": {"role": "model", "parts": parts if parts is not None else
+                              ([{"text": text}] if text else [])}}
+    if reason:
+        cand["finishReason"] = reason
+    if message:
+        cand["finishMessage"] = message
+    return {"candidates": [cand]}
+
+
+# ── Gemini finishReason ─────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("stream", [True, False])
+@pytest.mark.parametrize("reason", ["SAFETY", "PROHIBITED_CONTENT", "RECITATION"])
+def test_gemini_filtered_reply_fails_as_content_policy(stream, reason):
+    body = _sse(_cand("par", None), _cand(None, reason)) if stream else _cand("par", reason)
+    resp = _gemini(body, stream=stream)
+    assert not resp.ok
+    assert resp.provider_meta["failure_kind"] == "content_policy"
+    assert classify(resp).try_next and not classify(resp).retry_same
+
+
+def test_gemini_stream_prompt_block_fails_as_content_policy():
+    resp = _gemini(_sse({"promptFeedback": {"blockReason": "PROHIBITED_CONTENT"}}))
+    assert not resp.ok and classify(resp).kind == "content_policy"
+
+
+@pytest.mark.parametrize("stream", [True, False])
+def test_gemini_native_malformed_call_fails_as_upstream(stream):
+    msg = "Malformed function call: call:lookup{q:1"
+    body = _sse(_cand(None, "MALFORMED_FUNCTION_CALL", msg)) if stream else _cand(None, "MALFORMED_FUNCTION_CALL", msg)
+    resp = _gemini(body, stream=stream, tools=TOOLS)
+    assert not resp.ok
+    assert classify(resp).kind == "upstream" and classify(resp).retry_same
+
+
+@pytest.mark.parametrize("stream", [True, False])
+def test_gemini_max_tokens_with_content_is_ok_and_recorded(stream):
+    body = _sse(_cand("half a"), _cand(" reply", "MAX_TOKENS")) if stream else _cand("half a reply", "MAX_TOKENS")
+    resp = _gemini(body, stream=stream)
+    assert resp.ok and resp.text == "half a reply"
+    assert resp.provider_meta["finish_reason"] == "MAX_TOKENS"
+
+
+def test_gemini_unknown_reason_without_content_is_bad_response():
+    resp = _gemini(_sse(_cand(None, "OTHER")))
+    assert not resp.ok and classify(resp).kind == "bad_response"
+
+
+def test_gemini_stop_is_ok():
+    resp = _gemini(_sse(_cand("hello"), _cand("", "STOP")))
+    assert resp.ok and resp.text == "hello" and "finish_reason" not in resp.provider_meta
+
+
+def test_gemini_stream_cut_midway_is_a_transport_failure_keeping_text():
+    resp = _gemini(_BrokenStream(_sse(_cand("partial "))))
+    assert not resp.ok
+    assert resp.text == "partial "
+    assert classify(resp).kind == "connection"
+
+
+def test_gemini_json_array_body_still_parses():
+    # Vertex without alt=sse: a JSON array, no SSE events; the raw body is only kept for this.
+    body = json.dumps([_cand("a"), _cand("b", "STOP")]).encode()
+    resp = _gemini(body)
+    assert resp.ok and resp.text == "ab"

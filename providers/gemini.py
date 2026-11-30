@@ -19,6 +19,7 @@ from typing import Any, Awaitable, Callable
 import httpx
 
 from .base import SKIP_THOUGHT_SIGNATURE, BaseProvider, ProviderResponse, ToolCall
+from .failure import BAD_RESPONSE, CONTENT_POLICY, UPSTREAM
 from .http_meta import http_failure, transport_failure
 
 log = logging.getLogger(__name__)
@@ -442,7 +443,7 @@ class GeminiProvider(BaseProvider):
         except Exception:
             return http_failure(resp, "Gemini returned non-JSON response")
 
-        return _parse_response(data, resp)
+        return _parse_response(data, resp, model=self.model)
 
     # ── Streaming chat ───────────────────────────────────────────────
 
@@ -490,177 +491,194 @@ class GeminiProvider(BaseProvider):
             else:
                 return http_failure(resp, msg)
 
-        # Accumulate streaming chunks
-        text_parts: list[str] = []
-        thinking_parts: list[str] = []
-        tool_calls: list[ToolCall] = []
-        usage: dict[str, int] = {}
-        inline_data_list: list[dict[str, Any]] = []
-        tc_counter = 0  # for generating synthetic tool_call ids
-        # [2026-05-01] 收集所有原始 parts，Gemini 3 要求整个 response 原样回传
-        all_raw_parts: list[dict[str, Any]] = []
-        # [2026-08-18] 保留原始响应文本，用于非 SSE 格式（如 Vertex AI JSON 数组）的回退解析
-        _raw_chunks: list[str] = []
+        reply = _StreamReply(on_text=on_text, on_thinking=on_thinking, on_tool_delta=on_tool_delta)
+        # The raw body is kept only for the non-SSE fallback below (Vertex AI without
+        # alt=sse returns a JSON array); once an SSE event parses it is dropped.
+        raw_chunks: list[str] | None = []
 
         try:
             # Gemini SSE: each line is "data: {json}\n\n"
             buf = ""
             async for raw_chunk in resp.aiter_text():
                 buf += raw_chunk
-                _raw_chunks.append(raw_chunk)
-                # Process complete SSE events in buffer
+                if raw_chunks is not None:
+                    raw_chunks.append(raw_chunk)
                 while "\n" in buf:
                     line, buf = buf.split("\n", 1)
                     line = line.rstrip("\r")
                     if not line.startswith("data: "):
                         continue
-                    json_str = line[6:]  # strip "data: " prefix
+                    json_str = line[6:]
                     if not json_str.strip():
                         continue
                     try:
                         chunk_data = json.loads(json_str)
                     except json.JSONDecodeError:
                         continue
-
-                    # Extract parts from the first candidate
-                    candidates = chunk_data.get("candidates") or []
-                    if candidates:
-                        parts = (candidates[0].get("content") or {}).get("parts") or []
-                        for part in parts:
-                            # 收集所有原始 parts 用于 round-trip
-                            all_raw_parts.append(part)
-                            # Thinking / reasoning parts
-                            if part.get("thought"):
-                                t = part.get("text", "")
-                                if t:
-                                    thinking_parts.append(t)
-                                    if on_thinking:
-                                        await on_thinking(t)
-                            # Regular text
-                            elif "text" in part:
-                                t = part["text"]
-                                text_parts.append(t)
-                                if on_text:
-                                    await on_text(t)
-                            # Function calls
-                            elif "functionCall" in part:
-                                fc = part["functionCall"]
-                                tc_counter += 1
-                                tc_id = f"call_{tc_counter}"
-                                tc_index = tc_counter - 1
-                                tc_name = fc.get("name", "")
-                                tc_args_raw = fc.get("args") or {}
-                                tc_args = tc_args_raw if isinstance(tc_args_raw, dict) else {"_raw": tc_args_raw}
-                                # [tool-stream 2026-05-19] Gemini 当前返回完整 functionCall part，而非逐字符参数流。
-                                # 原因：没有真实 args delta 时仍要接入统一实时管道。
-                                # 做法：收到完整 functionCall 后合成 start、完整 args_delta、done 三个事件。
-                                # 目的：前端和 supervisor 不需要为 Gemini 维护另一套非流式工具调用逻辑。
-                                if on_tool_delta:
-                                    await on_tool_delta({
-                                        "event": "tool_call_start",
-                                        "index": tc_index,
-                                        "id": tc_id,
-                                        "name": tc_name,
-                                    })
-                                    await on_tool_delta({
-                                        "event": "tool_call_args_delta",
-                                        "index": tc_index,
-                                        "delta": json.dumps(tc_args, ensure_ascii=False),
-                                    })
-                                    await on_tool_delta({"event": "tool_call_done", "index": tc_index})
-                                tool_calls.append(ToolCall(
-                                    id=tc_id,
-                                    name=tc_name,
-                                    arguments=tc_args,
-                                ))
-                            # Inline data (images etc generated by model)
-                            elif "inlineData" in part:
-                                inline_data_list.append(part["inlineData"])
-
-                    # Usage metadata (typically present in the last chunk)
-                    um = chunk_data.get("usageMetadata")
-                    if um:
-                        usage = _parse_usage(um)
+                    raw_chunks = None
+                    await reply.absorb(chunk_data)
         except Exception as exc:
-            # Partial result is still better than nothing; log and continue
+            # A stream cut off midway is a failed call, not a short reply. What was
+            # received stays on the response for the audit record.
             log.warning("Gemini stream read error: %s", exc)
+            failed = transport_failure(exc, f"Gemini stream read failed: {exc}")
+            failed.text = "".join(reply.text_parts) or None
+            failed.usage = reply.usage or None
+            return failed
         finally:
             await resp.aclose()
 
-        # [2026-08-18] Vertex AI / 非 SSE 回退：如果 SSE 解析一无所获，
-        # 尝试将原始响应当作 JSON 数组解析（Vertex streamGenerateContent
-        # 在不带 alt=sse 时返回 JSON 数组而非 SSE 事件流）。
-        if not all_raw_parts and not text_parts and not thinking_parts and not tool_calls and _raw_chunks:
-            _raw_body = "".join(_raw_chunks).strip()
-            if _raw_body:
-                try:
-                    _fb = json.loads(_raw_body)
-                    if isinstance(_fb, dict):
-                        _fb = [_fb]
-                    if isinstance(_fb, list):
-                        log.info("Gemini SSE empty; JSON-array fallback (%d chunks)", len(_fb))
-                        for _fd in _fb:
-                            _cands = _fd.get("candidates") or []
-                            if not _cands:
-                                continue
-                            for _p in (_cands[0].get("content") or {}).get("parts") or []:
-                                all_raw_parts.append(_p)
-                                if _p.get("thought"):
-                                    _t = _p.get("text", "")
-                                    if _t:
-                                        thinking_parts.append(_t)
-                                        if on_thinking:
-                                            await on_thinking(_t)
-                                elif "text" in _p:
-                                    _t = _p["text"]
-                                    text_parts.append(_t)
-                                    if on_text:
-                                        await on_text(_t)
-                                elif "functionCall" in _p:
-                                    _fc = _p["functionCall"]
-                                    tc_counter += 1
-                                    _tc_id = f"call_{tc_counter}"
-                                    _tc_idx = tc_counter - 1
-                                    _tc_name = _fc.get("name", "")
-                                    _tc_args_raw = _fc.get("args") or {}
-                                    _tc_args = _tc_args_raw if isinstance(_tc_args_raw, dict) else {"_raw": _tc_args_raw}
-                                    if on_tool_delta:
-                                        await on_tool_delta({"event": "tool_call_start", "index": _tc_idx, "id": _tc_id, "name": _tc_name})
-                                        await on_tool_delta({"event": "tool_call_args_delta", "index": _tc_idx, "delta": json.dumps(_tc_args, ensure_ascii=False)})
-                                        await on_tool_delta({"event": "tool_call_done", "index": _tc_idx})
-                                    tool_calls.append(ToolCall(id=_tc_id, name=_tc_name, arguments=_tc_args))
-                                elif "inlineData" in _p:
-                                    inline_data_list.append(_p["inlineData"])
-                            _um = _fd.get("usageMetadata")
-                            if _um:
-                                usage = _parse_usage(_um)
-                except (json.JSONDecodeError, TypeError, KeyError):
-                    pass
-
-        full_text = "".join(text_parts) or None
-        thought_summary = "".join(thinking_parts) or None
+        if raw_chunks and reply.empty:
+            _raw_body = "".join(raw_chunks).strip()
+            try:
+                _fb = json.loads(_raw_body) if _raw_body else None
+            except json.JSONDecodeError:
+                _fb = None
+            if isinstance(_fb, dict):
+                _fb = [_fb]
+            if isinstance(_fb, list):
+                log.info("Gemini SSE empty; JSON-array fallback (%d chunks)", len(_fb))
+                for _fd in _fb:
+                    await reply.absorb(_fd)
 
         # [2026-05-01] 存储原始 parts，但 [2026-10-25] 剔除 thought=True 思维链摘要分片
         # （摘要仅存于 _meta["thought_summary"] 一份，不存入 raw_parts 也不回传给 Gemini；
         # 若 thought 分片携带 thoughtSignature 则自动转移保留）
         provider_meta: dict[str, Any] = {}
-        if all_raw_parts:
-            _coalesced = _coalesce_raw_parts(all_raw_parts)
-            _stripped = _strip_thought_summary_parts(_coalesced)
+        if reply.raw_parts:
+            _stripped = _strip_thought_summary_parts(_coalesce_raw_parts(reply.raw_parts))
             if _stripped:
                 provider_meta["raw_parts"] = _stripped
 
-        return ProviderResponse(
+        out = ProviderResponse(
             ok=True,
-            text=full_text,
-            tool_calls=tool_calls,
+            text="".join(reply.text_parts) or None,
+            tool_calls=reply.tool_calls,
             reasoning=None,
-            thought_summary=thought_summary,
-            usage=usage or None,
-            inline_data=inline_data_list,
+            thought_summary="".join(reply.thinking_parts) or None,
+            usage=reply.usage or None,
+            inline_data=reply.inline_data,
             raw=None,
             provider_meta=provider_meta,
         )
+        return _finish_outcome(
+            out, resp, reply.finish_reason, reply.finish_message,
+            block_reason=reply.block_reason, model=self.model,
+        )
+
+
+class _StreamReply:
+    """The candidates[0] content, finish state and usage accumulated over a Gemini stream."""
+
+    def __init__(self, *, on_text=None, on_thinking=None, on_tool_delta=None):
+        self.text_parts: list[str] = []
+        self.thinking_parts: list[str] = []
+        self.tool_calls: list[ToolCall] = []
+        self.inline_data: list[dict[str, Any]] = []
+        # [2026-05-01] 收集所有原始 parts，Gemini 3 要求整个 response 原样回传
+        self.raw_parts: list[dict[str, Any]] = []
+        self.usage: dict[str, int] = {}
+        self.finish_reason: str | None = None
+        self.finish_message: str | None = None
+        self.block_reason: str | None = None
+        self._on_text = on_text
+        self._on_thinking = on_thinking
+        self._on_tool_delta = on_tool_delta
+
+    @property
+    def empty(self) -> bool:
+        return not (self.raw_parts or self.text_parts or self.thinking_parts or self.tool_calls)
+
+    async def absorb(self, chunk: Any) -> None:
+        """Take one streamed GenerateContentResponse."""
+        if not isinstance(chunk, dict):
+            return
+        candidates = chunk.get("candidates") or []
+        if candidates and isinstance(candidates[0], dict):
+            candidate = candidates[0]
+            for part in (candidate.get("content") or {}).get("parts") or []:
+                await self._part(part)
+            if candidate.get("finishReason"):
+                self.finish_reason = str(candidate["finishReason"])
+            if candidate.get("finishMessage"):
+                self.finish_message = str(candidate["finishMessage"])
+        block = (chunk.get("promptFeedback") or {}).get("blockReason")
+        if block:
+            self.block_reason = str(block)
+        um = chunk.get("usageMetadata")
+        if um:
+            self.usage = _parse_usage(um)
+
+    async def _part(self, part: dict[str, Any]) -> None:
+        self.raw_parts.append(part)
+        if part.get("thought"):
+            t = part.get("text", "")
+            if t:
+                self.thinking_parts.append(t)
+                if self._on_thinking:
+                    await self._on_thinking(t)
+        elif "text" in part:
+            t = part["text"]
+            self.text_parts.append(t)
+            if self._on_text:
+                await self._on_text(t)
+        elif "functionCall" in part:
+            fc = part["functionCall"]
+            args = fc.get("args") or {}
+            await self.add_call(fc.get("name", ""), args if isinstance(args, dict) else {"_raw": args})
+        elif "inlineData" in part:
+            self.inline_data.append(part["inlineData"])
+
+    async def add_call(self, name: str, args: dict[str, Any]) -> None:
+        index = len(self.tool_calls)
+        call = ToolCall(id=f"call_{index + 1}", name=name, arguments=args)
+        # [tool-stream 2026-05-19] Gemini 返回完整 functionCall part，而非逐字符参数流；
+        # 合成 start、完整 args_delta、done 三个事件接入统一实时管道。
+        if self._on_tool_delta:
+            await self._on_tool_delta({"event": "tool_call_start", "index": index, "id": call.id, "name": name})
+            await self._on_tool_delta({"event": "tool_call_args_delta", "index": index,
+                                       "delta": json.dumps(args, ensure_ascii=False)})
+            await self._on_tool_delta({"event": "tool_call_done", "index": index})
+        self.tool_calls.append(call)
+
+
+# finishReason values that mean the reply was blocked or cut by a filter.
+_BLOCKED_FINISH = frozenset({"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION", "IMAGE_SAFETY"})
+
+
+def _finish_outcome(out: ProviderResponse, resp: httpx.Response, finish_reason: str | None,
+                    finish_message: str | None, *, block_reason: str | None = None,
+                    model: str = "") -> ProviderResponse:
+    """The result of a Gemini reply given candidates[0].finishReason (streaming and not).
+
+    Filtered replies fail as CONTENT_POLICY; a malformed native call fails as
+    UPSTREAM; truncation with content is accepted and recorded; any other
+    reason with no content is a bad response.
+    """
+    reason = str(finish_reason or "").upper()
+
+    def _fail(kind: str, error: str) -> ProviderResponse:
+        meta = {"failure_kind": kind}
+        if reason:
+            meta["finish_reason"] = reason
+        if finish_message:
+            meta["finish_message"] = str(finish_message)[:500]
+        return http_failure(resp, error, text=out.text, usage=out.usage, provider_meta=meta)
+
+    if block_reason:
+        return _fail(CONTENT_POLICY, f"Gemini blocked the prompt: blockReason={block_reason}")
+    if not reason or reason == "STOP":
+        return out
+    if reason in _BLOCKED_FINISH:
+        return _fail(CONTENT_POLICY, f"Gemini blocked the reply: finishReason={reason}")
+    if reason == "MALFORMED_FUNCTION_CALL":
+        return _fail(UPSTREAM, f"Gemini finishReason={reason}")
+    if not ((out.text or "").strip() or out.tool_calls or out.inline_data):
+        return _fail(BAD_RESPONSE, f"Gemini returned no content: finishReason={reason}")
+    out.provider_meta["finish_reason"] = reason
+    if reason == "MAX_TOKENS":
+        log.warning("Gemini reply truncated by MAX_TOKENS (model=%s)", model)
+    return out
 
 
 # ── Module-level helpers ─────────────────────────────────────────────
@@ -833,7 +851,7 @@ class GeminiAIStudioProvider(GeminiProvider):
 
 
 
-def _parse_response(data: dict[str, Any], resp: httpx.Response) -> ProviderResponse:
+def _parse_response(data: dict[str, Any], resp: httpx.Response, *, model: str = "") -> ProviderResponse:
     """Parse a non-streaming Gemini generateContent response into ProviderResponse."""
     # Check for API-level errors
     if "error" in data:
@@ -846,14 +864,11 @@ def _parse_response(data: dict[str, Any], resp: httpx.Response) -> ProviderRespo
         )
 
     candidates = data.get("candidates") or []
-    if not candidates:
-        # Could be a safety block or empty response
-        block_reason = (data.get("promptFeedback") or {}).get("blockReason")
-        if block_reason:
-            return http_failure(resp, f"Blocked by safety filter: {block_reason}")
+    block_reason = (data.get("promptFeedback") or {}).get("blockReason")
+    if not candidates and not block_reason:
         return http_failure(resp, "Gemini returned no candidates")
 
-    candidate = candidates[0]
+    candidate = candidates[0] if candidates and isinstance(candidates[0], dict) else {}
     parts = (candidate.get("content") or {}).get("parts") or []
 
     text_parts: list[str] = []
@@ -891,7 +906,7 @@ def _parse_response(data: dict[str, Any], resp: httpx.Response) -> ProviderRespo
         if _stripped_parts:
             provider_meta["raw_parts"] = _stripped_parts
 
-    return ProviderResponse(
+    out = ProviderResponse(
         ok=True,
         text=full_text,
         tool_calls=tool_calls,
@@ -902,6 +917,8 @@ def _parse_response(data: dict[str, Any], resp: httpx.Response) -> ProviderRespo
         raw=data,
         provider_meta=provider_meta,
     )
+    return _finish_outcome(out, resp, candidate.get("finishReason"), candidate.get("finishMessage"),
+                           block_reason=str(block_reason) if block_reason else None, model=model)
 
 
 def _error_from_response(resp: httpx.Response) -> ProviderResponse:

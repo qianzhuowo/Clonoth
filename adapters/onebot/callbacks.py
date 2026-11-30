@@ -127,9 +127,9 @@ class TangQiuCallbacks:
         final_text = text or ""
         if final_text:
             from .emoji_handler import _extract_reactions
-            final_text, reactions = _extract_reactions(final_text)
-            if reactions:
-                await self.add_reactions(trigger, reactions)
+            final_text, react_ids = _extract_reactions(final_text)
+            if react_ids:
+                await self.add_reactions(trigger, react_ids)
         source_attachments = platform_data.get("_source_attachments")
         if not isinstance(source_attachments, list):
             source_attachments = []
@@ -192,9 +192,9 @@ class TangQiuCallbacks:
         )
         # 提取 [REACT:ID] 标记
         from .emoji_handler import _extract_reactions
-        text, reactions = _extract_reactions(text)
-        if reactions:
-            await self.add_reactions(trigger, reactions)
+        text, react_ids = _extract_reactions(text)
+        if react_ids:
+            await self.add_reactions(trigger, react_ids)
         # 中间回复只发送显式 <tts> 段，不因语音输入自动整段合成。
         text, voice_segments = voice.voice_plan(text or "", target, "text", behavior.current().voice_reply)
         if voice_segments:
@@ -258,7 +258,7 @@ class TangQiuCallbacks:
     async def edit_status_message(self, trigger: TriggerInfo, content: str) -> None:
         return None
 
-    async def update_progress(self, trigger: TriggerInfo, state: MainTaskState) -> None:
+    async def update_progress(self, trigger: TriggerInfo, main_state: MainTaskState) -> None:
         """根据主任务进度切换触发消息上的 React 表情。"""
         # 2026-05-03 修改原因：EventRouter 不展示 QQ 进度文本，但 QQ 侧需要补齐
         # React 链中的 LLM 推理和工具阶段。做法是读取 MainTaskState.stream_parts
@@ -275,7 +275,7 @@ class TangQiuCallbacks:
         target = send._target_from_platform_data(platform_data) or state.ANON.target_from_conversation_key(trigger.conversation_key)
         # 只在搜索真正进行中（已开始执行、尚无结果行）才发可见提示；
         # 搜索结束后即使任务仍在运行（生成回复/投递中）也不再刷“还在搜索中”。
-        if target and send._search_in_progress(state.progress_records):
+        if target and send._search_in_progress(main_state.progress_records):
             await send._maybe_send_search_progress_notice(bot, target, platform_data, behavior.current().notices)
 
     async def on_delivery_dead_letter(

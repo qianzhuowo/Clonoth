@@ -33,6 +33,8 @@ section.view.active { display: block; }
 label.f, div.f { display: flex; flex-direction: column; gap: 3px; font: 10.5px var(--mono); color: var(--tertiary); min-width: 0; }
 label.f.wide, .form > .wide { grid-column: 1 / -1; }
 label.f.row { flex-direction: row; align-items: center; gap: 6px; }
+label.f.row > input[type="checkbox"] { flex: none; margin: 0; }
+label.f.row > span { flex: 1 1 auto; min-width: 0; color: var(--secondary); }
 /* 一行里输入框 + 按钮（API Key 的“清空”、Model 的“拉取模型”）。 */
 .inline { display: flex; gap: 6px; align-items: center; }
 .inline > input, .inline > select { flex: 1; min-width: 0; }

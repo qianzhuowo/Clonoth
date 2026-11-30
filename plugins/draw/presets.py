@@ -42,9 +42,10 @@ MODELS = (("nai-diffusion-5-full", "NAI V5 Full"), ("nai-diffusion-5-full-medium
 V5_MODELS = ("nai-diffusion-5-full", "nai-diffusion-5-full-medium", "nai-diffusion-5-curated")
 V5_MAX_CHARACTERS = 10
 # V5 的质量词 / 负面预设：文字由客户端拼接（移自小白X novel-v5-request.js）。
-V5_QUALITY_PRESETS = (("standard", "Standard"), ("light", "Light"), ("none", "None"))
+V5_QUALITY_PRESETS = (("standard", "标准（Standard）"), ("light", "轻量（Light）"), ("none", "不加（None）"))
 V5_QUALITY_TEXT = {"standard": "very aesthetic, masterpiece, no text", "light": "very aesthetic, amazing quality, no text", "none": ""}
-V5_UC_PRESETS = (("heavy", "Heavy"), ("light", "Light"), ("humanFocus", "Human Focus"), ("furryFocus", "Furry Focus"), ("none", "None"))
+V5_UC_PRESETS = (("heavy", "重度（Heavy）"), ("light", "轻度（Light）"), ("humanFocus", "人物优先（Human Focus）"),
+                 ("furryFocus", "兽人优先（Furry Focus）"), ("none", "不加（None）"))
 _V5_UC_HEAVY = ("lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, "
                 "chromatic aberration, dithering, halftone, screentone, multiple views, logo, too many watermarks, negative space, blank page")
 V5_UC_TEXT = {
@@ -66,9 +67,9 @@ SAMPLERS = (("k_euler_ancestral", "Euler Ancestral"), ("k_euler", "Euler"), ("k_
 SCHEDULERS = (("native", "Native"), ("karras", "Karras"), ("exponential", "Exponential"), ("polyexponential", "Polyexponential"))
 SIZES = (("832x1216", "832×1216 竖图"), ("1216x832", "1216×832 横图"), ("1024x1024", "1024×1024 方图"),
          ("768x1280", "768×1280 竖图"), ("1280x768", "1280×768 横图"))
-UC_PRESETS = ((0, "Heavy"), (1, "Light"), (2, "Human Focus"), (3, "None"))
+UC_PRESETS = ((0, "重度（Heavy）"), (1, "轻度（Light）"), (2, "人物优先（Human Focus）"), (3, "不加（None）"))
 BOOL_PARAMS = (("qualityToggle", "质量增强"), ("autoSmea", "自动 SMEA"), ("variety_boost", "多样性增强"),
-               ("sm", "SMEA"), ("sm_dyn", "SMEA 动态"), ("decrisper", "Decrisper"))
+               ("sm", "SMEA"), ("sm_dyn", "SMEA 动态"), ("decrisper", "去过锐（Decrisper）"))
 
 NAME_MAX = 64
 MAX_SEED = 0xFFFFFFFF

@@ -56,14 +56,17 @@ const S = { settings: null, presets: { presets: [], selected_preset_id: '' }, pI
 loaders.api = async () => {
   S.settings = await api('/settings');
   const s = S.settings, a = s.api || {}, p = s.planner || {}, g = s.generation || {}, st = s.storage || {};
-  $('api-hint').innerHTML = s.api_key_configured ? '<b>key 已配置</b>' : '<b style="color:var(--danger)">key 未配置</b>' + (s.is_private ? '' : '（当前使用 example 模板，保存后生成私有 settings.yaml）');
+  $('api-hint').innerHTML = s.api_key_configured ? '<b>API 密钥已配置</b>' : '<b style="color:var(--danger)">API 密钥未配置</b>' + (s.is_private ? '' : '（当前使用示例模板，保存后生成私有 settings.yaml）');
   $('a-key').value = ''; $('a-base').value = a.base_url || ''; $('a-timeout').value = a.timeout_sec ?? ''; $('a-keyenv').value = a.api_key_env || '';
   $('a-attempts').value = p.max_attempts ?? 3; $('a-custom').value = p.max_custom_tool_calls ?? 5;
   $('a-maximg').value = p.max_plan_images ?? 4;
   $('a-sendeach').checked = p.send_each_image !== false;
   $('g-retry').value = g.retry_max_attempts ?? 5; $('g-wait').value = g.retry_wait_sec ?? 3; $('g-delay').value = g.request_delay_sec ?? 0;
   $('g-lretry').value = g.lock_retry_max_attempts ?? 8; $('g-lmin').value = g.lock_retry_wait_min_sec ?? 6; $('g-lmax').value = g.lock_retry_wait_max_sec ?? 8;
-  $('g-taglint').checked = g.taglint_enabled === true; $('g-taglint-file').textContent = s.taglint_rules_file || '无';
+  const rules = s.taglint_rules_file || '';
+  $('g-taglint').checked = g.taglint_enabled === true;
+  $('g-taglint-file').textContent = !rules ? '未找到（开启后只做内置的去重与权重语法检查）'
+    : rules.includes('.example.') ? `${rules}（示例模板；在同目录写 taglint.yaml 可覆盖）` : rules;
   $('s-enabled').checked = st.cleanup_enabled !== false; $('s-days').value = st.retention_days ?? 7; $('s-mb').value = st.max_total_mb ?? 2048; $('s-interval').value = st.cleanup_interval_sec ?? 3600;
 };
 $('a-reload').onclick = () => loaders.api().then(() => say('已重新加载')).catch(fail);
@@ -81,7 +84,7 @@ $('a-save').onclick = async () => {
   try { S.settings = await api('/settings', patch); await loaders.api(); say('已保存', 'ok'); } catch (e) { fail(e); }
 };
 $('a-clear').onclick = async () => {
-  if (!confirm('清空 settings.yaml 里保存的 API key？（环境变量 / .env 不受影响）')) return;
+  if (!confirm('清空 settings.yaml 里保存的 API 密钥？（环境变量 / .env 不受影响）')) return;
   try { await api('/settings', { clear_api_key: true }); await loaders.api(); say('已清空', 'ok'); } catch (e) { fail(e); }
 };
 
@@ -135,7 +138,7 @@ function renderAgentProvider() {
   $('ag-samp').innerHTML = rows.map(([k, label, min, max, step, dflt]) => {
     const s = (p.sampling || {})[k] || { enabled: false, value: dflt };
     return `<div class="samp-row" data-samp="${k}"><label><input type="checkbox" ${s.enabled ? 'checked' : ''}><span>${label}</span></label><input type="number" min="${min}" max="${max}" step="${step}" value="${esc(s.value)}" ${s.enabled ? '' : 'disabled'}></div>`;
-  }).join('') || '<span class="hint">这个 Provider 不在这里发送采样参数，用接口默认。</span>';
+  }).join('') || '<span class="hint">这个接口类型不在这里发送采样参数，用接口默认。</span>';
   $('ag-snote').textContent = rows.length ? (info.sampling_note || '') : '';
 }
 function renderAgentModels() {
@@ -691,8 +694,8 @@ loaders.test = async () => {
 };
 function addTestChar() {
   const row = document.createElement('div'); row.className = 'chars-row';
-  row.innerHTML = `<input type="text" class="tc-name" placeholder="name"><input type="text" class="tc-costume" placeholder="costume"><input type="text" class="tc-action" placeholder="action, expression"><button class="op small danger tc-del">×</button>
-    <input type="text" class="tc-appear" placeholder="appear（未录入角色必填）"><input type="text" class="tc-type" placeholder="type（可选，girl/boy/no_humans）"><input type="text" class="tc-center" placeholder="center 如 C3"><span></span>`;
+row.innerHTML = `<input type="text" class="tc-name" placeholder="名称"><input type="text" class="tc-costume" placeholder="服装"><input type="text" class="tc-action" placeholder="动作、表情"><button class="op small danger tc-del" title="删除这个角色">×</button>
+      <input type="text" class="tc-appear" placeholder="外貌（未录入的角色必填）"><input type="text" class="tc-type" placeholder="类型（可选：girl / boy / no_humans）"><input type="text" class="tc-center" placeholder="画面位置（如 C3）"><span></span>`;
   $('t-chars').appendChild(row);
 }
 $('t-add-char').onclick = addTestChar;
@@ -710,7 +713,7 @@ function testBody(dry) {
            override_size: $('t-size').value || undefined, characters: chars, dry_run: !!dry };
 }
 async function runTest(dry) {
-  const body = testBody(dry); if (!body.scene) return say('scene 不能为空', 'err');
+  const body = testBody(dry); if (!body.scene) return say('场景不能为空', 'err');
   $('t-dry').disabled = $('t-run').disabled = true; $('t-state').textContent = dry ? '编译中…' : '生成中（可能需要 30~120 秒）…';
   $('t-result').style.display = ''; $('t-img').style.display = 'none';
   try {

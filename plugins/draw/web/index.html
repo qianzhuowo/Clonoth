@@ -41,13 +41,13 @@
       <div class="head"><h2>快速测试</h2><span class="hint">不经过规划模型，直接按场景 + 角色生成一张；先“预览请求”看拼接结果。</span></div>
       <div class="card">
         <div class="form">
-          <label class="f wide">scene（画面整体，英文 tag，预设前缀自动拼在前面）<textarea id="t-scene" placeholder="indoors, window, sunlight, upper body, looking at viewer"></textarea></label>
-          <label class="f">orientation<select id="t-orient"><option value="portrait">portrait 竖幅</option><option value="landscape">landscape 横幅</option></select></label>
+          <label class="f wide">场景（画面整体，英文 tag；预设的正向固定标签自动拼在前面）<textarea id="t-scene" placeholder="indoors, window, sunlight, upper body, looking at viewer"></textarea></label>
+          <label class="f">画幅方向<select id="t-orient"><option value="portrait">竖幅</option><option value="landscape">横幅</option></select></label>
           <label class="f">预设<select id="t-preset"></select></label>
-          <label class="f">seed（留空随机）<input type="number" id="t-seed" min="0" placeholder="随机"></label>
-          <label class="f">尺寸覆盖<select id="t-size"><option value="">按预设</option><option value="auto">auto</option><option value="832x1216">832x1216</option><option value="1216x832">1216x832</option><option value="1024x1024">1024x1024</option><option value="768x1280">768x1280</option><option value="1280x768">1280x768</option></select></label>
+          <label class="f">种子（留空随机）<input type="number" id="t-seed" min="0" placeholder="随机"></label>
+          <label class="f">尺寸覆盖<select id="t-size"><option value="">按预设</option><option value="auto">自动（按画幅方向）</option><option value="832x1216">832×1216 竖图</option><option value="1216x832">1216×832 横图</option><option value="1024x1024">1024×1024 方图</option><option value="768x1280">768×1280 竖图</option><option value="1280x768">1280×768 横图</option></select></label>
         </div>
-        <h3 style="margin-top:12px">角色（name 命中角色库则自动带固定外貌；未录入须填 appear）</h3>
+        <h3 style="margin-top:12px">角色（名称命中角色库则自动带固定外貌；未录入的角色须填外貌）</h3>
         <div id="t-chars"></div>
         <div class="actions"><button class="op small" id="t-add-char">+ 角色</button></div>
         <div class="actions">
@@ -66,44 +66,46 @@
     <!-- API 配置 -->
     <section class="view" id="view-api">
       <div class="head"><h2>API 配置</h2><span class="hint" id="api-hint"></span></div>
-      <div class="card"><h3>NovelAI</h3>
+      <div class="card"><h3>NovelAI 连接</h3>
         <div class="form">
-          <label class="f">API key（留空不改）<input type="password" id="a-key" autocomplete="off" placeholder="已配置则留空"></label>
-          <label class="f">base_url<input type="text" id="a-base" placeholder="https://image.novelai.net"></label>
-          <label class="f">timeout_sec<input type="number" id="a-timeout" min="10"></label>
-          <label class="f">api_key_env（环境变量名）<input type="text" id="a-keyenv" placeholder="NOVELAI_API_KEY"></label>
+          <label class="f">API 密钥（留空则不修改）<input type="password" id="a-key" autocomplete="off" placeholder="已配置则留空"></label>
+          <label class="f">接口地址（base_url）<input type="text" id="a-base" placeholder="https://image.novelai.net"></label>
+          <label class="f">请求超时（秒，timeout_sec）<input type="number" id="a-timeout" min="10"></label>
+          <label class="f">密钥环境变量名（api_key_env）<input type="text" id="a-keyenv" placeholder="NOVELAI_API_KEY"></label>
         </div>
-        <div class="actions"><button class="op danger" id="a-clear">清空已保存的 key</button></div>
+        <div class="hint" style="margin-top:6px">密钥优先用这里保存的；没有时依次读环境变量、工作区 .env 里同名的变量。</div>
+        <div class="actions"><button class="op danger" id="a-clear">清空已保存的密钥</button></div>
       </div>
-      <div class="card"><h3>规划 agent <span class="hint">模型接口、工具调用格式、单次请求超时在“场景 Agent”页；画幅在“绘图参数”页的预设里</span></h3>
-        <div class="form narrow">
-          <label class="f">max_attempts（纠错轮次）<input type="number" id="a-attempts" min="1" max="10"></label>
-          <label class="f">max_custom_tool_calls<input type="number" id="a-custom" min="0" max="20"></label>
-          <label class="f">max_plan_images（硬上限）<input type="number" id="a-maximg" min="1" max="16"></label>
-          <label class="f row"><input type="checkbox" id="a-sendeach"> 每张完成即发送</label>
+      <div class="card"><h3>场景规划 <span class="hint">模型接口、工具调用格式、单次请求超时在“场景 Agent”页；画幅在“绘图参数”页的预设里</span></h3>
+        <div class="form">
+          <label class="f">纠错轮次（max_attempts）<input type="number" id="a-attempts" min="1" max="10"></label>
+          <label class="f">自定义工具调用上限（max_custom_tool_calls）<input type="number" id="a-custom" min="0" max="20"></label>
+          <label class="f">单次最多出图数（max_plan_images，硬上限）<input type="number" id="a-maximg" min="1" max="16"></label>
+          <label class="f row"><input type="checkbox" id="a-sendeach"><span>每张完成即发送</span></label>
         </div>
       </div>
-      <div class="card"><h3>生成重试</h3>
-        <div class="form narrow">
-          <label class="f">retry_max_attempts<input type="number" id="g-retry" min="0"></label>
-          <label class="f">retry_wait_sec<input type="number" id="g-wait" min="0" step="0.5"></label>
-          <label class="f">request_delay_sec<input type="number" id="g-delay" min="0" step="0.5"></label>
-          <label class="f">lock_retry_max_attempts<input type="number" id="g-lretry" min="0"></label>
-          <label class="f">lock_retry_wait_min_sec<input type="number" id="g-lmin" min="0" step="0.5"></label>
-          <label class="f">lock_retry_wait_max_sec<input type="number" id="g-lmax" min="0" step="0.5"></label>
+      <div class="card"><h3>生成重试 <span class="hint">普通重试用于 5xx、连接失败、超时；并发锁重试只用于服务端返回 429 并发锁，不占普通重试次数</span></h3>
+        <div class="form">
+          <label class="f">普通重试次数（retry_max_attempts）<input type="number" id="g-retry" min="0"></label>
+          <label class="f">重试前等待秒数（retry_wait_sec）<input type="number" id="g-wait" min="0" step="0.5"></label>
+          <label class="f">每张出图后额外等待秒数（request_delay_sec）<input type="number" id="g-delay" min="0" step="0.5"></label>
+          <label class="f">并发锁重试次数（lock_retry_max_attempts）<input type="number" id="g-lretry" min="0"></label>
+          <label class="f">并发锁重试最短等待秒数（lock_retry_wait_min_sec）<input type="number" id="g-lmin" min="0" step="0.5"></label>
+          <label class="f">并发锁重试最长等待秒数（lock_retry_wait_max_sec）<input type="number" id="g-lmax" min="0" step="0.5"></label>
         </div>
       </div>
       <div class="card"><h3>提示词自动整理 <span class="hint">默认关闭：提示词原样发给 NovelAI。开启后出图前按规则去重、处理互斥组与替换表，修正记录写进绘图记录</span></h3>
-        <div class="form narrow">
-          <label class="f row"><input type="checkbox" id="g-taglint"> 启用（规则文件：<span id="g-taglint-file"></span>）</label>
+        <div class="form">
+          <label class="f row"><input type="checkbox" id="g-taglint"><span>启用提示词自动整理</span></label>
+          <div class="hint wide">规则文件：<span id="g-taglint-file"></span></div>
         </div>
       </div>
-      <div class="card"><h3>存储清理</h3>
-        <div class="form narrow">
-          <label class="f row"><input type="checkbox" id="s-enabled"> 自动清理</label>
-          <label class="f">retention_days<input type="number" id="s-days" min="0"></label>
-          <label class="f">max_total_mb<input type="number" id="s-mb" min="0"></label>
-          <label class="f">cleanup_interval_sec<input type="number" id="s-interval" min="60"></label>
+      <div class="card"><h3>存储清理 <span class="hint">清理对象是 data/attachments/novelai 下的生成图</span></h3>
+        <div class="form">
+          <label class="f row"><input type="checkbox" id="s-enabled"><span>自动清理</span></label>
+          <label class="f">保留天数（retention_days）<input type="number" id="s-days" min="0"></label>
+          <label class="f">目录容量上限 MB（max_total_mb）<input type="number" id="s-mb" min="0"></label>
+          <label class="f">自动清理最小间隔秒数（cleanup_interval_sec）<input type="number" id="s-interval" min="60"></label>
         </div>
       </div>
       <div class="actions"><button class="op primary" id="a-save">保存</button><button class="op" id="a-reload">重新加载</button></div>
@@ -123,11 +125,11 @@
             <label class="f">名称<input type="text" id="ag-name" maxlength="64"></label>
             <label class="f row"><input type="checkbox" id="ag-current"> 设为当前使用</label>
             <label class="f">渠道方案（在主设置 → 模型 里管理）<select id="ag-channel"></select></label>
-<div class="f">Model（留空用方案的模型）<div class="inline"><input type="text" id="ag-model"><button class="op small" id="ag-pull" type="button">拉取模型</button></div><select id="ag-pulled" style="display:none"></select><span class="hint" id="ag-pull-state"></span></div>
+<div class="f">模型（留空用渠道方案的模型）<div class="inline"><input type="text" id="ag-model"><button class="op small" id="ag-pull" type="button">拉取模型</button></div><select id="ag-pulled" style="display:none"></select><span class="hint" id="ag-pull-state"></span></div>
 <label class="f">最大输出 Token（0 = 接口默认）<input type="number" id="ag-maxtok" min="0" step="1"></label>
             <label class="f">单次请求超时（秒，0 = 不限）<input type="number" id="ag-timeout" min="0" max="3600" step="1"></label>
-            <label class="f">工具调用格式<select id="ag-tool"><option value="native">原生 Tool Calling</option><option value="text">文本协议（&lt;&lt;&lt;TOOL_CALL&gt;&gt;&gt; JSON 块）</option></select></label>
-            <label class="f">Reasoning<select id="ag-rmode"><option value="inherit">跟随模型默认</option><option value="on">开启</option><option value="off">关闭</option></select></label>
+            <label class="f">工具调用格式<select id="ag-tool"><option value="native">原生工具调用（Tool Calling）</option><option value="text">文本协议（&lt;&lt;&lt;TOOL_CALL&gt;&gt;&gt; JSON 块）</option></select></label>
+            <label class="f">推理模式（Reasoning）<select id="ag-rmode"><option value="inherit">跟随模型默认</option><option value="on">开启</option><option value="off">关闭</option></select></label>
             <label class="f" id="ag-effort-wrap">思考强度<select id="ag-effort"></select></label>
             <span class="hint wide" id="ag-rnote"></span>
           </div>
@@ -158,7 +160,7 @@
           <h3>基本</h3>
           <div class="form">
             <label class="f">名称<input type="text" id="p-name" maxlength="64"></label>
-            <label class="f">id（唯一，用来引用这套预设）<input type="text" id="p-id" maxlength="64"></label>
+            <label class="f">ID（唯一，用来引用这套预设）<input type="text" id="p-id" maxlength="64"></label>
             <label class="f">别名（逗号分隔）<input type="text" id="p-aliases"></label>
             <label class="f row"><input type="checkbox" id="p-selected"> 设为当前默认</label>
           </div>
@@ -178,7 +180,7 @@
             <label class="f">尺寸<select id="p-size"></select></label>
             <div class="f" id="p-custom-size" style="display:none">宽 × 高（64 的倍数）<div class="inline"><input type="number" id="p-width" placeholder="宽" inputmode="numeric"><input type="number" id="p-height" placeholder="高" inputmode="numeric"></div></div>
             <label class="f">步数<input type="number" id="p-steps" step="1" inputmode="numeric"></label>
-            <label class="f">CFG<input type="number" id="p-scale" step="0.1"></label>
+            <label class="f">提示词引导强度（CFG）<input type="number" id="p-scale" step="0.1"></label>
             <label class="f">种子（-1 = 每张随机）<input type="number" id="p-seed" step="1" inputmode="numeric"></label>
           </div>
           <h3 style="margin-top:12px">数量限制</h3>
@@ -191,14 +193,14 @@
           <label class="f" id="p-uc-wrap">负面预设<select id="p-uc"></select></label>
           <label class="f" data-p-v5>V5 质量词<select id="p-v5-quality"></select></label>
           <label class="f" data-p-v5>V5 负面预设<select id="p-v5-uc"></select></label>
-          <label class="f" id="p-rescale-wrap">CFG 重缩放<input type="number" id="p-rescale" step="0.05"></label>
+          <label class="f" id="p-rescale-wrap">CFG 重缩放（0–1）<input type="number" id="p-rescale" step="0.05"></label>
           <label class="f row" id="p-quality-wrap"><input type="checkbox" id="p-quality"> 质量增强</label>
           <label class="f row" data-p-v5><input type="checkbox" id="p-transparent"> 透明背景（V5）</label>
           <label class="f row" id="p-smea-wrap"><input type="checkbox" id="p-smea"> 自动 SMEA</label>
             <label class="f row" id="p-variety-wrap"><input type="checkbox" id="p-variety"> 多样性增强（V4.5）</label>
             <label class="f row" data-p-v3><input type="checkbox" id="p-sm"> SMEA</label>
             <label class="f row" data-p-v3><input type="checkbox" id="p-smdyn"> SMEA 动态</label>
-            <label class="f row" data-p-v3><input type="checkbox" id="p-decrisper"> Decrisper</label>
+            <label class="f row" data-p-v3><input type="checkbox" id="p-decrisper"> 去过锐（Decrisper）</label>
           </div>
           <div class="hint" id="p-note" style="margin-top:8px;color:var(--warn)"></div>
           <div class="actions"><button class="op primary" id="p-save">保存全部预设</button><span class="hint" id="p-dirty" style="color:var(--warn)"></span></div>
@@ -273,10 +275,10 @@
 
     <!-- 提示词模板 -->
     <section class="view" id="view-prompts">
-      <div class="head"><h2>提示词模板</h2><span class="hint">开场、TAG 指南、场景规则在“请求结构”里对应的行上编辑；content 模板必须含 {{characterInfo}} {{drawRequest}}。</span></div>
+      <div class="head"><h2>提示词模板</h2><span class="hint">开场、TAG 指南、场景规则在“请求结构”里对应的行上编辑；内容模板必须含 {{characterInfo}} {{drawRequest}}。</span></div>
       <div class="tabs" id="pr-tabs">
         <button data-key="layout" class="active">请求结构</button>
-        <button data-key="content">content 模板</button>
+        <button data-key="content">内容模板</button>
         <button data-key="fields">工具字段说明</button>
         <button data-key="preview">链预览</button>
       </div>

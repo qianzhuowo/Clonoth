@@ -1,0 +1,107 @@
+{
+ "readable": [
+  [
+   "Malformed function call: call:list_memories{book:\"people\",limit:30}",
+   [
+    [
+     "list_memories",
+     {
+      "book": "people",
+      "limit": 30
+     }
+    ]
+   ]
+  ],
+  [
+   "Malformed function call: call:list_memories{query: \"UserB\"}\n<<<TOOL_CALL>>>\n{\"name\": \"list_memories\", \"arguments\": {\"query\": \"USER\"}}\n<<<END_TOOL_CALL>>>",
+   [
+    [
+     "list_memories",
+     {
+      "query": "UserB"
+     }
+    ]
+   ]
+  ],
+  [
+   "Malformed function call: call:clonoth_debug{action:\"health\"}\n  call:clonoth_debug{action:\"recent_events\",limit:3}\n ",
+   [
+    [
+     "clonoth_debug",
+     {
+      "action": "health"
+     }
+    ],
+    [
+     "clonoth_debug",
+     {
+      "action": "recent_events",
+      "limit": 3
+     }
+    ]
+   ]
+  ],
+  [
+   "Malformed function call: call:clonoth_debug{action:health}",
+   [
+    [
+     "clonoth_debug",
+     {
+      "action": "health"
+     }
+    ]
+   ]
+  ],
+  [
+   "Malformed function call: call: <<<TOOL_CALL>>>\n{\"name\": \"list_memories\", \"arguments\": {\"query\": \"USER\"}}\n<<<END_TOOL_CALL>>> ",
+   [
+    [
+     "list_memories",
+     {
+      "query": "USER"
+     }
+    ]
+   ]
+  ],
+  [
+   "Malformed function call: call:default_api:list_memories{}",
+   [
+    [
+     "list_memories",
+     {}
+    ]
+   ]
+  ],
+  [
+   "Malformed function call: call:save_memory{id:\"a_b\",content:\"他说：\\\"好\\\"，{x}\",keywords:[\"A\",\"/a|b/i\"],constant:false,priority:-2,n:{k:1.5}}",
+   [
+    [
+     "save_memory",
+     {
+      "id": "a_b",
+      "content": "他说：\"好\"，{x}",
+      "keywords": [
+       "A",
+       "/a|b/i"
+      ],
+      "constant": false,
+      "priority": -2,
+      "n": {
+       "k": 1.5
+      }
+     }
+    ]
+   ]
+  ]
+ ],
+ "unreadable": [
+  "Malformed function call: Function named 'list_memories' not found",
+  "Malformed function call: Failed to parse function call: Function call is empty - no input to parse.",
+  "Malformed function call: call:list_memories{book:\"people\"",
+  "Malformed function call: call:list_memories{book:\"people\",book:\"x\"}",
+  "Malformed function call: call:finish{text:\"done\"} call:broken{",
+  "Malformed function call: call:list_memories",
+  "call:list_memories{}",
+  ""
+ ]
+}

@@ -6,12 +6,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 
 import httpx
 import pytest
 
 from providers.failure import classify
 from providers.gemini import GeminiProvider
+from providers.gemini_malformed import calls_from_finish_message
 
 TOOLS = [{"type": "function", "function": {"name": "lookup", "description": "d",
                                             "parameters": {"type": "object", "properties": {}}}}]
@@ -115,3 +117,62 @@ def test_gemini_json_array_body_still_parses():
     body = json.dumps([_cand("a"), _cand("b", "STOP")]).encode()
     resp = _gemini(body)
     assert resp.ok and resp.text == "ab"
+
+# ── Gemini MALFORMED_FUNCTION_CALL in text tool mode ────────────────
+
+_SAMPLES = json.loads((Path(__file__).parent / "data" / "gemini_malformed_finish_messages.json").read_text("utf-8"))
+
+
+@pytest.mark.parametrize("message,expected", _SAMPLES["readable"])
+def test_malformed_finish_message_calls_are_read(message, expected):
+    assert [list(c) for c in calls_from_finish_message(message)] == expected
+
+
+@pytest.mark.parametrize("message", _SAMPLES["unreadable"] + [None])
+def test_unreadable_malformed_finish_message_gives_no_calls(message):
+    assert calls_from_finish_message(message) == []
+
+
+def _gemini_deltas(body, *, tools=None):
+    deltas: list[dict] = []
+
+    async def main():
+        async def on_tool_delta(event):
+            deltas.append(event)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(
+                lambda r: httpx.Response(200, content=body))) as http:
+            p = GeminiProvider(http=http, api_key="k", base_url="http://gem.invalid", model="m")
+            return await p.chat_stream(messages=MSGS, tools=tools, on_tool_delta=on_tool_delta)
+    return asyncio.run(main()), deltas
+
+
+_MALFORMED = "Malformed function call: call:lookup{q:\"x\"}"
+
+
+@pytest.mark.parametrize("stream", [True, False])
+def test_text_mode_recovers_the_call_after_native_ones(stream):
+    native = [{"functionCall": {"name": "first", "args": {}}}]
+    cand = _cand(None, "MALFORMED_FUNCTION_CALL", _MALFORMED, parts=native)
+    if stream:
+        resp, deltas = _gemini_deltas(_sse(cand))
+        assert [(d["event"], d["index"]) for d in deltas] == [
+            ("tool_call_start", 0), ("tool_call_args_delta", 0), ("tool_call_done", 0),
+            ("tool_call_start", 1), ("tool_call_args_delta", 1), ("tool_call_done", 1)]
+    else:
+        resp = _gemini(cand, stream=False)
+    assert resp.ok
+    assert [(c.id, c.name, c.arguments) for c in resp.tool_calls] == [
+        ("call_1", "first", {}), ("call_2", "lookup", {"q": "x"})]
+    assert resp.provider_meta["recovered_from"] == "malformed_function_call"
+    assert "raw_parts" not in resp.provider_meta
+
+
+@pytest.mark.parametrize("cand", [
+    _cand(None, "MALFORMED_FUNCTION_CALL", "Malformed function call: Failed to parse function call"),
+    _cand("<<<TOOL_CALL>>>\n{\"name\": \"lookup\", \"argu", "MALFORMED_FUNCTION_CALL", _MALFORMED),
+    _cand(None, "MALFORMED_FUNCTION_CALL"),
+])
+def test_text_mode_unrecoverable_malformed_fails(cand):
+    resp = _gemini(_sse(cand))
+    assert not resp.ok and not resp.tool_calls and classify(resp).kind == "upstream"

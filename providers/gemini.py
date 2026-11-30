@@ -20,6 +20,7 @@ import httpx
 
 from .base import SKIP_THOUGHT_SIGNATURE, BaseProvider, ProviderResponse, ToolCall
 from .failure import BAD_RESPONSE, CONTENT_POLICY, UPSTREAM
+from .gemini_malformed import calls_from_finish_message
 from .http_meta import http_failure, transport_failure
 
 log = logging.getLogger(__name__)
@@ -443,7 +444,7 @@ class GeminiProvider(BaseProvider):
         except Exception:
             return http_failure(resp, "Gemini returned non-JSON response")
 
-        return _parse_response(data, resp, model=self.model)
+        return _parse_response(data, resp, tools_declared="tools" in body, model=self.model)
 
     # ── Streaming chat ───────────────────────────────────────────────
 
@@ -561,10 +562,14 @@ class GeminiProvider(BaseProvider):
             raw=None,
             provider_meta=provider_meta,
         )
-        return _finish_outcome(
+        final = _finish_outcome(
             out, resp, reply.finish_reason, reply.finish_message,
-            block_reason=reply.block_reason, model=self.model,
+            block_reason=reply.block_reason, tools_declared="tools" in body, model=self.model,
         )
+        if final.ok:
+            for index, call in enumerate(final.tool_calls[len(reply.tool_calls):], len(reply.tool_calls)):
+                await reply.emit_call_events(index, call)
+        return final
 
 
 class _StreamReply:
@@ -630,30 +635,47 @@ class _StreamReply:
             self.inline_data.append(part["inlineData"])
 
     async def add_call(self, name: str, args: dict[str, Any]) -> None:
-        index = len(self.tool_calls)
-        call = ToolCall(id=f"call_{index + 1}", name=name, arguments=args)
+        call = ToolCall(id=f"call_{len(self.tool_calls) + 1}", name=name, arguments=args)
+        await self.emit_call_events(len(self.tool_calls), call)
+        self.tool_calls.append(call)
+
+    async def emit_call_events(self, index: int, call: ToolCall) -> None:
         # [tool-stream 2026-05-19] Gemini 返回完整 functionCall part，而非逐字符参数流；
         # 合成 start、完整 args_delta、done 三个事件接入统一实时管道。
-        if self._on_tool_delta:
-            await self._on_tool_delta({"event": "tool_call_start", "index": index, "id": call.id, "name": name})
-            await self._on_tool_delta({"event": "tool_call_args_delta", "index": index,
-                                       "delta": json.dumps(args, ensure_ascii=False)})
-            await self._on_tool_delta({"event": "tool_call_done", "index": index})
-        self.tool_calls.append(call)
+        if not self._on_tool_delta:
+            return
+        await self._on_tool_delta({"event": "tool_call_start", "index": index, "id": call.id, "name": call.name})
+        await self._on_tool_delta({"event": "tool_call_args_delta", "index": index,
+                                   "delta": json.dumps(call.arguments, ensure_ascii=False)})
+        await self._on_tool_delta({"event": "tool_call_done", "index": index})
 
 
 # finishReason values that mean the reply was blocked or cut by a filter.
 _BLOCKED_FINISH = frozenset({"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION", "IMAGE_SAFETY"})
 
 
+def _recovered_calls(out: ProviderResponse, finish_message: str | None) -> list[ToolCall]:
+    """Calls read from a MALFORMED_FUNCTION_CALL finishMessage, numbered after the native ones.
+
+    A reply that also started a text tool block stays a failure: taking only the
+    native call would drop the block.
+    """
+    if "<<<" in (out.text or ""):
+        return []
+    first = len(out.tool_calls)
+    return [ToolCall(id=f"call_{first + n}", name=name, arguments=args)
+            for n, (name, args) in enumerate(calls_from_finish_message(finish_message), 1)]
+
+
 def _finish_outcome(out: ProviderResponse, resp: httpx.Response, finish_reason: str | None,
                     finish_message: str | None, *, block_reason: str | None = None,
-                    model: str = "") -> ProviderResponse:
+                    tools_declared: bool = False, model: str = "") -> ProviderResponse:
     """The result of a Gemini reply given candidates[0].finishReason (streaming and not).
 
     Filtered replies fail as CONTENT_POLICY; a malformed native call fails as
-    UPSTREAM; truncation with content is accepted and recorded; any other
-    reason with no content is a bad response.
+    UPSTREAM unless the request declared no tools and the call can be read back
+    from finishMessage; truncation with content is accepted and recorded; any
+    other reason with no content is a bad response.
     """
     reason = str(finish_reason or "").upper()
 
@@ -672,7 +694,19 @@ def _finish_outcome(out: ProviderResponse, resp: httpx.Response, finish_reason: 
     if reason in _BLOCKED_FINISH:
         return _fail(CONTENT_POLICY, f"Gemini blocked the reply: finishReason={reason}")
     if reason == "MALFORMED_FUNCTION_CALL":
-        return _fail(UPSTREAM, f"Gemini finishReason={reason}")
+        recovered = [] if tools_declared else _recovered_calls(out, finish_message)
+        if not recovered:
+            return _fail(UPSTREAM, f"Gemini finishReason={reason}")
+        # The request declared no functions (text tool mode) but the model wrote a
+        # native call; the API returns it in finishMessage. raw_parts are dropped:
+        # they do not contain the call and must not be replayed without it.
+        log.warning("Gemini: read %d call(s) from a MALFORMED_FUNCTION_CALL message (model=%s)",
+                    len(recovered), model)
+        out.tool_calls = [*out.tool_calls, *recovered]
+        out.provider_meta.pop("raw_parts", None)
+        out.provider_meta["recovered_from"] = "malformed_function_call"
+        out.provider_meta["recovered_calls"] = len(recovered)
+        return out
     if not ((out.text or "").strip() or out.tool_calls or out.inline_data):
         return _fail(BAD_RESPONSE, f"Gemini returned no content: finishReason={reason}")
     out.provider_meta["finish_reason"] = reason
@@ -851,7 +885,8 @@ class GeminiAIStudioProvider(GeminiProvider):
 
 
 
-def _parse_response(data: dict[str, Any], resp: httpx.Response, *, model: str = "") -> ProviderResponse:
+def _parse_response(data: dict[str, Any], resp: httpx.Response, *, tools_declared: bool = False,
+                    model: str = "") -> ProviderResponse:
     """Parse a non-streaming Gemini generateContent response into ProviderResponse."""
     # Check for API-level errors
     if "error" in data:
@@ -918,7 +953,8 @@ def _parse_response(data: dict[str, Any], resp: httpx.Response, *, model: str = 
         provider_meta=provider_meta,
     )
     return _finish_outcome(out, resp, candidate.get("finishReason"), candidate.get("finishMessage"),
-                           block_reason=str(block_reason) if block_reason else None, model=model)
+                           block_reason=str(block_reason) if block_reason else None,
+                           tools_declared=tools_declared, model=model)
 
 
 def _error_from_response(resp: httpx.Response) -> ProviderResponse:

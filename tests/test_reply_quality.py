@@ -416,54 +416,5 @@ def test_example_config_is_valid():
     from pathlib import Path
     root = Path(__file__).resolve().parents[1]
     cfg = rq.parse_config(yaml.safe_load((root / "config" / "reply_quality.example.yaml").read_text(encoding="utf-8")))
-    assert cfg.rules and cfg.on_exhausted == "keep"
+    assert cfg.rules == () and cfg.on_exhausted == "keep"
 
-
-# ── production thought leaks (events seq 7376, abridged, and seq 6943; face names neutralised) ──
-
-from engine.thinking_leak import split_leaked_thinking  # noqa: E402
-
-# Model-written thinking under a header, no closing marker: thought and reply share a line.
-LEAK_7376 = ("思考过程：\n老大说“今天抽卡快到大保底了”。这是日常闲聊/抽卡吐槽。\n用亲近活泼的语气安慰老大，"
-             "顺便给老大加点欧气（比如祝下一发双黄回本），用 `[SPLIT]` 分段，穿插1~2个可用表情（比如 `摸摸头`、"
-             "`抽卡嘛重在参与`）。摸摸老大，先别慌，大保底在手说明马上就能稳稳把老婆/老公接回家了 "
-             "[表情:摸摸头][SPLIT]老大这是在抽哪个池子呀，还差几发够大保底 [表情:抽卡嘛重在参与]")
-LEAK_6943 = "思考过程\n阿巴阿巴，玛卡巴卡[表情:打招呼][SPLIT]老大晚上好呀，这是在测试我有没有睡着吗~"
-OTHER_LEAKS = (
-    "🧠 **Thought Process:**\n\nThe NovelAI planner generated the image.画好啦老大",
-    "🧠Thinking Process:\n\nLet's reply directly without outputting any thought process!",
-    "思考: Let's immediately reply without leaking any thought text in the final output!\n\n呜，我错了",
-    "🧠💭\n好家伙，昨天晚饭手撕鸡",
-)
-CLEAN = (
-    "原来是炸酱面，是我眼拙 [表情:思考失败][SPLIT]不过二少你自己说全炫完了",
-    "思考一下再告诉你",
-    "老大，思考过程不用发给你看啦",
-    "Thinking about it, the answer is 42.",
-)
-
-
-def _example_config():
-    root = Path(__file__).resolve().parents[1]
-    return rq.parse_config(yaml.safe_load((root / "config" / "reply_quality.example.yaml").read_text(encoding="utf-8")))
-
-
-@pytest.mark.parametrize("text", [LEAK_7376, LEAK_6943, *OTHER_LEAKS])
-def test_production_thought_leaks_hit_the_example_rule_and_are_not_cut(text):
-    assert _example_config().first_hit(text).label == "思考过程外泄"
-    # No closing marker: the deterministic splitter must not guess a boundary.
-    assert split_leaked_thinking(text) is None
-
-
-@pytest.mark.parametrize("text", CLEAN)
-def test_ordinary_replies_do_not_hit_the_example_rule(text):
-    assert _example_config().first_hit(text) is None
-
-
-@pytest.mark.parametrize("first", [_ok(LEAK_7376), _ok(None, [_finish(LEAK_6943)])])
-def test_leaked_reply_is_regenerated_with_the_example_config(tmp_path, monkeypatch, first):
-    root = Path(__file__).resolve().parents[1]
-    config = (root / "config" / "reply_quality.example.yaml").read_text(encoding="utf-8")
-    ls, ctx, _, p = _run_plugin(tmp_path, monkeypatch, first, [_ok("摸摸老大，大保底稳了 [表情:摸摸头]")], config=config)
-    assert ctx.response.text == "摸摸老大，大保底稳了 [表情:摸摸头]"
-    assert "思考过程外泄" in p.requests[0][-1]["content"]

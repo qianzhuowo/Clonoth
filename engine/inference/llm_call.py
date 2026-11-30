@@ -22,7 +22,7 @@ from providers.failure import BAD_SIGNATURE, COOLDOWN, EMPTY, QUOTA_KINDS, TOO_L
 from providers.base import ProviderResponse, ToolCall
 from ..attachments import prepare_messages_for_llm
 from ..vision import images_allowed, strip_and_describe_images
-from ..thinking_leak import move_leaked_thinking
+from ..thinking_leak import clean_response, provider_locator
 from ..gateway_error_page import mark_gateway_error_page
 from ..protocol import TaskAction, ACTION_CANCELLED, ACTION_FAIL
 from .loop_state import _LoopState, _persist_ctx, _short
@@ -503,10 +503,12 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
 
         assert resp is not None
 
-        # Thinking that the model wrote into the visible reply goes to reasoning.
-        # A reply that was only thinking becomes empty and is retried below.
-        if resp.ok and move_leaked_thinking(resp):
-            log.warning("leaked thinking moved to reasoning (node=%s step=%s)", ls.node.id, step)
+        # Normalize the reply once per attempt, before it is classified: tool calls
+        # written as text become structured calls, then thinking written into the
+        # visible reply moves to reasoning (engine.thinking_leak). A reply that was
+        # only thinking becomes empty and is retried below.
+        if resp.ok:
+            resp = await _normalize_reply(ls, resp, request_id, step)
         if mark_gateway_error_page(resp):
             log.warning("gateway error page treated as failure (node=%s step=%s): %s", ls.node.id, step, resp.error)
 
@@ -635,9 +637,6 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
 
         break  # 成功或不可重试，退出重试循环
 
-    if resp.ok and not resp.tool_calls and ls.formatter is not None:
-        resp = await _parse_text_tool_calls(ls, resp, request_id)
-
     # Phase 1: Signal — 循环结束，发射 llm.call.end 信号
     # 此时 resp 可能是成功响应，也可能是不可重试的失败响应
     _elapsed = round((time.monotonic() - _sig_t0) * 1000, 1)
@@ -658,17 +657,37 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
     return resp
 
 
-async def _parse_text_tool_calls(ls: _LoopState, resp: ProviderResponse, request_id: str) -> ProviderResponse:
-    """Tool calls the model wrote as text (json tool mode) become structured calls.
+async def _normalize_reply(ls: _LoopState, resp: ProviderResponse, request_id: str, step: int) -> ProviderResponse:
+    """The one normalization of a successful provider response.
 
     Done once per provider call, here, so the main call, retries, fallback and
     other replacement calls all hand after_llm_call the same normalized shape.
+    When the visible text changed, the cleaned text replaces the streamed one in
+    the frontend (stream_text_final).
     """
+    raw_text = resp.text
+    if not resp.tool_calls and ls.formatter is not None:
+        resp = _parse_text_tool_calls(ls, resp)
+    locate = provider_locator(ls.provider, lambda usage: _add_usage(ls.rctx, usage))
+    if await clean_response(resp, locate=locate):
+        log.warning("leaked thinking moved to reasoning (node=%s step=%s)", ls.node.id, step)
+    if resp.text != raw_text and (resp.text or "").strip() and ls.use_stream:
+        await ls.rctx.emit_event("stream_text_final", {
+            "node_id": ls.node.id,
+            "task_id": ls.rctx.task_id,
+            "llm_request_id": request_id,
+            "text": resp.text,
+        })
+    return resp
+
+
+def _parse_text_tool_calls(ls: _LoopState, resp: ProviderResponse) -> ProviderResponse:
+    """Tool calls the model wrote as text (json tool mode) become structured calls."""
     parsed = ls.formatter.parse_tool_calls(resp)
     if not parsed:
         return resp
     clean_text = ls.formatter.get_plain_text(resp)
-    normalized = ProviderResponse(
+    return ProviderResponse(
         ok=True,
         text=clean_text,
         tool_calls=[ToolCall(id=p.id, name=p.name, arguments=p.arguments) for p in parsed],
@@ -679,17 +698,6 @@ async def _parse_text_tool_calls(ls: _LoopState, resp: ProviderResponse, request
         inline_data=resp.inline_data,
         provider_meta=resp.provider_meta,
     )
-    # [stream-clean 2026-05-31] JSON tool mode streams protocol markers
-    # (<<<TOOL_CALL>>>) into stream_delta; the cleaned text replaces those
-    # blocks in the frontend.
-    if clean_text and clean_text.strip() and ls.use_stream:
-        await ls.rctx.emit_event("stream_text_final", {
-            "node_id": ls.node.id,
-            "task_id": ls.rctx.task_id,
-            "llm_request_id": request_id,
-            "text": clean_text,
-        })
-    return normalized
 
 
 def _build_failure_action(ls: _LoopState, resp, step: int, retry_attempt: int = 0) -> TaskAction:

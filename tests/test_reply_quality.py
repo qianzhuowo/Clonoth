@@ -45,6 +45,8 @@ class FakeRunContext:
         self.session_id = "s1"
         self.events: list[tuple[str, dict]] = []
         self.total_usage: dict = {}
+        self.task_context: dict = {}
+        self.child_session_id = ""
         self._ids = itertools.count(1)
 
     current_llm_request_id = ""
@@ -241,3 +243,176 @@ def test_hook_built_response_gets_a_fresh_request_id(tmp_path, monkeypatch):
     ls, ctx, aborted = _fire(tmp_path, monkeypatch, [(0, rewrite)])
     assert aborted == [("r1", "replaced")]
     assert ls.rctx.current_llm_request_id == "r2"
+
+
+# ── plugins/reply_quality ───────────────────────────────────────────
+
+import logging  # noqa: E402
+
+import yaml  # noqa: E402
+
+from engine.protocol import TaskAction  # noqa: E402
+from plugins import reply_quality as rq  # noqa: E402
+
+_RULE = {"label": "leak", "match": "contains", "pattern": "TODO"}
+
+
+def _run_plugin(tmp_path, monkeypatch, first, retries, *, config=None, node="qq.chat",
+                output_mode="hybrid", task_context=None, state=None):
+    if config is not None:
+        (tmp_path / "config").mkdir(exist_ok=True)
+        (tmp_path / "config" / "reply_quality.yaml").write_text(
+            config if isinstance(config, str) else yaml.safe_dump(config, allow_unicode=True), encoding="utf-8")
+    registry = HookRegistry()
+    registry.register("after_llm_call", rq.ReplyQualityHandler().handle, priority=-30)
+    monkeypatch.setattr(ai_step, "hook_registry", registry)
+    retry_provider = FakeProvider(list(retries))
+    ls = make_state(tmp_path, retry_provider, output_mode=output_mode)
+    ls.node.id = node
+    ls.rctx.task_context = task_context or {}
+    if state is not None:
+        ls.plugin_data["reply_quality"] = state
+    ls.rctx.begin_llm_request()
+    ctx, result = asyncio.run(ai_step._fire_after_llm_call(ls, 0, first))
+    return ls, ctx, result, retry_provider
+
+
+def _cfg(**kw):
+    return {"rules": [_RULE], **kw}
+
+
+@pytest.mark.parametrize("config", [None, {"rules": []}])
+def test_no_rules_means_no_check(tmp_path, monkeypatch, config):
+    first = _ok("TODO")
+    ls, ctx, _, p = _run_plugin(tmp_path, monkeypatch, first, [], config=config)
+    assert ctx.response is first and p.requests == []
+
+
+def test_plain_hit_retries_once_with_feedback_and_voids_the_rejected_card(tmp_path, monkeypatch):
+    ls, ctx, _, p = _run_plugin(tmp_path, monkeypatch, _ok("TODO later"), [_ok("fine")], config=_cfg())
+    assert ctx.response.text == "fine"
+    sent = p.requests[0]
+    assert sent[:-1] == ls.messages and sent[-1]["role"] == "user" and "leak" in sent[-1]["content"]
+    assert ls.messages == [{"role": "user", "content": "hi"}]  # neither feedback nor rejected text in history
+    assert [(e["llm_request_id"], e["reason"]) for e in ls.rctx.named("llm_request_aborted")] == [("r1", "reply_quality")]
+    assert [e["action"] for e in ls.rctx.named("reply_quality_rejected")] == ["retry"]
+
+
+def test_finish_reply_is_checked_but_real_tool_calls_are_not(tmp_path, monkeypatch):
+    ls, ctx, _, p = _run_plugin(tmp_path, monkeypatch, _ok(None, [_finish("TODO")]),
+                                [_ok(None, [_finish("ok")])], config=_cfg(), output_mode="tool_only")
+    assert ctx.response.tool_calls[0].arguments["text"] == "ok"
+    tool = _ok("TODO", [ToolCall(id="a", name="read_file", arguments={"path": "TODO"})])
+    ls, ctx, _, p = _run_plugin(tmp_path, monkeypatch, tool, [], config=_cfg())
+    assert ctx.response is tool and p.requests == []
+
+
+def test_tool_only_plain_text_is_not_checked(tmp_path, monkeypatch):
+    first = _ok("TODO")
+    ls, ctx, _, p = _run_plugin(tmp_path, monkeypatch, first, [], config=_cfg(), output_mode="tool_only")
+    assert ctx.response is first and p.requests == []
+
+
+def test_exhausted_keep_delivers_the_retry(tmp_path, monkeypatch):
+    ls, ctx, _, _ = _run_plugin(tmp_path, monkeypatch, _ok("TODO a"), [_ok("TODO b")], config=_cfg())
+    assert ctx.response.text == "TODO b"
+    assert [e["action"] for e in ls.rctx.named("reply_quality_rejected")] == ["retry", "keep"]
+
+
+def test_exhausted_fail_hands_a_failure_to_the_host(tmp_path, monkeypatch):
+    ls, ctx, _, _ = _run_plugin(tmp_path, monkeypatch, _ok("TODO a"), [_ok("TODO b")],
+                                config=_cfg(on_exhausted="fail", fail_message="no luck"))
+    assert not ctx.response.ok and ctx.response.error == "no luck"
+    # both shown cards are void; the failure gets its own request id
+    assert {e["llm_request_id"] for e in ls.rctx.named("llm_request_aborted")} == {"r1", "r2"}
+
+
+@pytest.mark.parametrize("first,retry,read", [
+    (_ok("TODO a"), _ok("TODO b"), lambda r: r.text),
+    (_ok(None, [_finish("TODO a")]), _ok(None, [_finish("TODO b")]), lambda r: r.tool_calls[0].arguments["text"]),
+])
+def test_exhausted_replace(tmp_path, monkeypatch, first, retry, read):
+    ls, ctx, _, _ = _run_plugin(tmp_path, monkeypatch, first, [retry],
+                                config=_cfg(on_exhausted="replace", replacement_text="稍后再聊"))
+    assert read(ctx.response) == "稍后再聊"
+
+
+def test_failed_retry_keeps_the_original_without_fallback(tmp_path, monkeypatch):
+    first = _ok("TODO a")
+    ls, ctx, _, _ = _run_plugin(tmp_path, monkeypatch, first,
+                                [ProviderResponse(ok=False, status_code=503, error="down")], config=_cfg())
+    assert ctx.response is first
+    assert [(e["llm_request_id"], e["reason"]) for e in ls.rctx.named("llm_request_aborted")] == [("r2", "reply_quality")]
+
+
+def test_preempted_and_cancelled_retries_propagate(tmp_path, monkeypatch):
+    async def none(*a, **k):
+        return None
+    monkeypatch.setattr(ai_step, "call_provider_once", none)
+    _, _, result, _ = _run_plugin(tmp_path, monkeypatch, _ok("TODO"), [], config=_cfg())
+    assert result.skip_step
+    stop = TaskAction(action="cancel", node_id="qq.chat")
+
+    async def cancel(*a, **k):
+        return stop
+    monkeypatch.setattr(ai_step, "call_provider_once", cancel)
+    _, _, result, _ = _run_plugin(tmp_path, monkeypatch, _ok("TODO"), [], config=_cfg())
+    assert result.action is stop
+
+
+def test_per_task_budget(tmp_path, monkeypatch):
+    first = _ok("TODO")
+    ls, ctx, _, p = _run_plugin(tmp_path, monkeypatch, first, [], config=_cfg(max_retries_per_task=1),
+                                state={"retries": 1})
+    assert ctx.response is first and p.requests == []
+
+
+@pytest.mark.parametrize("kw", [
+    {"task_context": {"is_system_task": True}},
+    {"task_context": {"caller_task_id": "t0"}},
+    {"node": "web.main"},
+])
+def test_scope(tmp_path, monkeypatch, kw):
+    first = _ok("TODO")
+    ls, ctx, _, p = _run_plugin(tmp_path, monkeypatch, first, [], config=_cfg(nodes=["qq.*"]), **kw)
+    assert ctx.response is first and p.requests == []
+
+
+def test_matching_rules():
+    cfg = rq.parse_config({"max_chars": 20, "rules": [
+        {"label": "q", "match": "contains", "pattern": "坏词", "ignore_quoted": True},
+        {"label": "re", "match": "regex", "pattern": r"^\s*好的[。！]?\s*$"},
+        {"label": "ex", "match": "exact", "pattern": "嗯"},
+    ]})
+    assert cfg.first_hit("他说「坏词」“坏词”\"坏词\"") is None
+    assert cfg.first_hit("真的坏词").label == "q"
+    assert cfg.first_hit(" 好的。").label == "re"
+    assert cfg.first_hit(" 嗯 ").label == "ex" and cfg.first_hit("嗯嗯") is None
+    assert cfg.first_hit("x" * 20 + "坏词") is None  # beyond max_chars
+
+
+def test_rule_limits():
+    cfg = rq.parse_config({"rules": [{"pattern": f"p{i}"} for i in range(40)] + []})
+    assert len(cfg.rules) == rq.MAX_RULES
+    cfg = rq.parse_config({"rules": [{"pattern": "a" * 300}]})
+    assert len(cfg.rules[0].pattern) == rq.MAX_PATTERN
+
+
+@pytest.mark.parametrize("text", [
+    "rules: {}", "rules: [{match: fuzzy, pattern: x}]", "rules: [{match: regex, pattern: '('}]",
+    "on_exhausted: replace\nrules: [{pattern: x}]", "- not a mapping", "rules: [{pattern: x}\n",
+])
+def test_invalid_config_passes_and_logs_once(tmp_path, monkeypatch, caplog, text):
+    first = _ok("x TODO")
+    with caplog.at_level(logging.WARNING, logger=rq.__name__):
+        for _ in range(2):
+            ls, ctx, _, p = _run_plugin(tmp_path, monkeypatch, first, [], config=None if _ else text)
+            assert ctx.response is first and p.requests == []
+    assert len([r for r in caplog.records if "invalid" in r.getMessage()]) == 1
+
+
+def test_example_config_is_valid():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    cfg = rq.parse_config(yaml.safe_load((root / "config" / "reply_quality.example.yaml").read_text(encoding="utf-8")))
+    assert cfg.rules and cfg.on_exhausted == "keep"

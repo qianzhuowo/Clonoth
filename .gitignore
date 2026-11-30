@@ -143,6 +143,7 @@ config/qq_user_profiles.yaml
 config/qq_custom_faces.txt
 config/qq_custom_faces.json
 config/nodes/_persona.md
+config/reply_quality.yaml
 
 # drawtools user runtime configs (keep *.example.* templates versioned)
 /tools/drawtools/settings.yaml

@@ -1,0 +1,16 @@
+# reply_quality 插件配置模板。复制为 config/reply_quality.yaml 后填写规则（该文件不入库）。
+# 规则全部由使用者填写；不提供 config/reply_quality.yaml 或 rules 为空 = 不检查。
+# 启停走插件管理器（plugins/reply_quality.disabled），这里没有 enabled 字段。
+# 只检查最终交给用户的回复：hybrid 模式的纯文本，或只有一个 finish/ask 调用且无附件。
+nodes: []                    # 空 = 全部用户入口任务；否则按节点 id 通配，如 ["qq.*"]
+max_chars: 4000              # 只检查前 N 字
+max_retries_per_task: 2      # 每任务最多质量重试次数（每步最多 1 次）
+feedback: "上一条回复未通过检查（{label}）。请直接重新回复用户，不要提及本提示。"
+on_exhausted: keep           # keep 交付（重试结果或原响应）| fail 任务失败 | replace 换成 replacement_text
+replacement_text: ""
+fail_message: "本次没有获得有效回复。"
+rules:                       # 最多 32 条，每条 pattern 最多 200 字符；首条命中生效
+  - label: 示例-占位符泄漏
+    match: contains          # contains | regex | exact
+    pattern: "TODO"
+    ignore_quoted: true      # 忽略「…」“…”"…" 引号内的内容

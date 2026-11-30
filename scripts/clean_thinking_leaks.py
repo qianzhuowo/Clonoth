@@ -8,14 +8,17 @@ text; the script also refuses to write a file that changed since it was read.
 
 What is cleaned, with the same functions the runtime uses (engine/thinking_leak.py):
 
-* assistant messages: ``content`` and the ``text`` of finish/ask/intermediate_reply
-  calls; the removed thought is appended to ``meta.reasoning``. A message left with
-  no content and no tool calls is deleted.
-* user messages: ``Bot: …`` lines of the group context record (【群聊上下文记录】),
-  which copy earlier replies. A polluted line is cut at the cleaned reply it copies;
-  a polluted line that matches no cleaned reply is deleted.
+* assistant messages: ``content`` (a string, or each text part of a multimodal
+  list) and the ``text`` of finish/ask/intermediate_reply calls; the removed thought
+  is appended to ``meta.reasoning``. A message left with no content and no tool calls
+  is deleted.
+* user messages (string or each text part): ``Bot: …`` lines of the group context
+  record (【群聊上下文记录】), which copy earlier replies. A polluted line is cut where
+  the longest matching opening of a stored (clean) reply appears; failing that, at
+  the locator's answer (``--locate``); a line with neither is deleted.
 
-Not touched: ``events.jsonl``/``signals.jsonl``/``llm_audits`` (logs of what
+Not touched: tool and system messages (tool output and prompts, not replies), message
+``meta`` other than ``reasoning``, ``events.jsonl``/``signals.jsonl``/``llm_audits`` (logs of what
 happened, never model input), the QQ outbound queue sqlite (delivery records, never
 model input), ``data/_compact_backup_*`` (backups). The in-memory group history of the
 QQ adapter is cleared by restarting it.
@@ -82,22 +85,38 @@ def _anchor(reply: str) -> str:
     return re.sub(r"\s+", " ", head).strip()[:12]
 
 
+def _text_parts(content: Any) -> list[tuple[Any, Any]]:
+    """``(holder, key)`` of every text in a message content: the string itself or each text part."""
+    if isinstance(content, list):
+        return [(part, "text") for part in content
+                if isinstance(part, dict) and part.get("type") == "text" and isinstance(part.get("text"), str)]
+    return []
+
+
+def _is_empty(content: Any) -> bool:
+    if isinstance(content, list):
+        return all(isinstance(p, dict) and p.get("type") == "text" and not str(p.get("text") or "").strip()
+                   for p in content)
+    return not str(content or "").strip()
+
+
 async def _clean_assistant(entry: dict[str, Any], locate: Locator | None, session: str, line_no: int,
-                           items: list[Item], cleaned: list[tuple[str, str]]) -> str:
+                           items: list[Item]) -> str:
     """'keep' | 'edit' | 'delete'."""
     thoughts: list[str] = []
     calls = entry.get("tool_calls") or []
-    content = entry.get("content")
-    if isinstance(content, str):
-        split = await split_text(content, has_calls=bool(calls), locate=locate)
-        if split is not None:
-            thoughts.append(split[0])
-            entry["content"] = split[1]
-            gone = not split[1].strip() and not calls
-            items.append(Item(session, f"line {line_no} content", content, split[1], "整条删除" if gone else "剥离"))
-            if split[1].strip():
-                cleaned.append((content, split[1]))
-    for i, call in enumerate(calls if isinstance(calls, list) else []):
+    texts = [(entry, "content")] if isinstance(entry.get("content"), str) else _text_parts(entry.get("content"))
+    for n, (holder, key) in enumerate(texts):
+        before = holder[key]
+        split = await split_text(before, has_calls=bool(calls), locate=locate)
+        if split is None:
+            continue
+        thoughts.append(split[0])
+        holder[key] = split[1]
+        where = f"line {line_no} content" + (f"[{n}]" if holder is not entry else "")
+        gone = _is_empty(entry.get("content")) and not calls
+        items.append(Item(session, where, before, split[1], "整条删除" if gone else "剥离"))
+    for call in calls if isinstance(calls, list) else []:
         args = call.get("arguments") if isinstance(call, dict) else None
         if call.get("name") not in _REPLY_TOOLS or not isinstance(args, dict) or not isinstance(args.get("text"), str):
             continue
@@ -105,11 +124,10 @@ async def _clean_assistant(entry: dict[str, Any], locate: Locator | None, sessio
         if split is not None and split[1].strip():
             thoughts.append(split[0])
             items.append(Item(session, f"line {line_no} {call['name']}.text", args["text"], split[1], "剥离"))
-            cleaned.append((args["text"], split[1]))
             args["text"] = split[1]
     if not thoughts:
         return "keep"
-    if not (entry.get("content") or "").strip() and not calls:
+    if _is_empty(entry.get("content")) and not calls:
         return "delete"
     meta = entry.setdefault("meta", {}) if isinstance(entry.get("meta", {}), dict) else {}
     reasoning = "\n\n".join(p for p in (meta.get("reasoning") or "", *thoughts) if p)
@@ -118,25 +136,45 @@ async def _clean_assistant(entry: dict[str, Any], locate: Locator | None, sessio
     return "edit"
 
 
-def _clean_bot_lines(content: str, cleaned: list[tuple[str, str]], session: str, line_no: int,
-                     items: list[Item]) -> str:
+def _replies(entry: dict[str, Any]) -> list[str]:
+    """The (already clean) reply texts of an assistant message."""
+    content = entry.get("content")
+    out = [content] if isinstance(content, str) else [h[k] for h, k in _text_parts(content)]
+    for call in entry.get("tool_calls") or []:
+        args = call.get("arguments") if isinstance(call, dict) else None
+        if call.get("name") in _REPLY_TOOLS and isinstance(args, dict) and isinstance(args.get("text"), str):
+            out.append(args["text"])
+    return [t for t in out if t.strip()]
+
+
+async def _clean_bot_lines(content: str, replies: list[str], locate: Locator | None, where: str,
+                           session: str, items: list[Item]) -> str:
+    """Bot lines of a group context record, cut at the stored reply they copy.
+
+    Replies are already clean (this run or an earlier one), so a polluted line is cut
+    where a reply's opening appears in it; otherwise the locator may name the start;
+    a line with neither is thought only (the record truncates long lines) and goes.
+    """
     out: list[str] = []
     for row in content.split("\n"):
         m = _BOT_LINE_RE.match(row)
         if not m or not _HEADER_HINT_RE.match(m.group(2)):
             out.append(row)
             continue
-        text, cut = m.group(2), None
-        for _raw, reply in cleaned:
+        text, cut, best = m.group(2), None, 0
+        for reply in replies:  # the longest matching opening wins: short ones occur by chance
             anchor = _anchor(reply)
-            at = text.rfind(anchor) if len(anchor) >= 4 else -1
-            if at > 0:
-                cut = text[at:]
-                break
+            at = text.rfind(anchor) if len(anchor) >= 6 else -1
+            if at > 0 and len(anchor) > best:
+                cut, best = text[at:], len(anchor)
+        if cut is None and locate is not None:
+            split = await split_text(text, locate=locate)
+            if split is not None and split[1].strip() and split[1] != text and split[0]:
+                cut = split[1]
         if cut is None:
-            items.append(Item(session, f"line {line_no} 群聊上下文 Bot 行", text, "", "整行删除"))
+            items.append(Item(session, where, text, "", "整行删除"))
             continue
-        items.append(Item(session, f"line {line_no} 群聊上下文 Bot 行", text, cut, "剥离"))
+        items.append(Item(session, where, text, cut, "剥离"))
         out.append(m.group(1) + cut)
     return "\n".join(out)
 
@@ -144,7 +182,7 @@ def _clean_bot_lines(content: str, cleaned: list[tuple[str, str]], session: str,
 async def plan(root: Path, locate: Locator | None) -> tuple[list[FileWork], list[Item]]:
     files: list[FileWork] = []
     items: list[Item] = []
-    cleaned: list[tuple[str, str]] = []
+    replies: list[str] = []
     paths = sorted((root / "data" / "conversations").glob("*.jsonl"))
     for path in paths:  # assistant messages first: Bot lines are cut at their cleaned replies
         raw = path.read_bytes()
@@ -155,23 +193,29 @@ async def plan(root: Path, locate: Locator | None) -> tuple[list[FileWork], list
             entry = json.loads(line)
             if entry.get("role") != "assistant":
                 continue
-            action = await _clean_assistant(entry, locate, path.stem, i + 1, items, cleaned)
+            action = await _clean_assistant(entry, locate, path.stem, i + 1, items)
             if action == "delete":
                 work.lines[i], work.changed = "", True
-            elif action == "edit":
+                continue
+            if action == "edit":
                 work.lines[i], work.changed = json.dumps(entry, ensure_ascii=False) + "\n", True
+            replies.extend(_replies(entry))
         files.append(work)
     for work in files:
         for i, line in enumerate(work.lines):
             if "Bot: " not in line or '"user"' not in line:
                 continue
             entry = json.loads(line)
-            if entry.get("role") != "user" or not isinstance(entry.get("content"), str):
+            if entry.get("role") != "user":
                 continue
-            content = _clean_bot_lines(entry["content"], cleaned, work.path.stem, i + 1, items)
-            if content != entry["content"]:
-                entry["content"] = content
-                work.lines[i], work.changed = json.dumps(entry, ensure_ascii=False) + "\n", True
+            content = entry.get("content")
+            texts = [(entry, "content")] if isinstance(content, str) else _text_parts(content)
+            for n, (holder, key) in enumerate(texts):
+                where = f"line {i + 1} 群聊上下文 Bot 行" + (f"（content[{n}]）" if holder is not entry else "")
+                new = await _clean_bot_lines(holder[key], replies, locate, where, work.path.stem, items)
+                if new != holder[key]:
+                    holder[key] = new
+                    work.lines[i], work.changed = json.dumps(entry, ensure_ascii=False) + "\n", True
     return [w for w in files if w.changed], items
 
 

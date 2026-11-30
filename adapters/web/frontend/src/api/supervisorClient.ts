@@ -1,7 +1,7 @@
 // [2026-05-16] Real Supervisor API client — zero mock.
 import type { NodeDef, SupervisorEvent } from '../types';
 import { API, LONG_TIMEOUT_MS, fetchWithDeadline, type DeadlineInit } from './core';
-import { takeWebReceipt, type RoutedConversation } from './webDeliveryReceipt';
+import { postWithRetry, takeWebReceipt, type RoutedConversation } from './webDeliveryReceipt';
 import { EventChunkAssembler, type EventChunkFrame } from './wsChunks';
 
 export type UsageRange = 'today' | '7d' | '30d' | 'all';
@@ -567,15 +567,15 @@ export function connectGlobalWS(
   };
 }
 
-/** Web 渠道回执（见 webDeliveryReceipt.ts）：store 把实时 outbound_message 路由进会话后调用；尽力而为，失败不影响页面。 */
+/** Web 渠道回执（见 webDeliveryReceipt.ts）：store 把实时 outbound_message 路由进会话后调用；临时性失败有限重试，不影响页面。 */
 export function reportWebDelivery(event: SupervisorEvent, conversation: RoutedConversation): void {
   const receipt = takeWebReceipt(event, conversation);
   if (!receipt) return;
-  void _fetch(`/sessions/${encodeURIComponent(receipt.sessionId)}/events`, {
+  void postWithRetry(receipt, (r) => _fetch(`/sessions/${encodeURIComponent(r.sessionId)}/events`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ type: 'delivery_receipt', payload: receipt.payload }),
-  }).catch(() => undefined);
+    body: JSON.stringify({ type: 'delivery_receipt', payload: r.payload }),
+  }));
 }
 
 export function disconnectGlobalWS(): void {

@@ -18,6 +18,36 @@ export interface RoutedConversation {
 
 const MAX_REMEMBERED = 500;
 const reported = new Set<number>();
+/** 上报失败后的重试间隔：最多再试这么多次；页面刷新后不补报。 */
+export const RETRY_DELAYS_MS = [1_000, 3_000, 10_000];
+
+/** 只有临时性失败值得重试：网络错误、超时、限流、服务端错误。 */
+function retryable(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500;
+}
+
+/**
+ * Post ``receipt`` until it is accepted, retrying transient failures at RETRY_DELAYS_MS.
+ * ``takeWebReceipt`` hands out each event once, so one event has at most one such chain
+ * and at most one accepted report. Resolves to whether the receipt was recorded.
+ */
+export async function postWithRetry(
+  receipt: WebReceipt,
+  post: (receipt: WebReceipt) => Promise<Response>,
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<boolean> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const resp = await post(receipt);
+      if (resp.ok) return true;
+      if (!retryable(resp.status)) return false;
+    } catch {
+      // 网络错误：按临时性失败重试。
+    }
+    if (attempt >= RETRY_DELAYS_MS.length) return false;
+    await sleep(RETRY_DELAYS_MS[attempt]);
+  }
+}
 
 /** The receipt to report for ``event``, or null (not a web reply, or this tab already reported it). */
 export function takeWebReceipt(event: SupervisorEvent, conversation: RoutedConversation): WebReceipt | null {

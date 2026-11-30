@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { synthesizeSpeech } from '../../api/supervisorClient';
+import { parseTtsSegments, type TtsSegment } from '../../utils/ttsMarkup';
 import type { MessageRole, MessageStatus, TextBlock, ToolExecution, WsMessage } from '../../types/message';
 import { getConversationKey } from '../../store/chatTypes';
 import { useChatStore } from '../../store/chatStore';
@@ -122,31 +123,23 @@ function sanitizeTtsText(text: string): string {
 
 function stripNonSpokenTtsSources(text: string): string {
   return text
-    .replace(/```[\s\S]*?```/g, '')
-    .replace(/`[^`]*<\/?tts[^`]*`/gi, '')
-    .replace(/`[^`]*\[\[\/?tts\]\][^`]*`/gi, '')
     .replace(/<<<TOOL_CALL>>>[\s\S]*?<<<END_TOOL_CALL>>>/g, '')
     .replace(/<<<TOOL_CALL_RESULT[\s\S]*?<\/TOOL_CALL_RESULT>/g, '');
 }
 
-function getMarkedTtsSegments(text: string): string[] {
-  const spokenSource = stripNonSpokenTtsSources(text);
-  const segments = [
-    ...Array.from(spokenSource.matchAll(/<tts>([\s\S]*?)<\/tts>/gi), (match) => match[1] || ''),
-    ...Array.from(spokenSource.matchAll(/\[\[tts\]\]([\s\S]*?)\[\[\/tts\]\]/gi), (match) => match[1] || ''),
-  ];
-  return segments
-    .map((segment) => sanitizeTtsText(segment))
-    .filter(Boolean);
+function getMarkedTtsSegments(text: string): TtsSegment[] {
+  return parseTtsSegments(stripNonSpokenTtsSources(text)).segments
+    .map((segment) => ({ ...segment, text: sanitizeTtsText(segment.text) }))
+    .filter((segment) => segment.text);
 }
 
-function getSpeakableSegments(message: WsMessage): string[] {
+function getSpeakableSegments(message: WsMessage): TtsSegment[] {
   const text = getMessageText(message);
   const markedSegments = getMarkedTtsSegments(text);
-  if (markedSegments.length > 0) return markedSegments.map((segment) => segment.slice(0, 4000));
+  if (markedSegments.length > 0) return markedSegments;
 
-  const fallback = sanitizeTtsText(text).slice(0, 4000);
-  return fallback ? [fallback] : [];
+  const fallback = sanitizeTtsText(parseTtsSegments(stripNonSpokenTtsSources(text)).display);
+  return fallback ? [{ text: fallback, voice: '', instruction: '', backend: '' }] : [];
 }
 
 const MAX_TTS_PLAYBACK_MS = 120_000;
@@ -220,12 +213,13 @@ function rememberAutoTtsPlayedKey(key: string) {
 }
 
 type GlobalTtsTask = {
-  segments: string[];
+  segments: TtsSegment[];
   conversationKey: string;
   sessionId?: string;
   volume: number;
-  backend: 'mimo' | 'ryza_onnx';
-  preset: string;
+  /** Browser preference; a backend/voice on the <tts> tag wins. */
+  backend: string;
+  voice: string;
   onStart?: () => void;
   onEnd?: () => void;
 };
@@ -233,12 +227,16 @@ type GlobalTtsTask = {
 async function playGlobalTtsTask(task: GlobalTtsTask): Promise<void> {
   for (const segment of task.segments) {
     try {
+      const backend = segment.backend || task.backend;
+      // The preferred voice belongs to the preferred backend; never send it to another one.
+      const voice = segment.voice || (backend === task.backend ? task.voice : '');
       const result = await synthesizeSpeech({
-        text: segment,
+        text: segment.text,
         conversation_key: task.conversationKey,
-        backend: task.backend,
-        ...(task.backend === 'ryza_onnx' ? { preset: task.preset } : {}),
-        response_format: 'wav',
+        ...(backend ? { backend } : {}),
+        ...(voice ? { voice } : {}),
+        ...(segment.instruction ? { instruction: segment.instruction } : {}),
+        format: 'wav',
       });
       const attachment = result.attachment;
       const href = attachment?.path ? await fetchAuthenticatedAttachmentBlobUrl(attachment.path, task.sessionId) : '';
@@ -287,13 +285,13 @@ export const MessageCard = ({ message, toolsById, prevRole, nextRole, isLastUser
   const setPendingVoiceReply = useClientPrefsStore((state) => state.setPendingVoiceReply);
   const ttsVolume = useClientPrefsStore((state) => state.ttsVolume);
   const ttsBackend = useClientPrefsStore((state) => state.ttsBackend);
-  const ttsVoicePreset = useClientPrefsStore((state) => state.ttsVoicePreset);
+  const ttsVoice = useClientPrefsStore((state) => state.ttsVoice);
   const messageText = message.role === 'assistant' ? getMessageText(message) : '';
   const markedSegments = message.role === 'assistant' ? getMarkedTtsSegments(messageText) : [];
   const speakableSegments = message.role === 'assistant' ? getSpeakableSegments(message) : [];
-  const speakableText = speakableSegments.join('\n\n');
+  const speakableText = speakableSegments.map((segment) => segment.text).join('\n\n');
 
-  const enqueueTtsSegments = (segments: string[]) => {
+  const enqueueTtsSegments = (segments: TtsSegment[]) => {
     if (segments.length === 0) return;
     enqueueGlobalTtsTask({
       segments,
@@ -301,7 +299,7 @@ export const MessageCard = ({ message, toolsById, prevRole, nextRole, isLastUser
       sessionId: message.sessionId || undefined,
       volume: ttsVolume,
       backend: ttsBackend,
-      preset: ttsVoicePreset,
+      voice: ttsVoice,
       onStart: () => {
         if (componentMountedRef.current) setIsSpeaking(true);
       },
@@ -331,7 +329,7 @@ export const MessageCard = ({ message, toolsById, prevRole, nextRole, isLastUser
     if (!['streaming', 'running_tools', 'completed'].includes(message.status)) return;
     if (ttsReplyMode === 'voice-input' && !pendingVoiceReply) return;
     const newSegments = markedSegments.filter((segment, index) => {
-      const key = `${message.id}:${index}:${segment}`;
+      const key = `${message.id}:${index}:${segment.text}`;
       if (autoSpokenSegmentKeysRef.current.has(key)) return false;
       autoSpokenSegmentKeysRef.current.add(key);
       rememberAutoTtsPlayedKey(key);

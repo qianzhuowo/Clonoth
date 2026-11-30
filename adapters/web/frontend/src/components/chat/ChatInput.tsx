@@ -17,8 +17,8 @@ import {
   useState,
 } from 'react';
 
-import { transcribeAudio } from '../../api/supervisorClient';
-import { type ApprovalLevel, type TtsBackend, type TtsVoicePreset, useChatStore, useClientPrefsStore } from '../../store';
+import { getTtsBackends, transcribeAudio, type TtsBackendInfo } from '../../api/supervisorClient';
+import { type ApprovalLevel, useChatStore, useClientPrefsStore } from '../../store';
 import { getConversationKey } from '../../store/chatTypes';
 import { isConversationGenerating } from '../../store/eventRouting';
 import { errorText, notify } from '../../store/toastStore';
@@ -45,18 +45,6 @@ const TTS_REPLY_MODE_DISPLAY = {
 } as const;
 
 const TTS_TRIGGER_MARKER = '\n\n[TTS:auto]';
-
-const TTS_BACKEND_DISPLAY: Record<TtsBackend, string> = {
-  mimo: 'Mimo',
-  ryza_onnx: '本地',
-};
-
-const TTS_VOICE_PRESET_DISPLAY: Record<TtsVoicePreset, string> = {
-  normal_cn: '中文',
-  normal_ja: '日文',
-  whisper_cn: '中文低语',
-  whisper_ja: '日文低语',
-};
 
 const FALLBACK_LINE_HEIGHT_PX = 20;
 const MAX_VISIBLE_TEXTAREA_LINES = 6;
@@ -183,8 +171,17 @@ export const ChatInput = ({ disabled = false, onSend }: ChatInputProps) => {
   const setTtsReplyMode = useClientPrefsStore((state) => state.setTtsReplyMode);
   const ttsBackend = useClientPrefsStore((state) => state.ttsBackend);
   const setTtsBackend = useClientPrefsStore((state) => state.setTtsBackend);
-  const ttsVoicePreset = useClientPrefsStore((state) => state.ttsVoicePreset);
-  const setTtsVoicePreset = useClientPrefsStore((state) => state.setTtsVoicePreset);
+  const ttsVoice = useClientPrefsStore((state) => state.ttsVoice);
+  const setTtsVoice = useClientPrefsStore((state) => state.setTtsVoice);
+  const [ttsBackends, setTtsBackends] = useState<{ default: string; backends: TtsBackendInfo[] }>({ default: '', backends: [] });
+  useEffect(() => {
+    let cancelled = false;
+    getTtsBackends()
+      .then((data) => { if (!cancelled) setTtsBackends({ default: data.default || '', backends: data.backends || [] }); })
+      .catch(() => { /* no TTS configured: selectors stay hidden */ });
+    return () => { cancelled = true; };
+  }, []);
+  const activeTtsBackend = ttsBackends.backends.find((b) => b.name === (ttsBackend || ttsBackends.default));
   const ttsVolume = useClientPrefsStore((state) => state.ttsVolume);
   const setTtsVolume = useClientPrefsStore((state) => state.setTtsVolume);
   const approvalDisplay = APPROVAL_LEVEL_DISPLAY[approvalLevel] || APPROVAL_LEVEL_DISPLAY.smart;
@@ -582,29 +579,31 @@ ${text}` : text;
               <Icon name="settings" size={16} />
               <span>{TTS_REPLY_MODE_DISPLAY[ttsReplyMode].label}</span>
             </button>
-            <label className="hidden h-8 items-center gap-1 border border-[var(--duties-border)] px-2 font-mono text-xs text-[var(--duties-secondary)] md:inline-flex" title="TTS 后端">
+            {ttsBackends.backends.length > 1 && <label className="hidden h-8 items-center gap-1 border border-[var(--duties-border)] px-2 font-mono text-xs text-[var(--duties-secondary)] md:inline-flex" title="TTS 后端">
               <span>引擎</span>
               <select
                 aria-label="TTS 后端"
-                className="max-w-20 bg-transparent text-[var(--duties-secondary)] outline-none"
-                onChange={(event) => setTtsBackend(event.target.value as TtsBackend)}
+                className="max-w-24 bg-transparent text-[var(--duties-secondary)] outline-none"
+                onChange={(event) => setTtsBackend(event.target.value)}
                 value={ttsBackend}
               >
-                {Object.entries(TTS_BACKEND_DISPLAY).map(([value, label]) => (
-                  <option key={value} value={value}>{label}</option>
+                <option value="">默认（{ttsBackends.default}）</option>
+                {ttsBackends.backends.map((b) => (
+                  <option key={b.name} value={b.name}>{b.name}</option>
                 ))}
               </select>
-            </label>
-            {ttsBackend === 'ryza_onnx' && <label className="hidden h-8 items-center gap-1 border border-[var(--duties-border)] px-2 font-mono text-xs text-[var(--duties-secondary)] md:inline-flex" title="本地 TTS 参考音频预设">
+            </label>}
+            {activeTtsBackend && activeTtsBackend.voices.length > 0 && <label className="hidden h-8 items-center gap-1 border border-[var(--duties-border)] px-2 font-mono text-xs text-[var(--duties-secondary)] md:inline-flex" title="TTS 音色">
               <span>音色</span>
               <select
                 aria-label="TTS 音色"
-                className="max-w-24 bg-transparent text-[var(--duties-secondary)] outline-none"
-                onChange={(event) => setTtsVoicePreset(event.target.value as TtsVoicePreset)}
-                value={ttsVoicePreset}
+                className="max-w-28 bg-transparent text-[var(--duties-secondary)] outline-none"
+                onChange={(event) => setTtsVoice(event.target.value)}
+                value={ttsVoice}
               >
-                {Object.entries(TTS_VOICE_PRESET_DISPLAY).map(([value, label]) => (
-                  <option key={value} value={value}>{label}</option>
+                <option value="">默认（{activeTtsBackend.default_voice}）</option>
+                {activeTtsBackend.voices.map((voice) => (
+                  <option key={voice} value={voice}>{voice}</option>
                 ))}
               </select>
             </label>}

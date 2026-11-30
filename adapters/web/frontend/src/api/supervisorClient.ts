@@ -413,10 +413,9 @@ export async function synthesizeSpeech(params: {
   text: string;
   conversation_key?: string;
   voice?: string;
-  preset?: string;
-  backend?: 'mimo' | 'ryza_onnx';
-  model?: string;
-  response_format?: string;
+  instruction?: string;
+  backend?: string;
+  format?: string;
 }): Promise<{ ok: boolean; attachment: UploadedAttachment; attachments: UploadedAttachment[] }> {
   const resp = await apiFetch('/audio/synthesize', {
     timeoutMs: LONG_TIMEOUT_MS,
@@ -424,6 +423,27 @@ export async function synthesizeSpeech(params: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
+  return resp.json();
+}
+
+export interface TtsBackendInfo {
+  name: string;
+  max_chars: number;
+  formats: string[];
+  /** Empty = any voice name is accepted (e.g. mimo). */
+  voices: string[];
+  default_voice: string;
+  default_format: string;
+  instruction_max: number;
+}
+
+export interface TtsBackendsResponse {
+  default: string;
+  backends: TtsBackendInfo[];
+}
+
+export async function getTtsBackends(): Promise<TtsBackendsResponse> {
+  const resp = await apiFetch('/audio/tts/backends');
   return resp.json();
 }
 
@@ -886,7 +906,7 @@ export interface ChannelUpdate {
   copy_key_from?: string;
 }
 
-export interface MimoAudioConfigPublic {
+export interface AudioMimoConfig {
   base_url: string;
   api_key_present: boolean;
   api_key: string;
@@ -901,27 +921,37 @@ export interface MimoAudioConfigPublic {
   ffmpeg_path: string;
 }
 
-export type MimoAudioConfigUpdate = Partial<{
-  base_url: string;
-  api_key: string;
-  asr_path: string;
-  asr_model: string;
-  asr_language: string;
-  tts_path: string;
-  tts_model: string;
-  tts_voice: string;
-  tts_format: string;
-  timeout: string;
-  ffmpeg_path: string;
-}>;
+export interface AudioRyzaOnnxConfig {
+  package_dir: string;
+  device: string;
+  default_voice: string;
+  seed: number;
+  idle_unload_sec: number;
+  validate_hashes: boolean;
+}
 
-export async function getMimoAudioConfig(token: string): Promise<MimoAudioConfigPublic> {
-  const resp = await apiFetch('/config/mimo-audio', { headers: authHeaders(token) });
+/** data/config.yaml `audio` block; an unconfigured backend is null. */
+export interface AudioConfigPublic {
+  default: string;
+  mimo: AudioMimoConfig | null;
+  ryza_onnx: AudioRyzaOnnxConfig | null;
+}
+
+export interface AudioConfigUpdate {
+  default?: string;
+  mimo?: Partial<Omit<AudioMimoConfig, 'api_key_present'>>;
+  ryza_onnx?: Partial<AudioRyzaOnnxConfig>;
+  /** Backends to remove from the audio block. */
+  remove?: string[];
+}
+
+export async function getAudioConfig(token: string): Promise<AudioConfigPublic> {
+  const resp = await apiFetch('/config/audio', { headers: authHeaders(token) });
   return resp.json();
 }
 
-export async function updateMimoAudioConfig(token: string, data: MimoAudioConfigUpdate): Promise<MimoAudioConfigPublic> {
-  const resp = await apiFetch('/config/mimo-audio', {
+export async function updateAudioConfig(token: string, data: AudioConfigUpdate): Promise<AudioConfigPublic> {
+  const resp = await apiFetch('/config/audio', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
     body: JSON.stringify(data),

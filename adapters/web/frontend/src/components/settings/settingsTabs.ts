@@ -23,7 +23,7 @@ const GeneralSettingsPage = lazyNamed(() => import('./pages/GeneralSettingsPage'
 const ClientSettingsPage = lazyNamed(() => import('./pages/ClientSettingsPage'), 'ClientSettingsPage');
 const ModelSettingsPage = lazyNamed(loadModelPage, 'ModelSettingsPage');
 const ModelHeaderActions = lazyNamed(loadModelPage, 'ModelHeaderActions');
-const MimoAudioSettingsPage = lazyNamed(() => import('./pages/MimoAudioSettingsPage'), 'MimoAudioSettingsPage');
+const AudioSettingsPage = lazyNamed(() => import('./pages/AudioSettingsPage'), 'AudioSettingsPage');
 const UsageSettingsPage = lazyNamed(() => import('./pages/UsageSettingsPage'), 'UsageSettingsPage');
 const MonitorSettingsPage = lazyNamed(() => import('./pages/MonitorSettingsPage'), 'MonitorSettingsPage');
 const SystemSettingsPage = lazyNamed(() => import('./pages/SystemSettingsPage'), 'SystemSettingsPage');
@@ -81,7 +81,7 @@ export const settingsTabs: SettingsTabDefinition[] = ([
   // client preferences can be added without editing App.tsx or settings hosts.
   { id: 'client', section: 'system', label: '客户端', keywords: '自动审批 渲染 朗读 tts 浏览器', icon: 'display_settings', order: 1, Page: ClientSettingsPage },
   { id: 'model', section: 'chat', label: '模型', keywords: '渠道 channel provider 备用 fallback 视觉 角色 api key', icon: 'model_training', order: 2, Page: ModelSettingsPage, RightPanel: ModelSettingsRightPanel, HeaderActions: ModelHeaderActions },
-  { id: 'mimo-audio', section: 'chat', label: '语音', keywords: 'mimo tts 合成 转写 audio', icon: 'graphic_eq', order: 3, Page: MimoAudioSettingsPage },
+  { id: 'audio', section: 'chat', label: '语音', keywords: 'mimo ryza onnx tts asr 合成 转写 音色 audio voice', icon: 'graphic_eq', order: 3, Page: AudioSettingsPage },
   // [2026-06-02] Register the full P0/P1 settings surface requested by operators.
   // Why: system, approvals, agents, tools, skills, MCP, automation, and advanced raw
   // config are independent settings domains. How: add each page with a Material

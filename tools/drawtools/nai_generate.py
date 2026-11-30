@@ -67,14 +67,14 @@ if __name__ == "__main__":
     from cleanup import maybe_cleanup_novelai_attachments
     from plugins.draw.agent.config import find_preset, load_draw_settings, resolve_api_key, resolve_base_url, selected_preset
     from plugins.draw.backends import novelai
-    from plugins.draw.taglint import load_rules
+    from plugins.draw.taglint import active_rules
 
     args = json.loads(sys.stdin.read() or "{}")
     workspace_root = Path.cwd()
     settings = load_draw_settings(workspace_root)
     preset = find_preset(settings, str(args.get("preset") or args.get("preset_id") or "")) or selected_preset(settings)
     try:
-        compiled = novelai.compile_tool_args(args, preset=preset, settings=settings, rules=load_rules(workspace_root))
+        compiled = novelai.compile_tool_args(args, preset=preset, settings=settings, rules=active_rules(workspace_root, settings))
         image = asyncio.run(novelai.generate_image(
             compiled, api_key=resolve_api_key(settings, workspace_root), base_url=resolve_base_url(settings),
             workspace_root=workspace_root, settings=settings, filename=str(args.get("filename") or ""),

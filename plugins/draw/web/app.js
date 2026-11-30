@@ -63,6 +63,7 @@ loaders.api = async () => {
   $('a-sendeach').checked = p.send_each_image !== false;
   $('g-retry').value = g.retry_max_attempts ?? 5; $('g-wait').value = g.retry_wait_sec ?? 3; $('g-delay').value = g.request_delay_sec ?? 0;
   $('g-lretry').value = g.lock_retry_max_attempts ?? 8; $('g-lmin').value = g.lock_retry_wait_min_sec ?? 6; $('g-lmax').value = g.lock_retry_wait_max_sec ?? 8;
+  $('g-taglint').checked = g.taglint_enabled === true; $('g-taglint-file').textContent = s.taglint_rules_file || '无';
   $('s-enabled').checked = st.cleanup_enabled !== false; $('s-days').value = st.retention_days ?? 7; $('s-mb').value = st.max_total_mb ?? 2048; $('s-interval').value = st.cleanup_interval_sec ?? 3600;
 };
 $('a-reload').onclick = () => loaders.api().then(() => say('已重新加载')).catch(fail);
@@ -72,7 +73,8 @@ $('a-save').onclick = async () => {
     planner: { max_attempts: num('a-attempts', 3), max_custom_tool_calls: num('a-custom', 5),
                max_plan_images: num('a-maximg', 4), send_each_image: $('a-sendeach').checked },
     generation: { retry_max_attempts: num('g-retry', 5), retry_wait_sec: num('g-wait', 3), request_delay_sec: num('g-delay', 0),
-                  lock_retry_max_attempts: num('g-lretry', 8), lock_retry_wait_min_sec: num('g-lmin', 6), lock_retry_wait_max_sec: num('g-lmax', 8) },
+                  lock_retry_max_attempts: num('g-lretry', 8), lock_retry_wait_min_sec: num('g-lmin', 6), lock_retry_wait_max_sec: num('g-lmax', 8),
+                  taglint_enabled: $('g-taglint').checked },
     storage: { cleanup_enabled: $('s-enabled').checked, retention_days: num('s-days', 7), max_total_mb: num('s-mb', 2048), cleanup_interval_sec: num('s-interval', 3600) },
   };
   const key = $('a-key').value.trim(); if (key) patch.api.api_key = key;

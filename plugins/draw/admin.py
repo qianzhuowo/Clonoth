@@ -133,6 +133,8 @@ def get_settings_view(root: Path) -> dict[str, Any]:
     out["api"] = _mask(api)
     out["api_key_configured"] = configured
     out["is_private"] = raw_private
+    rules_file = drawtools_file(Path(root), "taglint.yaml")
+    out["taglint_rules_file"] = f"tools/drawtools/{rules_file.name}" if rules_file is not None else ""
     return out
 
 

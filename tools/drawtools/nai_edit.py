@@ -57,7 +57,7 @@ if __name__ == "__main__":
     from cleanup import maybe_cleanup_novelai_attachments
     from plugins.draw.agent.config import find_preset, load_draw_settings, resolve_api_key, resolve_base_url, selected_preset
     from plugins.draw.backends import novelai
-    from plugins.draw.taglint import load_rules
+    from plugins.draw.taglint import active_rules
 
     args = json.loads(sys.stdin.read() or "{}")
     workspace_root = Path.cwd()
@@ -69,7 +69,7 @@ if __name__ == "__main__":
             strength=args.get("strength"), noise=args.get("noise"), negative_prompt=args.get("negative_prompt") or "",
             preset=preset, settings=settings, workspace_root=workspace_root,
             api_key=resolve_api_key(settings, workspace_root), base_url=resolve_base_url(settings),
-            rules=load_rules(workspace_root), seed=args.get("seed"),
+            rules=active_rules(workspace_root, settings), seed=args.get("seed"),
         ))
     except novelai.NovelAIError as error:
         fail(error.message)

@@ -1,14 +1,18 @@
-# NovelAI tag 体检规则（plugins/draw/taglint.py）。
+# NovelAI 提示词自动整理规则（plugins/draw/taglint.py）。
+# 开关在 settings.yaml 的 generation.taglint_enabled（绘图面板 → API 配置 → 提示词自动整理），默认关闭；
+# 关闭时本文件不生效，提示词原样发给 NovelAI。
 # 用户规则写在 tools/drawtools/taglint.yaml（不入库）；没有该文件时用本模板。
 #
-# 内置机制（不用配置，始终生效）：
-#   - 含中日韩文字的 tag 删除；
+# 开启后的内置机制（不用配置）：
 #   - 同一段提示词（场景 / 每个角色）里重复的 tag 只留第一个；
 #   - 权重语法 n::tags:: 不合法时只记录，不改。
 # 带权重 / 括号语法的 tag（如 1.2::smile::、{long hair}）原样保留，不参与下面的规则。
 # 比较时不分大小写，下划线与空格等价。修正记录写进绘图记录（taglint 字段），不打断出图。
 #
 # 这里只放通用的 danbooru 写法问题；按画风或人设的规则请写在自己的 taglint.yaml 里。
+
+# 删除含中日韩文字的 tag。NovelAI V5 已支持中日韩提示词，默认不删；只用旧模型时可改为 true。
+drop_cjk: false
 
 # 互斥组：同一组 tag 只保留最先出现的那个。
 exclusive_groups:

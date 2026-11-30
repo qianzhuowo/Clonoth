@@ -1,15 +1,18 @@
-"""NovelAI tag 体检：提交出图前只做确定性修正，并把每处修正写成 findings。
+"""NovelAI 提示词自动整理（tag 体检）：提交出图前只做确定性修正，并把每处修正写成 findings。
 
-机制（不需要配置）：
-- 含中日韩文字的 tag 删除（NovelAI 不认，只会变成噪声）；
+开关：settings.yaml 的 ``generation.taglint_enabled``（绘图面板 → API 配置 → 提示词自动整理），默认关闭。
+关闭时 ``active_rules`` 返回 None，compile_task 不调用本模块，提示词逐字节不变、没有 findings。
+
+开启后的机制（不需要配置）：
 - 权重语法 ``n::tags::`` 不合法时只报告，不改；
 - 同一段提示词里重复的 tag 只留第一个（带权重 / 括号语法的 tag 不参与，原样保留）；
 数据（tools/drawtools/taglint.yaml，缺失时用 taglint.example.yaml，定位规则见 paths.py）：
+- ``drop_cjk``：删除含中日韩文字的 tag，默认 false（V5 已支持中日韩提示词）；
 - ``exclusive_groups``：互斥组，同组只保留最先出现的那个；
 - ``replacements``：替换表，值为 null 表示删除。
 
 唯一调用方是 backends/novelai.py 的 compile_task；findings 跟着编译结果进绘图记录，从不打断出图，
-也不回灌给规划模型。``lint`` / ``lint_text`` 是纯函数，``load_rules`` 只读文件。
+也不回灌给规划模型。``lint`` / ``lint_text`` 是纯函数，``load_rules`` / ``active_rules`` 只读文件。
 """
 from __future__ import annotations
 
@@ -42,6 +45,7 @@ _OPEN, _CLOSE = "({[", ")}]"
 class TagRules:
     exclusive_groups: tuple[frozenset[str], ...] = ()
     replacements: Mapping[str, str | None] = field(default_factory=dict)
+    drop_cjk: bool = False
 
 
 def tag_key(tag: str) -> str:
@@ -93,7 +97,7 @@ def lint(tags: list[str], rules: TagRules) -> tuple[list[str], list[dict[str, st
         tag = str(raw).strip()
         if not tag:
             continue
-        if _CJK.search(tag):
+        if rules.drop_cjk and _CJK.search(tag):
             findings.append(_finding(tag, "cjk", "删除"))
             continue
         if _SYNTAX.search(tag):
@@ -150,6 +154,9 @@ def parse_rules(data: Any) -> TagRules:
     repl_raw = data.get("replacements") or {}
     if not isinstance(groups_raw, list) or not isinstance(repl_raw, Mapping):
         raise ValueError("exclusive_groups 应为列表，replacements 应为映射")
+    drop_cjk = data.get("drop_cjk", False)
+    if not isinstance(drop_cjk, bool):
+        raise ValueError("drop_cjk 应为 true / false")
     groups: list[frozenset[str]] = []
     for group in groups_raw[:MAX_GROUPS]:
         if not isinstance(group, list):
@@ -164,7 +171,7 @@ def parse_rules(data: Any) -> TagRules:
             continue
         target = str(dst).strip() if dst is not None else ""
         replacements[key] = target[:MAX_TAG_CHARS] or None
-    return TagRules(exclusive_groups=tuple(groups), replacements=replacements)
+    return TagRules(exclusive_groups=tuple(groups), replacements=replacements, drop_cjk=drop_cjk)
 
 
 def load_rules(workspace_root: Path | str) -> TagRules:
@@ -177,3 +184,14 @@ def load_rules(workspace_root: Path | str) -> TagRules:
     except (OSError, ValueError, yaml.YAMLError) as exc:
         logger.warning("draw taglint: 规则文件 %s 无效，只做内置检查：%s", path, exc)
         return TagRules()
+
+
+def enabled(settings: Mapping[str, Any]) -> bool:
+    """开关的唯一来源：settings.yaml 的 generation.taglint_enabled（默认 false）。"""
+    generation = settings.get("generation") if isinstance(settings.get("generation"), Mapping) else {}
+    return generation.get("taglint_enabled") is True
+
+
+def active_rules(workspace_root: Path | str, settings: Mapping[str, Any]) -> TagRules | None:
+    """开关打开时返回规则，关闭时返回 None（compile_task 据此完全跳过整理）。"""
+    return load_rules(workspace_root) if enabled(settings) else None

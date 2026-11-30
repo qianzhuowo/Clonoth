@@ -16,6 +16,9 @@ api:
 #   lock_retry_max_attempts: 命中并发锁时的最大重试次数（默认 8）。
 #   lock_retry_wait_min_sec: 每次重试前的随机等待秒数下限（默认 6）。
 #   lock_retry_wait_max_sec: 每次重试前的随机等待秒数上限（默认 8）；每次在 [min, max] 区间内随机取值，不递增。
+#
+# 【提示词自动整理】taglint_enabled: 默认 false，提示词原样发给 NovelAI。开启后出图前按 tools/drawtools/taglint.yaml
+#   （缺失时用 taglint.example.yaml）去重、处理互斥组与替换表，修正记录写进绘图记录。面板：API 配置 → 提示词自动整理。
 generation:
   request_delay_sec: 0
   retry_wait_sec: 3
@@ -24,6 +27,7 @@ generation:
   lock_retry_max_attempts: 8
   lock_retry_wait_min_sec: 6
   lock_retry_wait_max_sec: 8
+  taglint_enabled: false
 # 附件清理设置。清理对象：data/attachments/novelai 下的生成图。
 # retention_days: 删除超过 N 天的旧图。
 # max_total_mb: 若目录总容量超过该值，按修改时间从旧到新继续删除，直到低于上限。

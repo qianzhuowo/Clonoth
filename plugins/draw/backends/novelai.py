@@ -367,16 +367,18 @@ def build_request_body(*, scene: str, character_prompts: Sequence[Mapping[str, A
 def compile_task(task: Mapping[str, Any], *, preset: Mapping[str, Any], known_characters: Sequence[Mapping[str, Any]] | None,
                  seed: Any = None, override_size: Any = None, rules: TagRules | None = None) -> dict[str, Any]:
     """单张图：场景计划任务 + 预设 → {payload, prompt, negative_prompt, character_prompts, seed, width, height, title,
-    orientation, taglint}。正向提示词（场景、每个角色）在这里过 tag 体检，findings 记入 taglint，不打断出图。"""
-    rules = rules or TagRules()
+    orientation, taglint}。rules 为 None（提示词自动整理关闭，默认）时提示词原样使用；否则正向提示词
+    （场景、每个角色）在这里过 tag 体检，findings 记入 taglint，不打断出图。"""
     findings: list[dict[str, str]] = []
     character_prompts = assemble_character_prompts(task.get("chars") or [], known_characters)
-    scene, scene_findings = lint_text(join_tags(preset.get("positive_prefix"), task.get("scene"), task.get("post_prompt")), rules)
-    findings.extend({"field": "scene", **f} for f in scene_findings)
-    for i, character in enumerate(character_prompts):
-        character["prompt"], char_findings = lint_text(character["prompt"], rules)
-        label = f"character:{character.get('name') or i + 1}"
-        findings.extend({"field": label, **f} for f in char_findings)
+    scene = join_tags(preset.get("positive_prefix"), task.get("scene"), task.get("post_prompt"))
+    if rules is not None:
+        scene, scene_findings = lint_text(scene, rules)
+        findings.extend({"field": "scene", **f} for f in scene_findings)
+        for i, character in enumerate(character_prompts):
+            character["prompt"], char_findings = lint_text(character["prompt"], rules)
+            label = f"character:{character.get('name') or i + 1}"
+            findings.extend({"field": label, **f} for f in char_findings)
     negative = str(preset.get("negative_prefix") or "").strip()
     # 画幅：调用方传了 auto 或标准尺寸就用它，否则按预设自己的 override_size。
     size_mode = str(override_size or "").strip().lower()

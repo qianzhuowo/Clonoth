@@ -93,6 +93,11 @@
           <label class="f">lock_retry_wait_max_sec<input type="number" id="g-lmax" min="0" step="0.5"></label>
         </div>
       </div>
+      <div class="card"><h3>提示词自动整理 <span class="hint">默认关闭：提示词原样发给 NovelAI。开启后出图前按规则去重、处理互斥组与替换表，修正记录写进绘图记录</span></h3>
+        <div class="form narrow">
+          <label class="f row"><input type="checkbox" id="g-taglint"> 启用（规则文件：<span id="g-taglint-file"></span>）</label>
+        </div>
+      </div>
       <div class="card"><h3>存储清理</h3>
         <div class="form narrow">
           <label class="f row"><input type="checkbox" id="s-enabled"> 自动清理</label>

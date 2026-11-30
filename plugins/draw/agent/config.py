@@ -20,7 +20,7 @@ from .. import characters as character_rules
 from ..paths import drawtools_file
 from ..planner.profile import PlannerProfile, novelai_profile_for_model
 from ..presets import DEFAULT_PRESET, clean_preset, is_v5_model
-from ..taglint import TagRules, load_rules
+from ..taglint import TagRules, active_rules
 from .llm import current_preset, normalize_agent_settings
 
 logger = logging.getLogger(__name__)
@@ -28,7 +28,8 @@ logger = logging.getLogger(__name__)
 # 与 tools/drawtools/common.py 的 DEFAULT_SETTINGS 同义；预设默认值 DEFAULT_PRESET 在 plugins/draw/presets.py。
 DEFAULT_SETTINGS: dict[str, Any] = {
     "api": {"base_url": "https://image.novelai.net", "api_key_env": "NOVELAI_API_KEY", "api_key": "", "timeout_sec": 130},
-    "generation": {"request_delay_sec": 0, "retry_wait_sec": 3, "retry_max_attempts": 5, "lock_timeout_sec": 3600},
+    "generation": {"request_delay_sec": 0, "retry_wait_sec": 3, "retry_max_attempts": 5, "lock_timeout_sec": 3600,
+                   "taglint_enabled": False},
     "storage": {"cleanup_enabled": True, "retention_days": 7, "max_total_mb": 2048, "cleanup_interval_sec": 3600},
     "params": {
         "selected_preset_id": "default-v45-full",
@@ -199,7 +200,8 @@ class PlannerConfig:
     characters: list[dict[str, Any]] = field(default_factory=list)
     workspace_root: Path | None = None
     agent: dict[str, Any] = field(default_factory=dict)
-    taglint: TagRules = field(default_factory=TagRules)
+    # 提示词自动整理的规则；None = 开关关闭（默认），提示词原样使用
+    taglint: TagRules | None = None
 
     @property
     def agent_preset(self) -> dict[str, Any]:
@@ -236,5 +238,5 @@ def load_planner_config(workspace_root: Path | str) -> PlannerConfig:
         characters=load_characters(root),
         workspace_root=root,
         agent=dict(settings["agent"]),
-        taglint=load_rules(root),
+        taglint=active_rules(root, settings),
     )

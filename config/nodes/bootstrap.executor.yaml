@@ -2,6 +2,8 @@ id: bootstrap.executor
 type: ai
 name: "执行节点"
 description: "执行型 AI 节点。负责多步推理、调用工具，并产出可供调用方继续处理的结果。"
+# 只由调用方节点委派：不能作为会话入口（switch_node / 入站指定入口都会被拒绝）。
+switchable: false
 delegate_targets:
   - bootstrap.cmd_reviewer
 tool_access:

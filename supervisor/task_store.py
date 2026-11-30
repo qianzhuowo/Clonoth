@@ -305,7 +305,7 @@ class TaskStoreMixin:
             session_info
             and not session_info.entry_node_id
             and not payload.get("dispatch_origin")
-            and self._is_switchable_entry_node(entry_node)
+            and not self.entry_node_error(entry_node)
         ):
             # Why: newly-created sessions may not yet know their frontend-selected
             # entry node. How: once an inbound is actually routed, copy the node

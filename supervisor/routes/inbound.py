@@ -24,6 +24,13 @@ async def inbound(
     msg: InboundMessageIn,
     st: SupervisorState = Depends(get_state),
 ) -> InboundMessageOut:
+    # 外部指定入口节点时按与 switch_node 同一条规则校验，不合规就拒绝（不建会话、不改用默认）。
+    # 委派消息（dispatch_origin）由调用方精确指定子节点，不受此限。
+    entry_node = str(msg.entry_node_id or "").strip()
+    if entry_node and not msg.dispatch_origin:
+        entry_error = st.entry_node_error(entry_node)
+        if entry_error:
+            raise HTTPException(status_code=400, detail=entry_error)
     direct_session_id = str(msg.session_id or "").strip()
     if direct_session_id:
         # [AutoC 2026-06-18] Direct session inbound is reserved for authenticated

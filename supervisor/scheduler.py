@@ -225,6 +225,12 @@ class SchedulerThread:
 
     def _inject_inbound(self, sid: str, text: str, conv_key: str, entry_node_id: str = "", attachments: list | None = None) -> None:
         """共用的 inbound 注入逻辑。"""
+        if entry_node_id:
+            entry_error = self._state.entry_node_error(entry_node_id)
+            if entry_error:
+                # 与 /v1/inbound 同一条规则：配置的入口不合规就不注入，不改用默认入口。
+                log.error(f"[scheduler] rejected {sid}: {entry_error}")
+                return
         msg_id = f"scheduler:{sid}:{uuid.uuid4()}"
         if ":" in conv_key:
             channel = conv_key.split(":", 1)[0]

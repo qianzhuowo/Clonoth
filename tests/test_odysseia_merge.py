@@ -144,9 +144,10 @@ def test_switchability_uses_metadata_not_private_node_names(tmp_path):
     (nodes / "blocked.yaml").write_text("id: blocked\nswitchable: false\n", encoding="utf-8")
     (nodes / "mini.yaml").write_text("id: mini\nswitchable: true\n", encoding="utf-8")
     state = SimpleNamespace(workspace_root=tmp_path)
-    assert not SupervisorState._is_switchable_entry_node(state, "system.internal")
-    assert not SupervisorState._is_switchable_entry_node(state, "blocked")
-    assert SupervisorState._is_switchable_entry_node(state, "mini")
+    assert "system node" in SupervisorState.entry_node_error(state, "system.internal")
+    assert "switchable: false" in SupervisorState.entry_node_error(state, "blocked")
+    assert "not found" in SupervisorState.entry_node_error(state, "missing")
+    assert SupervisorState.entry_node_error(state, "mini") == ""
 
 
 def test_bounded_line_reader_skips_long_tail_and_keeps_next_line():

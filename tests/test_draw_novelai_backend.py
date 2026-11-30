@@ -88,6 +88,26 @@ def test_compile_task_size_and_seed_follow_the_preset():
     assert run(task={**task, "seed": None})[2] == 123
 
 
+def test_tool_args_compile_through_compile_task_without_positive_prefix():
+    """nai_generate 工具参数：prompt 原样、负向缺省用预设、宽高 width/height > size_label、参数覆盖生效。"""
+    settings = {"params": {"size_options": {"横图": {"width": 1280, "height": 768}}}}
+    args = {"prompt": "1girl, garden", "size_label": "横图", "steps": 20, "seed": 9,
+            "character_prompts": [{"prompt": "red hair", "uc": "hat", "center": {"x": 0.2, "y": 0.5}}]}
+    compiled = nai.compile_tool_args(args, preset=PRESET, settings=settings)
+    params = compiled["payload"]["parameters"]
+    assert compiled["prompt"] == "1girl, garden" and compiled["negative_prompt"] == "lowres"
+    assert (params["width"], params["height"], params["steps"], params["seed"]) == (1280, 768, 20, 9)
+    assert compiled["size_label"] == "横图"
+    assert params["characterPrompts"][0]["prompt"] == "red hair" and params["use_coords"] is True
+    explicit = nai.compile_tool_args({**args, "width": 832, "height": 1216, "negative_prompt": "bad"},
+                                     preset=PRESET, settings=settings)
+    assert (explicit["width"], explicit["height"], explicit["negative_prompt"]) == (832, 1216, "bad")
+    # V5 模型同样走 compile_task 的 V5 分支（旧工具只会发 V4 请求体）
+    assert nai.compile_tool_args({**args, "model": "nai-diffusion-5-full"}, preset=PRESET, settings=settings)["transport"] == "v5"
+    with pytest.raises(nai.NovelAIError):
+        nai.compile_tool_args({"prompt": " "}, preset=PRESET, settings=settings)
+
+
 def test_compile_task_v3_merges_prompts():
     preset = {**PRESET, "params": {**PRESET["params"], "model": "nai-diffusion-3"}}
     task = {"index": 1, "orientation": "portrait", "scene": "street",

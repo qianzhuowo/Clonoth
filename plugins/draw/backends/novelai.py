@@ -1,5 +1,7 @@
-"""NovelAI 后端（移植自 LWB providers/novelai/compiler.js + shared/character-prompts.js；
-请求执行复刻 tools/drawtools/nai_generate.py 的 curl / 重试 / 并发锁 / 落盘规则）。
+"""NovelAI 后端：请求编译与执行的唯一实现（编译移植自 LWB providers/novelai/compiler.js + shared/character-prompts.js）。
+
+调用方：绘图 agent（plugins/draw/agent/entry.py）、管理面板快速测试（admin.quick_test）、
+nai_generate 工具（tools/drawtools/nai_generate.py 只做参数读取与输出，经 compile_tool_args 进入 compile_task）。
 
 编译（纯函数）：
 - 角色提示词 = type → danbooru → appear → costume → action → interact；已录入角色用库里的
@@ -389,6 +391,57 @@ def compile_task(task: Mapping[str, Any], *, preset: Mapping[str, Any], known_ch
     }
 
 
+# nai_generate 工具允许直接覆盖的底层参数（其余走 params 对象）。
+_TOOL_VALUE_PARAMS = ("model", "sampler", "scheduler", "steps", "scale", "ucPreset", "cfg_rescale")
+_TOOL_BOOL_PARAMS = ("qualityToggle", "autoSmea", "variety_boost", "sm", "sm_dyn", "decrisper")
+SIZE_LABELS = {"横图": (1216, 832), "竖图": (832, 1216), "方图": (1024, 1024)}
+
+
+def _size_label(label: Any, settings: Mapping[str, Any]) -> tuple[str, int, int]:
+    name = str(label or "").strip()
+    if name not in SIZE_LABELS:
+        name = "竖图"
+    params = settings.get("params") if isinstance(settings.get("params"), Mapping) else {}
+    options = params.get("size_options") if isinstance(params.get("size_options"), Mapping) else {}
+    opt = options.get(name) if isinstance(options.get(name), Mapping) else {}
+    width, height = SIZE_LABELS[name]
+    return name, int(opt.get("width") or width), int(opt.get("height") or height)
+
+
+def compile_tool_args(args: Mapping[str, Any], *, preset: Mapping[str, Any], settings: Mapping[str, Any]) -> dict[str, Any]:
+    """nai_generate 工具参数 → compile_task。
+
+    prompt 原样作场景（调用方自己拼好，不再加预设正向前缀）；negative_prompt 缺省用预设负向前缀；
+    character_prompts 的每项 prompt/uc/center 作为未录入角色；宽高：width/height > params > size_label。
+    """
+    prompt = str(args.get("prompt") or "").strip()
+    if not prompt:
+        raise NovelAIError("prompt is required", code="PROMPT_MISSING")
+    params = dict(preset.get("params") or {})
+    if isinstance(args.get("params"), Mapping):
+        params.update(args["params"])
+    for key in _TOOL_VALUE_PARAMS:
+        if args.get(key) is not None:
+            params[key] = args[key]
+    for key in _TOOL_BOOL_PARAMS:
+        if key in args:
+            params[key] = bool(args[key])
+    label, width, height = _size_label(args.get("size_label"), settings)
+    params["width"] = int(args.get("width") or params.get("width") or width)
+    params["height"] = int(args.get("height") or params.get("height") or height)
+    raw_chars = args.get("character_prompts") if isinstance(args.get("character_prompts"), list) else []
+    chars = [{"appear": str(c.get("prompt") or "").strip(), "uc": str(c.get("uc") or "").strip(), "center": c.get("center")}
+             for c in raw_chars if isinstance(c, Mapping)]
+    negative = str(args.get("negative_prompt") or preset.get("negative_prefix") or "").strip()
+    compiled = compile_task(
+        {"scene": prompt, "chars": chars},
+        preset={"positive_prefix": "", "negative_prefix": negative, "override_size": "default", "params": params},
+        known_characters=None, seed=args.get("seed"),
+    )
+    compiled["size_label"] = label
+    return compiled
+
+
 # ---- execution ----
 
 def _curl_command() -> list[str]:
@@ -409,9 +462,17 @@ def _is_concurrent_lock(code: str, body: str) -> bool:
     return code == "429" and "concurrent generation is locked" in (body or "").lower()
 
 
-def output_filename(prompt: str, seed: int) -> str:
-    digest = hashlib.md5(f"{prompt}:{seed}".encode("utf-8")).hexdigest()[:10]
-    return f"nai_{digest}_{uuid.uuid4().hex[:6]}.png"
+def output_filename(prompt: str, seed: int, requested: Any = "") -> str:
+    """落盘文件名。requested（工具参数 filename）只取 basename 并去掉非法字符，防止 ../ 逃出输出目录；
+    为空时按 nai_<md5前10>_<uuid前6>.png 生成。"""
+    name = Path(str(requested or "").strip().replace("\\", "/")).name
+    name = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._")
+    if not name or name.lower() == "png":
+        digest = hashlib.md5(f"{prompt}:{seed}".encode("utf-8")).hexdigest()[:10]
+        return f"nai_{digest}_{uuid.uuid4().hex[:6]}.png"
+    if not name.lower().endswith(".png"):
+        name += ".png"
+    return name[-120:]
 
 
 def _acquire_lock(lock_path: Path, timeout_sec: float) -> int:
@@ -576,12 +637,12 @@ def _generate_sync(payload: Mapping[str, Any], *, api_key: str, base_url: str, w
 
 
 async def generate_image(compiled: Mapping[str, Any], *, api_key: str, base_url: str, workspace_root: Path,
-                         settings: Mapping[str, Any]) -> dict[str, Any]:
+                         settings: Mapping[str, Any], filename: str = "") -> dict[str, Any]:
     """执行一张已编译的请求；返回 {path, attachment, seed, width, height, prompt, negative_prompt, model, title}。"""
     if not api_key:
         raise NovelAIError("NovelAI API key is missing. Set NOVELAI_API_KEY or tools/drawtools/settings.yaml api.api_key",
                            code="API_KEY_MISSING")
-    filename = output_filename(str(compiled.get("prompt") or ""), int(compiled.get("seed") or 0))
+    filename = output_filename(str(compiled.get("prompt") or ""), int(compiled.get("seed") or 0), filename)
     saved = await asyncio.to_thread(
         _generate_sync, compiled["payload"], api_key=api_key, base_url=base_url or "https://image.novelai.net",
         workspace_root=Path(workspace_root), settings=settings, filename=filename,

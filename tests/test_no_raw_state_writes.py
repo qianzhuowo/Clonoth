@@ -25,7 +25,6 @@ ALLOWED: dict[tuple[str, str], str] = {
     # Generated image bytes under a unique name.
     ("tools/gpt_image_2.py", "open-w"): "unique image attachment",
     # Per-request payload temp files for the NovelAI client, unique name, deleted after use.
-    ("tools/drawtools/nai_generate.py", "write_text"): "unique request payload temp file",
     ("plugins/draw/backends/novelai.py", "write_text"): "unique request payload temp file",
     # Cleanup throttle timestamp; an unreadable value only triggers one extra cleanup.
     ("tools/drawtools/cleanup.py", "write_text"): "throttle marker, corruption harmless",

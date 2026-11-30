@@ -14,6 +14,8 @@ from typing import Any
 
 import pytest
 
+from clonoth_qq_behavior import QQBehavior
+
 from _onebot_runtime import load_runtime as _load_runtime
 
 from clonoth_sdk.event_router import EventRouter  # noqa: E402
@@ -174,7 +176,6 @@ def test_search_in_progress_tracks_start_and_result(
 
 def test_still_running_notice_is_capped(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     runtime = _load_runtime(monkeypatch, tmp_path)
-    monkeypatch.setattr(runtime.state, "_SEARCH_PROGRESS_STILL_RUNNING_MAX_COUNT", 3)
     sent: list[str] = []
 
     async def fake_send(bot, target, message, **kwargs):
@@ -188,14 +189,16 @@ def test_still_running_notice_is_capped(monkeypatch: pytest.MonkeyPatch, tmp_pat
     platform_data: dict[str, Any] = {}
     target = {"type": "group", "group_id": 1, "conversation_key": "qq_group:1"}
 
+    notices = QQBehavior().notices
+
     async def drive(rounds: int) -> None:
         for _ in range(rounds):
-            await runtime.send._maybe_send_search_progress_notice(object(), target, platform_data)
+            await runtime.send._maybe_send_search_progress_notice(object(), target, platform_data, notices)
             clock["now"] += 21.0
 
     asyncio.run(drive(12))
-    assert sent[0] == runtime.state._SEARCH_PROGRESS_FIRST_NOTICE
-    assert sent.count(runtime.state._SEARCH_PROGRESS_STILL_RUNNING_NOTICE) == 3
+    assert sent[0] == notices.search_first
+    assert sent.count(notices.search_still) == notices.search_max == 3
     assert len(sent) == 4
 
 
@@ -205,7 +208,7 @@ def test_update_progress_only_notifies_while_search_running(
     runtime = _load_runtime(monkeypatch, tmp_path)
     notices: list[int] = []
 
-    async def fake_notice(bot, target, platform_data):
+    async def fake_notice(bot, target, platform_data, _notices):
         notices.append(1)
 
     async def fake_switch(bot, event, platform_data, stage):
@@ -353,7 +356,7 @@ def test_qq_dead_letter_callback_sends_single_notice_and_clears_reacts(
     ))
     assert len(sent) == 1
     assert sent[0][0]["group_id"] == 100000001
-    assert sent[0][1] == runtime.state._DELIVERY_DEAD_LETTER_NOTICE
+    assert sent[0][1] == QQBehavior().notices.dead_letter
     assert cleared == [trigger.platform_data["event"]]
 
     # 中间回复死信：不提示。
@@ -404,6 +407,7 @@ def test_split_text_sends_text_first_then_emoji_and_emoji_failure_is_not_fatal(
     target = {"type": "group", "group_id": 1, "reply_message_id": 9, "reply_sender_id": 10001}
     ok = asyncio.run(runtime.send._send_split_text(
         object(), target, "任意文本", send_context=DeliveryContext(event_id="evt", idempotency_key="id"),
+        cfg=QQBehavior(),
     ))
 
     assert ok is True
@@ -440,7 +444,7 @@ def test_split_text_text_failure_still_propagates(
     monkeypatch.setattr(runtime.send.asyncio, "sleep", _no_sleep)
 
     with pytest.raises(runtime.send.ActionFailed):
-        asyncio.run(runtime.send._send_split_text(object(), {"type": "group", "group_id": 1}, "x"))
+        asyncio.run(runtime.send._send_split_text(object(), {"type": "group", "group_id": 1}, "x", cfg=QQBehavior()))
     # 正文失败即中止，不再继续发表情。
     assert len(sent) == 1
 
@@ -460,7 +464,7 @@ def test_split_text_emoji_only_part_failure_propagates(
     monkeypatch.setattr(runtime.send.asyncio, "sleep", _no_sleep)
 
     with pytest.raises(runtime.send.ActionFailed):
-        asyncio.run(runtime.send._send_split_text(object(), {"type": "group", "group_id": 1}, "x"))
+        asyncio.run(runtime.send._send_split_text(object(), {"type": "group", "group_id": 1}, "x", cfg=QQBehavior()))
 
 
 def test_ordered_text_and_image_segments_helper(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -530,7 +534,7 @@ def test_split_text_emoji_url_first_then_base64_fallback(
     monkeypatch.setattr(runtime.send, "_send_qq_message", fake_send)
     monkeypatch.setattr(runtime.send.asyncio, "sleep", _no_sleep)
 
-    ok = asyncio.run(runtime.send._send_split_text(object(), {"type": "group", "group_id": 1}, "x"))
+    ok = asyncio.run(runtime.send._send_split_text(object(), {"type": "group", "group_id": 1}, "x", cfg=QQBehavior()))
 
     assert ok is True
     # 正文 -> URL 直发失败 -> base64 重发成功；只在失败后才下载。
@@ -568,7 +572,7 @@ def test_split_text_emoji_temp_enoent_alerts_and_skips_base64(
     monkeypatch.setattr(runtime.send.asyncio, "sleep", _no_sleep)
 
     with caplog.at_level("ERROR"):
-        ok = asyncio.run(runtime.send._send_split_text(object(), {"type": "group", "group_id": 1}, "x"))
+        ok = asyncio.run(runtime.send._send_split_text(object(), {"type": "group", "group_id": 1}, "x", cfg=QQBehavior()))
 
     assert ok is True
     assert len(sent) == 2

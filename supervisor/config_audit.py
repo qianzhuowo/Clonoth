@@ -45,7 +45,7 @@ MASK = "***"
 
 # 键名任一段像密钥（前后不能紧跟字母，所以 max_tokens、tokenizer 不算）
 _SECRET_KEY_RE = re.compile(
-    r"(?<![a-z])(api_?key|apikey|token|secret|password|passwd|authorization|cookie|private(_?key)?)(?![a-z])", re.I,
+    r"(?<![a-z])(api_?key|apikey|token|secret|password|passwd|authorization|cookie|private_?key)(?![a-z])", re.I,
 )
 _SECRET_PREFIX_RE = re.compile(r"^(sk|rk|pk|ak|ghp|gho|ghs|xox[abps]|AIza)[-_][A-Za-z0-9_\-]{8,}|^AIza[0-9A-Za-z_\-]{20,}")
 _RANDOM_RE = re.compile(r"^[A-Za-z0-9+/=_\-.]{32,}$")

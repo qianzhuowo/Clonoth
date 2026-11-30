@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from clonoth_qq_behavior import QQBehavior
+
 pytest.importorskip("nonebot")
 
 _PKG_DIR = Path(__file__).resolve().parents[1] / "adapters" / "onebot"
@@ -55,7 +57,7 @@ def test_bot_reply_history_shows_sticker_record(monkeypatch, marker):
     from collections import defaultdict, deque
     monkeypatch.setattr(state, "_group_history", defaultdict(lambda: deque(maxlen=20)))
     monkeypatch.setattr(state, "_group_content_records", defaultdict(lambda: deque(maxlen=20)))
-    history._record_bot_reply(8888889, f"来啦~ {marker}")
+    history._record_bot_reply(8888889, f"来啦~ {marker}", QQBehavior())
     line = state._group_history[8888889][-1]
     assert line.endswith("Bot: 来啦~ [表情包: 小助手打招呼]")
     # The history form is a record, not a send instruction.

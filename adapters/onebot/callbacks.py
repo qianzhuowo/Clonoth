@@ -18,7 +18,7 @@ from typing import List
 from typing import Optional
 import time
 
-from . import approval, commands, message_parse, send, state, voice
+from . import approval, behavior, commands, message_parse, send, state, voice
 
 logger = logging.getLogger("nonebot.plugin.clonoth_agent")
 
@@ -213,6 +213,7 @@ class TangQiuCallbacks:
                 text,
                 source_attachments=source_attachments,
                 send_context=send_context,
+                cfg=behavior.current(),
             ):
                 conv_key = target.get("conversation_key")
                 if conv_key:
@@ -286,7 +287,7 @@ class TangQiuCallbacks:
             # [2026-09-17] 只在搜索真正进行中（已开始执行、尚无结果行）才发可见提示；
             # 搜索结束后即使任务仍在运行（生成回复/投递中）也不再刷“还在搜索中”。
             if target and send._search_in_progress(state.progress_records):
-                await send._maybe_send_search_progress_notice(bot, target, platform_data)
+                await send._maybe_send_search_progress_notice(bot, target, platform_data, behavior.current().notices)
             return
         if state.stream_parts:
             await send._switch_react_stage(bot, event, platform_data, "thinking")
@@ -340,7 +341,7 @@ class TangQiuCallbacks:
         context = commands._request_send_context("dead-letter-notice", str(notice_identity), conv_key)
         try:
             await send._send_qq_message(
-                bot, target, state._DELIVERY_DEAD_LETTER_NOTICE,
+                bot, target, behavior.current().notices.dead_letter,
                 send_context=context,
                 content_identity=f"dead-letter:{notice_identity}",
             )

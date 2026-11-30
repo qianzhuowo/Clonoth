@@ -8,9 +8,9 @@ from .config import GROUP_HISTORY_MAX
 from .config import ONEBOT_IDEMPOTENCY_MAX_ITEMS
 from .config import ONEBOT_IDEMPOTENCY_SENT_TTL_SECONDS
 from .config import ONEBOT_IDEMPOTENCY_STORE_FILE
-from .config import QQ_MESSAGE_LIMIT
 from .config import RECENT_IMAGE_MAX_ITEMS
 from .send_contract import TwoPhaseIdempotencyStore
+from clonoth_qq_behavior import QQBehavior
 from clonoth_sdk import ClonothClient
 from clonoth_sdk import EventRouter
 from clonoth_sdk import SessionState
@@ -65,9 +65,6 @@ _SPLIT_SIGNAL = "[SPLIT]"
 
 
 _HISTORY_MAX_LEN = GROUP_HISTORY_MAX
-
-
-_QQ_MESSAGE_LIMIT = QQ_MESSAGE_LIMIT
 
 
 _FORWARD_MSG_MAX_DEPTH = FORWARD_MSG_MAX_DEPTH
@@ -138,27 +135,6 @@ _REACT_STAGE_ORDER = {
 
 
 _REACT_CLEANUP_EMOJIS = tuple(_REACT_STAGE_EMOJIS.values())
-
-
-_SEARCH_PROGRESS_FIRST_NOTICE = "已收到联网搜索请求，正在检索网页资料，可能需要几秒钟……"
-
-
-_SEARCH_PROGRESS_STILL_RUNNING_NOTICE = "还在联网搜索中，我会拿到结果后马上整理回复。"
-
-
-_SEARCH_PROGRESS_STILL_RUNNING_INTERVAL_SEC = 20.0
-
-
-# [2026-09-17] “还在联网搜索中”最多发几条。日志证实投递失败后 trigger 挂到 10 分钟
-# 超时才被清理，期间每 20 秒刷一条共 27 条；这里硬限上限，避免刷屏。
-_SEARCH_PROGRESS_STILL_RUNNING_MAX_COUNT = int(
-    os.environ.get("ONEBOT_SEARCH_PROGRESS_MAX_STILL_NOTICES", "3") or "3"
-)
-
-
-# [2026-09-17] 最终回复进死信（QQ 侧未确认送达且不可重试）时给用户的一句提示。
-# 措辞兼顾“其实已送达”的歧义超时场景，不断言一定没发出去。
-_DELIVERY_DEAD_LETTER_NOTICE = "刚才的回复 QQ 侧没有确认送达。如果你没收到，发送 /重发 可重新投递（若其实已送达会重复一条）。"
 
 
 # [2026-07-22] 图片 sendMsg 超时后，延迟多久再用 base64:// 补发一次。
@@ -262,6 +238,7 @@ class QueuedInbound:
     is_dm: bool
     platform_updates: Dict[str, Any]
     user_text: str
+    behavior: QQBehavior
     entry_node_id: str = ""
 
 

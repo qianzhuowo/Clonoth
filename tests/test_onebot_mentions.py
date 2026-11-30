@@ -6,6 +6,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from clonoth_qq_behavior import QQBehavior
+
 from _onebot_runtime import load_runtime as _load_runtime
 
 
@@ -46,7 +48,7 @@ def test_group_reply_mentions_sender_once(monkeypatch, tmp_path, segments, expec
 
     monkeypatch.setattr(runtime.send, "_send_qq_message", send)
     target = {"type": "group", "group_id": 1, "reply_message_id": 42, "reply_sender_id": 123}
-    assert asyncio.run(runtime.send._send_split_text(bot, target, "test"))
+    assert asyncio.run(runtime.send._send_split_text(bot, target, "test", cfg=QQBehavior()))
     mentions = [str(seg.data["qq"]) for msg in bot.sent for seg in msg if seg.type == "at"]
     assert mentions == expected_mentions
     assert bot.sent[0][0].type == "reply"
@@ -76,6 +78,6 @@ def test_private_reply_does_not_add_group_mention(monkeypatch, tmp_path):
     send = AsyncMock(return_value="100")
     monkeypatch.setattr(runtime.send, "_send_qq_message", send)
     target = {"type": "private", "user_id": 123, "reply_message_id": 42, "reply_sender_id": 123}
-    assert asyncio.run(runtime.send._send_split_text(object(), target, "test"))
+    assert asyncio.run(runtime.send._send_split_text(object(), target, "test", cfg=QQBehavior()))
     message = send.call_args.args[2]
     assert [s.type for s in message] == ["reply", "text"]

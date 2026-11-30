@@ -4,19 +4,14 @@ from __future__ import annotations
 import logging
 from .attachment_policy import is_outbound_or_self_event
 from .attachment_policy import source_attachments_from_merged
-from .config import AUTO_LIKE_TIMES
-from .config import ENABLE_AUTO_LIKE
-from .config import ENABLE_PREEMPT
 from .config import ENABLE_QQ_QUEUE
-from .config import ENABLE_REACTIONS
 from .config import ENTRY_NODE_ID
-from .config import GROUP_TRIGGER
 from .config import ONEBOT_STATE_FILE
 from .config import QQ_QUEUE_INTERVAL
 from .config import QQ_QUEUE_REPLY_TIMEOUT
 from .config import QQ_QUEUE_WAIT_FOR_REPLY
-from .config import TRIGGER_PREFIXES
 from clonoth_fs import atomic_write_json
+from clonoth_qq_behavior import QQBehavior
 from clonoth_sdk import TriggerInfo
 from nonebot.adapters.onebot.v11 import Bot
 from nonebot.adapters.onebot.v11 import Event
@@ -32,7 +27,7 @@ import datetime as dt
 import json
 import time
 
-from . import access, history, message_parse, state
+from . import access, behavior, history, message_parse, state
 
 logger = logging.getLogger("nonebot.plugin.clonoth_agent")
 
@@ -63,7 +58,7 @@ async def _agent_group_rule(bot: Bot, event: Event) -> bool:
     if not access.is_group_allowed(int(event.group_id)):
         return False
     text = message_parse.message_to_text(event.get_message(), state.at_name, getattr(bot, "self_id", None)).strip()
-    return _group_should_trigger(event, bot, text)
+    return _group_should_trigger(event, bot, text, behavior.current())
 
 
 async def _private_message_rule(bot: Bot, event: Event) -> bool:
@@ -215,32 +210,32 @@ def _event_mentions_bot(event: GroupMessageEvent, bot: Bot) -> bool:
     return _raw_message_mentions_bot(getattr(event, "raw_message", ""), bot_ids)
 
 
-def _group_should_trigger(event: GroupMessageEvent, bot: Bot, text: str) -> bool:
-    mode = (GROUP_TRIGGER or "mention_only").lower()
-    if mode in {"all", "always"}:
+def _group_should_trigger(event: GroupMessageEvent, bot: Bot, text: str, cfg: QQBehavior) -> bool:
+    mode = cfg.group_trigger
+    if mode == "all":
         return True
     mentions_bot = _event_mentions_bot(event, bot)
-    if mode in {"prefix", "prefix_or_mention", "mention_or_prefix"}:
-        return mentions_bot or any((text or "").strip().startswith(prefix) for prefix in TRIGGER_PREFIXES)
+    if mode == "prefix":
+        return mentions_bot or any((text or "").strip().startswith(prefix) for prefix in cfg.trigger_prefixes)
     return mentions_bot
 
 
-def _strip_trigger_prefix(text: str) -> str:
+def _strip_trigger_prefix(text: str, prefixes: tuple[str, ...]) -> str:
     value = (text or "").strip()
-    for prefix in TRIGGER_PREFIXES:
+    for prefix in prefixes:
         if value.startswith(prefix):
             return value[len(prefix):].strip() or value
     return value
 
 
-async def _auto_like_user(bot: Bot, user_id: int) -> None:
-    if not ENABLE_AUTO_LIKE:
+async def _auto_like_user(bot: Bot, user_id: int, times: int) -> None:
+    if times <= 0:
         return
     today = dt.datetime.now(state._CST).strftime("%Y-%m-%d")
     if state._auto_like_today.get(user_id) == today:
         return
     try:
-        await bot.call_api("send_like", user_id=int(user_id), times=int(AUTO_LIKE_TIMES))
+        await bot.call_api("send_like", user_id=int(user_id), times=int(times))
         state._auto_like_today[user_id] = today
     except Exception:
         logger.debug("send_like failed for user=%s", user_id, exc_info=True)
@@ -441,13 +436,14 @@ async def _submit_or_preempt_inbound(
     attachments: List[Dict[str, Any]],
     is_dm: bool,
     platform_updates: Dict[str, Any],
+    cfg: QQBehavior,
     entry_node_id: str = "",
 ) -> bool:
     """提交或打断 QQ 入站消息；对外使用稳定哈希 conversation_key，对内保留真实路由。"""
     if state._client is None or state._session_state is None:
         return False
 
-    if ENABLE_PREEMPT:
+    if cfg.preempt:
         preempt_ok = await _try_preempt_running_task(
             bot=bot,
             event=event,
@@ -499,7 +495,7 @@ async def _submit_or_preempt_inbound(
 
     if result.inbound_seq:
         react_meta: Dict[str, Any] = {}
-        if platform_updates.get("type") == "group" and ENABLE_REACTIONS:
+        if platform_updates.get("type") == "group" and cfg.receipt.reactions:
             react_meta = {
                 "_react_stage": "submitted",
                 "_react_stage_emoji": state._REACT_STAGE_EMOJIS["submitted"],
@@ -532,6 +528,7 @@ async def _enqueue_or_submit_inbound(item: state.QueuedInbound) -> bool:
             attachments=item.attachments,
             is_dm=item.is_dm,
             platform_updates=item.platform_updates,
+            cfg=item.behavior,
             entry_node_id=item.entry_node_id,
         )
 
@@ -580,6 +577,7 @@ async def _qq_queue_worker_forever() -> None:
                 attachments=item.attachments,
                 is_dm=item.is_dm,
                 platform_updates=item.platform_updates,
+                cfg=item.behavior,
                 entry_node_id=item.entry_node_id,
             )
             if reply_event is not None:

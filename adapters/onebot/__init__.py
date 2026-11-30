@@ -12,9 +12,7 @@ from .attachment_policy import normalise_file_item
 from .config import BQBS_PATH
 from .config import CLONOTH_BASE_URL
 from .config import CLONOTH_WORKSPACE
-from .config import ENABLE_PREEMPT
 from .config import ENABLE_QQ_QUEUE
-from .config import ENABLE_REACTIONS
 from .config import ENTRY_NODE_ID
 from .config import QQ_QUEUE_INTERVAL
 from .config import QQ_QUEUE_REPLY_TIMEOUT
@@ -42,7 +40,7 @@ import logging
 import os
 import time
 
-from . import access, approval, attachment_policy, callbacks, commands, forward_bridge, history, inbound_attachments, message_parse, routing, send, state, voice
+from . import access, approval, attachment_policy, behavior, callbacks, commands, forward_bridge, history, inbound_attachments, message_parse, routing, send, state, voice
 
 logger = logging.getLogger("nonebot.plugin.clonoth_agent")
 
@@ -57,6 +55,7 @@ async def _startup() -> None:
         return
 
     state.FACES.bqbs = load_bqbs(BQBS_PATH) if BQBS_PATH else []
+    behavior.warn_obsolete_env()
     state.FACES.current_metadata()
     state.PROFILES.reload()
     if state.PROFILES.profiles:
@@ -108,12 +107,11 @@ async def _startup() -> None:
     if ENABLE_QQ_QUEUE and not any(not task.done() for task in state._qq_queue_tasks):
         state._qq_queue_tasks = [asyncio.create_task(routing._qq_queue_worker_forever()) for _ in range(QQ_QUEUE_WORKERS)]
         logger.info(
-            "QQ queue enabled: workers=%s interval=%ss wait_for_reply=%s reply_timeout=%ss preempt=%s",
+            "QQ queue enabled: workers=%s interval=%ss wait_for_reply=%s reply_timeout=%ss",
             QQ_QUEUE_WORKERS,
             QQ_QUEUE_INTERVAL,
             QQ_QUEUE_WAIT_FOR_REPLY,
             QQ_QUEUE_REPLY_TIMEOUT,
-            ENABLE_PREEMPT,
         )
     with contextlib.suppress(Exception):
         await forward_bridge._start_forward_bridge()
@@ -208,7 +206,7 @@ async def _handle_group_upload_notice(bot: Bot, event: Event) -> None:
     ))
 
 
-# Agent 入口 matcher。默认只处理 @Bot；也可通过 ONEBOT_GROUP_TRIGGER=prefix/all 切换触发策略。
+# Agent 入口 matcher。触发方式见 data/config.yaml qq.group_trigger（默认只处理 @Bot）。
 _agent_matcher = on_message(rule=Rule(routing._agent_group_rule), priority=10, block=True)
 
 
@@ -221,11 +219,12 @@ async def _handle_agent(bot: Bot, event: GroupMessageEvent) -> None:
         await _agent_matcher.finish("Clonoth Agent 尚未初始化，请稍后重试。")
 
     state.REPLY_MSGS.remember(event)
+    cfg = behavior.current()
     group_id = int(event.group_id)
     real_conversation_key = f"qq_group:{group_id}"
     stable_conversation_key = state.ANON.stable_conversation_key(real_conversation_key)
     user_text = (await state.forward_expander(bot).to_text(event.get_message(), getattr(bot, "self_id", None))).strip() or "你好"
-    user_text = routing._strip_trigger_prefix(user_text)
+    user_text = routing._strip_trigger_prefix(user_text, cfg.trigger_prefixes)
     clear_ctx_reply = await commands._maybe_handle_clear_context_command(
         event=event,
         user_text=user_text,
@@ -238,7 +237,7 @@ async def _handle_agent(bot: Bot, event: GroupMessageEvent) -> None:
     )
     if resend_reply is not None:
         await _agent_matcher.finish(resend_reply or None)
-    asyncio.create_task(routing._auto_like_user(bot, int(event.user_id)))
+    asyncio.create_task(routing._auto_like_user(bot, int(event.user_id), cfg.auto_like_times))
 
     attachments, attachment_errors = await inbound_attachments.collect_message_attachments(bot, event, stable_conversation_key)
     state.RECENT.remember(stable_conversation_key, event, attachments)
@@ -314,9 +313,10 @@ async def _handle_agent(bot: Bot, event: GroupMessageEvent) -> None:
             is_dm=False,
             platform_updates=platform_updates,
             user_text=user_text,
+            behavior=cfg,
             entry_node_id=entry_node_id,
         ))
-        if ENABLE_REACTIONS:
+        if cfg.receipt.reactions:
             await send._set_message_react(bot, event, "281", True)
     except Exception as exc:
         logger.exception("submit inbound failed")
@@ -365,6 +365,7 @@ async def _handle_private_agent(bot: Bot, event: PrivateMessageEvent) -> None:
         await _private_matcher.finish("Clonoth Agent 尚未初始化，请稍后重试。")
 
     state.REPLY_MSGS.remember(event)
+    cfg = behavior.current()
     user_id = int(event.user_id)
     user_text = (await state.forward_expander(bot).to_text(event.get_message(), getattr(bot, "self_id", None))).strip() or "你好"
 
@@ -489,6 +490,7 @@ async def _handle_private_agent(bot: Bot, event: PrivateMessageEvent) -> None:
             is_dm=True,
             platform_updates=platform_updates,
             user_text=user_text,
+            behavior=cfg,
             entry_node_id=entry_node_id,
         ))
         try:

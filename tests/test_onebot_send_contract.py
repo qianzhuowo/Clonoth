@@ -13,6 +13,8 @@ import pytest
 
 from _onebot_runtime import ROOT as _ROOT, load_runtime as _load_runtime
 
+import clonoth_qq_behavior as qqb
+from clonoth_qq_behavior import QQBehavior
 from clonoth_sdk.types import DeliveryContext
 
 _ONEBOT_DIR = _ROOT / "adapters" / "onebot"
@@ -86,30 +88,6 @@ def _load_config(name: str):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-def _clear_markdown_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for key in (
-        "ONEBOT_STRIP_MARKDOWN_STYLES",
-        "ONEBOT_STRIP_MARKDOWN_ASTERISK_STYLES",
-        "ONEBOT_STRIP_MARKDOWN_UNDERSCORE_STYLES",
-    ):
-        monkeypatch.delenv(key, raising=False)
-
-
-def test_markdown_style_cleanup_config_uses_safe_split_defaults(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    load_config = _load_config
-    _clear_markdown_env(monkeypatch)
-    default = load_config("_onebot_config_markdown_default")
-    assert default.STRIP_MARKDOWN_ASTERISK_STYLES is True
-    assert default.STRIP_MARKDOWN_UNDERSCORE_STYLES is False
-
-    monkeypatch.setenv("ONEBOT_STRIP_MARKDOWN_UNDERSCORE_STYLES", "1")
-    underscore_enabled = load_config("_onebot_config_markdown_underscore_enabled")
-    assert underscore_enabled.STRIP_MARKDOWN_ASTERISK_STYLES is True
-    assert underscore_enabled.STRIP_MARKDOWN_UNDERSCORE_STYLES is True
 
 
 def test_missing_bot_and_target_are_explicit_contract_errors() -> None:
@@ -254,14 +232,14 @@ def test_failed_task_sends_short_notice_and_skips_group_history(
         return True
 
     monkeypatch.setattr(runtime.send, "_send_split_text", fake_split)
-    monkeypatch.setattr(runtime.send.history, "_record_bot_reply", lambda gid, text: recorded.append(text))
+    monkeypatch.setattr(runtime.send.history, "_record_bot_reply", lambda gid, text, cfg: recorded.append(text))
     raw = "[error] Error: Current provider response failed: Corrupted thought signature."
     asyncio.run(runtime.send._send_text_and_attachments(
         object(), {"type": "group", "group_id": 1}, raw if action_type == "fail" else "hello", [],
         send_context=DeliveryContext(event_id="evt", action_type=action_type),
     ))
     if action_type == "fail":
-        assert sent == [runtime.send.FAIL_NOTICE_TEXT] and recorded == []
+        assert sent == [QQBehavior().notices.task_failed] and recorded == []
     else:
         assert sent == ["hello"] and recorded == ["hello"]
 
@@ -378,11 +356,10 @@ def test_real_pending_owner_waits_and_forward_batch_is_claimed(
     second_image = tmp_path / "b.png"
     first_image.write_bytes(b"a")
     second_image.write_bytes(b"b")
-    monkeypatch.setattr(runtime.send, "ENABLE_IMAGE_FORWARD_MERGE", True)
-    monkeypatch.setattr(runtime.send, "IMAGE_FORWARD_MERGE_THRESHOLD", 2)
     asyncio.run(runtime.send._send_attachments(
         bot, target, [{"path": str(first_image)}, {"path": str(second_image)}],
         send_context=DeliveryContext(event_id="evt-forward", idempotency_key="id:evt-forward"),
+        cfg=qqb.parse({"forward": {"image_threshold": 2}}),
     ))
     assert [name for name, _ in bot.forward_calls] == ["send_group_forward_msg"]
 
@@ -473,6 +450,7 @@ def test_long_forward_heartbeat_prevents_cross_instance_takeover(
             Bot(), {"type": "group", "group_id": 5},
             [{"path": str(first_image)}, {"path": str(second_image)}],
             send_context=DeliveryContext(event_id="long-forward", idempotency_key="id:long-forward"),
+            nickname="",
         ))
         await asyncio.wait_for(sending.wait(), timeout=10)
         key, original_lease = store._db.execute(

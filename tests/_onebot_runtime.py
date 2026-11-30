@@ -30,7 +30,7 @@ if str(ROOT) not in sys.path:
 
 _PKG = "adapters.onebot"
 SUBMODULES = (
-    "access", "anon", "approval", "attachment_policy", "callbacks", "commands",
+    "access", "anon", "approval", "attachment_policy", "behavior", "callbacks", "commands",
     "config", "custom_faces", "emoji_handler", "forward_bridge", "history",
     "inbound_attachments", "message_parse", "profiles", "routing", "send",
     "send_contract", "state", "voice",

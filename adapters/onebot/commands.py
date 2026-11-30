@@ -30,7 +30,7 @@ import uuid
 
 from clonoth_sdk.outbound_store import OutboundOwnershipError
 
-from . import access, inbound_attachments, message_parse, profiles, send, state
+from . import access, behavior, inbound_attachments, message_parse, profiles, send, state
 
 logger = logging.getLogger("nonebot.plugin.clonoth_agent")
 
@@ -694,7 +694,7 @@ async def _maybe_handle_proactive_command(
         if attachment is None:
             return file_error
         await send._send_attachments(
-            bot, send_target, [attachment], send_context=send_context,
+            bot, send_target, [attachment], send_context=send_context, cfg=behavior.current(),
         )
         return f"已向{label}发送文件：{attachment.get('name') or attachment.get('path')}"
 

@@ -90,7 +90,7 @@ def test_summary_has_origin_line_and_is_truncated(monkeypatch):
     assert f"审批 同意 {AID}" in text
 
     long = approval.approval_summary(AID, "op", {"args": "x" * 9000})
-    assert len(long) <= approval.config.QQ_MESSAGE_LIMIT
+    assert len(long) <= approval.APPROVAL_TEXT_LIMIT
     assert "x" * 1501 not in long  # args capped at 1500 chars
 
     cut = approval.truncate_qq_text("y" * 800, limit=500)

@@ -17,7 +17,7 @@ from typing import Dict
 import contextlib
 import uuid
 
-from . import approval, commands, faces_api, message_parse, profiles, send, state
+from . import approval, behavior, commands, faces_api, message_parse, profiles, send, state
 
 logger = logging.getLogger("nonebot.plugin.clonoth_agent")
 
@@ -489,7 +489,7 @@ async def _forward_bridge_execute(payload: dict[str, Any]) -> dict[str, Any]:
                 bot, send_target, extra_text, [], send_context=send_context,
             )
         await send._send_attachments(
-            bot, send_target, attachments, send_context=send_context,
+            bot, send_target, attachments, send_context=send_context, cfg=behavior.current(),
         )
         names = "、".join(profiles.sanitize_name(att.get("name") or att.get("path"), max_len=40) for att in attachments)
         result = f"已向{label}发送 {len(attachments)} 个文件：{names}"

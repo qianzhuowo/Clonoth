@@ -11,8 +11,10 @@ import time
 from collections import OrderedDict
 from typing import Any, Dict, Mapping, Optional
 
-from . import config
 from .approval_origin import format_approval_origin
+
+# 审批摘要单条私聊上限（与 QQ 单条消息上限同量级）。
+APPROVAL_TEXT_LIMIT = 4300
 
 _UUID_RE = re.compile(r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})")
 _ALLOW_WORDS = {"同意", "批准", "通过", "允许", "allow", "approve", "approved", "yes", "y", "ok"}
@@ -35,8 +37,7 @@ def normalize_msg_id(message_id: Any) -> str:
         return key
 
 
-def truncate_qq_text(text: str, limit: Optional[int] = None) -> str:
-    limit = config.QQ_MESSAGE_LIMIT if limit is None else limit
+def truncate_qq_text(text: str, limit: int = APPROVAL_TEXT_LIMIT) -> str:
     if len(text) <= limit:
         return text
     suffix = "\n（内容过长，已截断）"

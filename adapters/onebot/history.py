@@ -1,9 +1,8 @@
 """Recent group chat history used as model context."""
 from __future__ import annotations
 
-from .config import STRIP_MARKDOWN_ASTERISK_STYLES
-from .config import STRIP_MARKDOWN_UNDERSCORE_STYLES
 from .emoji_handler import _QQ_EMOJI_RE, strip_output_markers
+from clonoth_qq_behavior import QQBehavior
 from nonebot.adapters.onebot.v11 import Bot
 from nonebot.adapters.onebot.v11 import Event
 from nonebot.adapters.onebot.v11 import GroupMessageEvent
@@ -57,14 +56,14 @@ def _record_group_message(
         ))
 
 
-def _record_bot_reply(group_id: int, text: str) -> None:
+def _record_bot_reply(group_id: int, text: str, cfg: QQBehavior) -> None:
     """把 Bot 最终回复写回群历史，保持后续对话连续性。"""
     if not text:
         return
     text = strip_output_markers(
         text,
-        strip_asterisk_styles=STRIP_MARKDOWN_ASTERISK_STYLES,
-        strip_underscore_styles=STRIP_MARKDOWN_UNDERSCORE_STYLES,
+        strip_asterisk_styles=cfg.strip_markdown_asterisk,
+        strip_underscore_styles=cfg.strip_markdown_underscore,
     ).replace(state._SPLIT_SIGNAL, " ")
     # 与引用一致写成 [表情包: 名称]：是记录而非发送指令，避免模型照着历史里的 [表情:..] 学着发。
     text = _QQ_EMOJI_RE.sub(lambda m: f"[表情包: {m.group(1).strip()}]", text)

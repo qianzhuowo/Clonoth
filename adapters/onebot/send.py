@@ -9,8 +9,10 @@ from .config import ONEBOT_IDEMPOTENCY_FALLBACK_SENT_TTL_SECONDS
 from .emoji_handler import process_emojis
 from .send_contract import IdempotencyClaim
 from .send_contract import IdempotencyOwnershipError
+from .send_contract import OneBotAmbiguousAckError
 from .send_contract import OneBotAttachmentBatchError
 from .send_contract import OneBotSendContractError
+from .send_contract import OneBotSendError
 from .send_contract import OutboundSendContext
 from .send_contract import classify_send_exception
 from .send_contract import image_content_identity
@@ -625,6 +627,19 @@ async def _send_split_text(
     # _send_qq_message 处理，确保私聊也能复用表情替换和分段发送能力。
     sent_any = False
     parts = reply_layout.plan_units(text, cfg)
+    identity_prefix = ""
+    if reply_layout.use_forward(parts, cfg.forward, target_type=str(target.get("type") or "")):
+        try:
+            return await _send_units_as_forward(
+                bot, target, parts, source_attachments=source_attachments, send_context=send_context, cfg=cfg,
+            )
+        except OneBotSendError as exc:
+            # 结果不明或可重试：交给 SDK（死信 / 重试），不回退，避免重复。
+            if exc.retryable or isinstance(exc, OneBotAmbiguousAckError):
+                raise
+            # 提交前即确定失败（如 NapCat 不支持该 API）：本次调用内回退为分段发送，身份独立。
+            logger.warning("onebot_forward_fallback units=%s error=%s", len(parts), exc)
+            identity_prefix = "fallback:"
     pacer = _Pacer(cfg.pacing)
     for index, part in enumerate(parts):
         segments = await process_emojis(
@@ -666,7 +681,7 @@ async def _send_split_text(
             first_prefix = prefix
         has_text = any(kind.startswith("text:") for kind, _msg in outgoing)
         for out_index, (kind, msg) in enumerate(outgoing):
-            segment_identity = f"{kind}:{index}:{_message_dedup_text(msg).strip()}"
+            segment_identity = f"{identity_prefix}{kind}:{index}:{_message_dedup_text(msg).strip()}"
             segment_context = send_context.child(segment_identity) if send_context else None
             is_primary = kind.startswith("text:") or not has_text
             await pacer.wait_turn()
@@ -716,6 +731,45 @@ async def _send_split_text(
             sent_any = True
             pacer.sent(len(_message_dedup_text(msg).strip()) if kind.startswith("text:") else 0)
     return sent_any
+
+
+async def _send_units_as_forward(
+    bot: Bot,
+    target: Dict[str, Any],
+    units: List[str],
+    *,
+    source_attachments: List[Dict[str, Any]] | None,
+    send_context: OutboundSendContext | None,
+    cfg: QQBehavior,
+) -> bool:
+    """整条回复一次合并转发：每个单元一个节点，at 降级为显示名文本。"""
+    nodes: list[dict[str, Any]] = []
+    for unit in units:
+        segments = await process_emojis(
+            unit,
+            bot,
+            state.FACES.bqbs,
+            state.FACES.current_names(),
+            state.FACES.current_metadata(),
+            strip_asterisk_styles=cfg.strip_markdown_asterisk,
+            strip_underscore_styles=cfg.strip_markdown_underscore,
+        )
+        message = _strip_at_to_text(_message_from_processed_segments(segments), target.get("group_id"))
+        content = [{"type": seg.type, "data": dict(seg.data)} for seg in message]
+        if content:
+            nodes.append(forward_node(bot, cfg.forward.nickname, content))
+    if not nodes:
+        return False
+    identity = "forward-reply:" + hashlib.sha256("\x1f".join(units).encode("utf-8")).hexdigest()
+    message_id = await send_forward(bot, target, nodes, send_context=send_context, identity=identity)
+    if message_id and source_attachments:
+        state.REPLY_CACHE.remember(
+            message_id,
+            str(target.get("conversation_key") or ""),
+            str(getattr(bot, "self_id", "") or ""),
+            source_attachments,
+        )
+    return True
 
 
 class _Pacer:

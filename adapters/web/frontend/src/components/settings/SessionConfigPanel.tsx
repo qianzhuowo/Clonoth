@@ -23,6 +23,7 @@ import { useSettingsStore } from '../../store/settingsStore';
 import { errorText, notify } from '../../store/toastStore';
 import { useViewStore } from '../../store/viewStore';
 import type { NodeDef } from '../../types';
+import { entryNodes } from '../../utils/entryNodes';
 import { Button } from '../common';
 
 interface SessionConfigPanelProps {
@@ -47,19 +48,7 @@ interface SessionWorkspaceEdit {
 }
 
 function getSwitchableNodes(allNodes: NodeDef[]): NodeDef[] {
-  // [2026-06-01] Reuse the modal's root-node filtering in embedded form.
-  // Why: users should see the same practical node list as before. How: hide system
-  // and command-review nodes, then prefer nodes that are not delegated children.
-  // Purpose: the compact picker stays useful without listing internal workers first.
-  const aiNodes = allNodes.filter(n =>
-    n.type === 'ai' && !n.id.startsWith('system.') && !n.id.startsWith('bootstrap.cmd'),
-  );
-  const delegated = new Set<string>();
-  for (const n of allNodes) {
-    for (const t of (n.delegate_targets || [])) delegated.add(t);
-  }
-  const roots = aiNodes.filter(n => !delegated.has(n.id));
-  return roots.length > 0 ? roots : aiNodes;
+  return entryNodes(allNodes);
 }
 
 function stringField(source: Record<string, unknown> | null | undefined, key: string): string {

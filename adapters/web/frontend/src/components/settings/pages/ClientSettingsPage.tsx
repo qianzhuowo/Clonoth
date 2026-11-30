@@ -15,26 +15,8 @@ import {
 } from '../../../store/clientPrefsStore';
 import { useSettingsStore } from '../../../store/settingsStore';
 import type { NodeDef } from '../../../types';
+import { entryNodes } from '../../../utils/entryNodes';
 import { inferToolRisk, riskClassName, riskLabel, type RiskLevel } from '../../../utils/toolRisk';
-
-export function parseNodeList(nodes: NodeDef[]): NodeDef[] {
-  // [2026-06-02] Parse real Supervisor nodes into selectable entry nodes.
-  // Why: the Client page must not show system nodes or delegated child workers as
-  // default conversation entries. How: collect every delegate_targets reference, then
-  // keep only AI nodes whose id is not system.* and is not referenced as a delegate.
-  // Purpose: the first Client setting presents the actual root entry-point choices.
-  const delegated = new Set<string>();
-  for (const n of nodes) {
-    if (n.delegate_targets) {
-      for (const t of n.delegate_targets) delegated.add(t);
-    }
-  }
-  return nodes.filter(n =>
-    n.type === 'ai' &&
-    !n.id.startsWith('system.') &&
-    !delegated.has(n.id)
-  );
-}
 
 function configuredEntryNodeId(config: Awaited<ReturnType<typeof getConfig>> | null, storedEntryNodeId: string): string {
   // [2026-06-02] Prefer the backend's configured entry node when present.
@@ -249,7 +231,7 @@ export const ClientSettingsPage = () => {
   } = useClientPrefsStore();
   const { adminToken, entryNodeId, setEntryNodeId } = useSettingsStore();
   const [allToolNames, setAllToolNames] = useState<string[]>([]);
-  const [entryNodes, setEntryNodes] = useState<NodeDef[]>([]);
+  const [entryNodeOptions, setEntryNodeOptions] = useState<NodeDef[]>([]);
   const [expandedApprovalCategories, setExpandedApprovalCategories] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -260,7 +242,7 @@ export const ClientSettingsPage = () => {
     // unauthenticated users safely fall back to the built-in categorized rows.
     if (!adminToken) {
       setAllToolNames([]);
-      setEntryNodes([]);
+      setEntryNodeOptions([]);
       return;
     }
     let cancelled = false;
@@ -277,8 +259,8 @@ export const ClientSettingsPage = () => {
     ])
       .then(([nodes, config]) => {
         if (cancelled) return;
-        const parsedNodes = parseNodeList(nodes);
-        setEntryNodes(parsedNodes);
+        const parsedNodes = entryNodes(nodes);
+        setEntryNodeOptions(parsedNodes);
         const configured = configuredEntryNodeId(config, entryNodeId);
         // [2026-06-02] Sync the selected entry node after loading the real list.
         // Why: the select should display the backend or store default only when that
@@ -292,7 +274,7 @@ export const ClientSettingsPage = () => {
         }
       })
       .catch(() => {
-        if (!cancelled) setEntryNodes([]);
+        if (!cancelled) setEntryNodeOptions([]);
       });
     return () => {
       cancelled = true;
@@ -379,8 +361,8 @@ export const ClientSettingsPage = () => {
             onChange={(e) => setEntryNodeId(e.target.value)}
             value={entryNodeId}
           >
-            {entryNodes.length === 0 && <option value={entryNodeId}>{entryNodeId || '加载中...'}</option>}
-            {entryNodes.map((n) => (
+            {entryNodeOptions.length === 0 && <option value={entryNodeId}>{entryNodeId || '加载中...'}</option>}
+            {entryNodeOptions.map((n) => (
               <option key={n.id} value={n.id}>{n.name || n.id}{n.description ? ` — ${n.description}` : ''}</option>
             ))}
           </select>

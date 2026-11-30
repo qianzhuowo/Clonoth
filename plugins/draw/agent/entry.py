@@ -12,7 +12,7 @@ import json
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 from uuid import uuid4
 
 from engine.conversation_store import Message, MessageType
@@ -47,6 +47,9 @@ HOOK_NAME = "draw.agent_entry"
 HOOK_PRIORITY = 900
 MAX_PRESENT_CHARACTERS = 8
 SEND_TOOL_NAME = "nai_generate"
+# 改图工具：规划模型调用成功即算本次产出（不再走 submit_scene_plan）。
+EDIT_TOOL_NAME = "nai_edit"
+_EDIT_SOURCE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
 # 重试前的等待；测试里替换成不等待的版本。
 _sleep = asyncio.sleep
 
@@ -62,6 +65,18 @@ def _finish(node_id: str, text: str, attachments: list[dict[str, Any]] | None = 
     return HookResult(action=TaskAction(action=ACTION_FINISH, node_id=node_id, result=result))
 
 
+def _source_images(attachments: Any) -> list[str]:
+    """本次任务带来的图片附件路径（委派的 attachment_paths 或用户消息里的图），供 nai_edit 作输入。"""
+    out: list[str] = []
+    for item in attachments or []:
+        if not isinstance(item, Mapping) or str(item.get("type") or "") == "file":
+            continue
+        path = str(item.get("path") or "").strip()
+        if path.lower().endswith(_EDIT_SOURCE_SUFFIXES) and path not in out:
+            out.append(path)
+    return out
+
+
 def _text_of(content: Any) -> str:
     if isinstance(content, list):
         return " ".join(str(c.get("text", "")) for c in content if isinstance(c, dict) and c.get("type", "text") == "text")
@@ -74,13 +89,6 @@ def match_present_characters(characters: list[dict[str, Any]], instruction: str,
         return []
     matched = [c for c in characters if _matches(scan, c)]
     return matched[:MAX_PRESENT_CHARACTERS]
-
-
-def registry_tool_to_openai(spec: Mapping[str, Any]) -> dict[str, Any]:
-    return {"type": "function", "function": {
-        "name": str(spec.get("name") or ""), "description": str(spec.get("description") or ""),
-        "parameters": spec.get("input_schema") or {"type": "object", "properties": {}},
-    }}
 
 
 def _api_tool_calls(calls: Any) -> list[dict[str, Any]]:
@@ -140,25 +148,14 @@ class DrawAgentEntry:
 
     # ---- tools ----
 
-    def _custom_tool_specs(self, node: Any) -> list[dict[str, Any]]:
+    def _custom_tools(self, node: Any, workspace_root: Path) -> list[dict[str, Any]]:
+        """节点声明的自定义工具（OpenAI 格式）：与引擎常规循环同一处组装，allow/deny 与 tool_visibility 门控都生效。"""
         if self.registry is None:
             return []
-        access = getattr(node, "tool_access", None)
-        mode = str(getattr(access, "mode", "none") or "none")
-        if mode == "allowlist":
-            names = [str(n) for n in (getattr(access, "allow", None) or [])]
-        elif mode == "all":
-            names = [str(s.get("name") or "") for s in self.registry.list_specs()]
-        else:
-            names = []
-        specs: list[dict[str, Any]] = []
-        for name in names:
-            if name == SUBMIT_SCENE_PLAN_TOOL_NAME:
-                continue
-            spec = self.registry.get_spec(name)
-            if spec:
-                specs.append(spec)
-        return specs
+        from engine.inference.pseudo_tools import node_full_tools
+
+        return [t for t in node_full_tools(self.registry, node, workspace_root)
+                if t["function"]["name"] != SUBMIT_SCENE_PLAN_TOOL_NAME]
 
     def _tool_executor(self, rctx: Any, node_id: str):
         registry = self.registry
@@ -236,8 +233,9 @@ class DrawAgentEntry:
             return _finish(node_id, text)
 
         cfg = load_planner_config(workspace_root)
+        sources = _source_images(extra.get("attachments"))
         try:
-            result = await self._plan_with_retry(ctx, cfg, node_id, instruction, history)
+            result = await self._plan_with_retry(ctx, cfg, node_id, instruction, history, sources)
         except ScenePlannerError as error:
             retries = int((error.details or {}).get("retries") or 0)
             text = f"场景规划失败：{error.message}" + (f"（已自动重试 {retries} 次）" if retries else "")
@@ -264,7 +262,7 @@ class DrawAgentEntry:
                 f"场景 Agent 预设「{agent_preset.get('name')}」无法使用：{error}", "AGENT_PRESET_INVALID") from error
 
     async def _plan_with_retry(self, ctx: Any, cfg: PlannerConfig, node_id: str, instruction: str,
-                               history: Any) -> PlannerResult:
+                               history: Any, sources: Sequence[str] = ()) -> PlannerResult:
         """整次规划失败后的自动重试（只重试规划，不重试出图）。单次规划内的校验纠错由 PlannerRuntime 负责。"""
         rctx = ctx.rctx
         max_retries = llm.normalize_planner_max_retries(cfg.agent.get("planner_max_retries"))
@@ -273,7 +271,7 @@ class DrawAgentEntry:
         correction = ""
         while True:
             try:
-                return await self._plan(ctx, cfg, node_id, instruction, history, provider, correction)
+                return await self._plan(ctx, cfg, node_id, instruction, history, provider, correction, sources)
             except ScenePlannerError as error:
                 if retries >= max_retries or not llm.is_retryable_planner_error(error):
                     if retries:
@@ -291,7 +289,7 @@ class DrawAgentEntry:
                     raise ScenePlannerError("场景规划已取消。", "REQUEST_ABORTED") from error
 
     async def _plan(self, ctx: Any, cfg: PlannerConfig, node_id: str, instruction: str, history: Any,
-                    provider: Any, retry_correction: str = "") -> PlannerResult:
+                    provider: Any, retry_correction: str = "", sources: Sequence[str] = ()) -> PlannerResult:
         rctx = ctx.rctx
         planner = cfg.planner
         preset = cfg.preset
@@ -303,12 +301,19 @@ class DrawAgentEntry:
             # V5 有硬上限 10，预设填 0 时就是 10；其它模型按预设。
             "max_characters_per_image": effective_max_characters(preset),
         }
+        custom_tools = self._custom_tools(ctx.node, Path(getattr(rctx, "workspace_root", "") or "."))
+        custom_names = frozenset(t["function"]["name"] for t in custom_tools)
+        draw_request = instruction
+        if EDIT_TOOL_NAME in custom_names:
+            extra_sources = [p for p in sources if p not in instruction]
+            if extra_sources:
+                draw_request = f"{instruction}\n\n可修改的图片（{EDIT_TOOL_NAME} 的 image_path）：{', '.join(extra_sources)}"
         texts = {
             "opening": cfg.texts.get("opening", ""),
             "frame": build_frame_text(cfg.profile),
             "content": build_content_block(
                 planner.get("content_template"), character_info=build_character_info(present),
-                draw_request=instruction,
+                draw_request=draw_request,
             ),
             "guide": build_guide_section(cfg.texts.get("guide", ""), cfg.profile),
             "rules": build_rules_section(cfg.texts.get("rules", "")),
@@ -318,8 +323,7 @@ class DrawAgentEntry:
         submit_tool = create_submit_scene_plan_tool(
             profile=cfg.profile, descriptions=planner.get("field_descriptions") or None, presets=presets, **limits,
         )
-        custom_specs = self._custom_tool_specs(ctx.node)
-        tools = [submit_tool, *(registry_tool_to_openai(s) for s in custom_specs)]
+        tools = [submit_tool, *custom_tools]
         protocol = create_tool_protocol(str(agent_preset.get("tool_mode") or "native"))
         messages = build_planner_messages(planner.get("layout"), texts,
                                           tool_protocol_text=protocol.tool_protocol_text(tools))
@@ -337,7 +341,8 @@ class DrawAgentEntry:
         )
         request = PlannerRequest(
             messages=messages, tools=tools, validate=validate,
-            custom_tool_names=frozenset(str(s.get("name") or "") for s in custom_specs),
+            custom_tool_names=custom_names,
+            final_tool_names=custom_names & {EDIT_TOOL_NAME},
             max_attempts=int(planner.get("max_attempts") or 3),
             max_custom_tool_calls=int(planner.get("max_custom_tool_calls") or 5),
             timeout_sec=float(agent_preset.get("timeout_sec") or 0) or None,
@@ -353,6 +358,17 @@ class DrawAgentEntry:
         pending_attachments: list[dict[str, Any]] = []
         delivered = 0
         api_key, base_url = cfg.api_key, cfg.base_url
+        edited = 0
+        for payload in result.final_tool_results:
+            # nai_edit 已在规划循环里执行并写入工具记录，这里只负责投递。
+            for attachment in payload.get("attachments") or []:
+                if not isinstance(attachment, Mapping) or not attachment.get("path"):
+                    continue
+                edited += 1
+                if send_each and await self._send_image(rctx, node_id, str(attachment["path"])):
+                    delivered += 1
+                else:
+                    pending_attachments.append(dict(attachment))
         for task in result.tasks:
             check_cancelled = getattr(rctx, "check_cancelled", None)
             if check_cancelled is not None and await check_cancelled():
@@ -391,6 +407,8 @@ class DrawAgentEntry:
                 pending_attachments.append(image["attachment"])
 
         parts: list[str] = []
+        if edited:
+            parts.append(f"已修改 {edited} 张图片")
         if ok:
             parts.append(f"已生成 {len(ok)} 张图片" + (f"：{'、'.join(str(i.get('title') or '') for i in ok if i.get('title'))}" if any(i.get("title") for i in ok) else ""))
         if failed:

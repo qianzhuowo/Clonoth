@@ -667,3 +667,140 @@ async def generate_image(compiled: Mapping[str, Any], *, api_key: str, base_url:
         "title": compiled.get("title"), "orientation": compiled.get("orientation"), "index": compiled.get("index"),
         "taglint": list(compiled.get("taglint") or []),
     }
+
+
+# ---- 改图（nai_edit）----------------------------------------------------------
+
+EDIT_MAX_INPUT_BYTES = 32 * 1024 * 1024
+EDIT_MAX_INPUT_PIXELS = 4096 * 4096
+EDIT_SOURCE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp"})
+EDIT_MODES = ("full", "region")
+
+
+def resolve_edit_source(workspace_root: Path | str, image_path: Any) -> Path:
+    """改图输入：只接受工作区 data/attachments/ 下的图片文件（解析符号链接后判定），且不超过 32MB。"""
+    raw = str(image_path or "").strip().replace("\\", "/")
+    if not raw:
+        raise NovelAIError("image_path is required", code="EDIT_SOURCE_INVALID")
+    root = Path(workspace_root).resolve()
+    attachments = (root / "data" / "attachments").resolve()
+    candidate = Path(raw)
+    path = (candidate if candidate.is_absolute() else root / candidate).resolve()
+    if not path.is_relative_to(attachments):
+        raise NovelAIError("image_path must be an attachment under data/attachments/", code="EDIT_SOURCE_INVALID")
+    if not path.is_file():
+        raise NovelAIError(f"image not found: {raw}", code="EDIT_SOURCE_INVALID")
+    if path.suffix.lower() not in EDIT_SOURCE_SUFFIXES:
+        raise NovelAIError("image must be png/jpg/webp", code="EDIT_SOURCE_INVALID")
+    if path.stat().st_size > EDIT_MAX_INPUT_BYTES:
+        raise NovelAIError("image is larger than 32MB", code="EDIT_SOURCE_INVALID")
+    return path
+
+
+def build_img2img_body(payload: Mapping[str, Any], *, image_png: bytes, width: int, height: int,
+                       strength: float, noise: float, seed: int) -> dict[str, Any]:
+    """把 compile_task 得到的出图请求改成 img2img：换尺寸、放入原图，其余参数与出图一致。"""
+    import base64
+    import copy
+
+    body = copy.deepcopy(dict(payload))
+    params = body["parameters"]
+    params.update({
+        "width": int(width), "height": int(height), "image": base64.b64encode(image_png).decode("ascii"),
+        "strength": float(strength), "noise": float(noise), "extra_noise_seed": int(seed),
+    })
+    if params.get("skip_cfg_above_sigma") is not None:
+        params["skip_cfg_above_sigma"] = math.pow(width * height / 1011712, 0.5) * 58
+    body["action"] = "img2img"
+    return body
+
+
+def _unit_param(value: Any, default: float, name: str, low: float, high: float) -> float:
+    try:
+        number = default if value is None or value == "" else float(value)
+    except (TypeError, ValueError):
+        raise NovelAIError(f"{name} must be a number", code="EDIT_ARGS_INVALID") from None
+    if not math.isfinite(number) or not low <= number <= high:
+        raise NovelAIError(f"{name} must be between {low} and {high}", code="EDIT_ARGS_INVALID")
+    return number
+
+
+def _edit_sync(source: Path, compiled: Mapping[str, Any], *, mode: str, bbox: Any, strength: float, noise: float,
+               api_key: str, base_url: str, workspace_root: Path, settings: Mapping[str, Any]) -> dict[str, Any]:
+    import io
+
+    from PIL import Image
+
+    from . import region
+
+    try:
+        with Image.open(source) as opened:
+            if opened.width * opened.height > EDIT_MAX_INPUT_PIXELS:
+                raise NovelAIError("image has too many pixels (max 4096x4096)", code="EDIT_SOURCE_INVALID")
+            has_alpha = opened.mode in ("RGBA", "LA", "PA") or "transparency" in opened.info
+            base = opened.convert("RGBA" if has_alpha else "RGB")
+    except (OSError, Image.DecompressionBombError) as exc:
+        raise NovelAIError(f"cannot read image: {exc}", code="EDIT_SOURCE_INVALID") from None
+    size = base.size
+    if mode == "region":
+        try:
+            box, crop = region.region_boxes(size, bbox if isinstance(bbox, Mapping) else {})
+        except ValueError as exc:
+            raise NovelAIError(str(exc), code="EDIT_ARGS_INVALID") from None
+    else:
+        box = crop = (0, 0, *size)
+    req_w, req_h = region.request_size(crop[2] - crop[0], crop[3] - crop[1])
+    buf = io.BytesIO()
+    base.crop(crop).convert("RGB").resize((req_w, req_h), Image.LANCZOS).save(buf, format="PNG")
+    body = build_img2img_body(compiled["payload"], image_png=buf.getvalue(), width=req_w, height=req_h,
+                              strength=strength, noise=noise, seed=int(compiled["seed"]))
+    del buf
+    filename = output_filename(str(compiled.get("prompt") or ""), int(compiled["seed"]))
+    saved = _generate_sync(body, api_key=api_key, base_url=base_url, workspace_root=workspace_root, settings=settings,
+                           filename=filename, transport=str(compiled.get("transport") or "json"))
+    del body
+    dst = workspace_root / saved["path"]
+    with Image.open(dst) as out:
+        generated = out.convert(base.mode)
+    if mode == "region":
+        region.blend_region(base, generated, crop, box)
+        result = base
+    else:
+        result = generated.resize(size, Image.LANCZOS)
+        if base.mode == "RGBA":
+            result.putalpha(base.getchannel("A"))
+    result.save(dst, format="PNG")
+    return {**saved, "box": list(box), "width": size[0], "height": size[1]}
+
+
+async def edit_image(image_path: Any, prompt: Any, *, mode: Any, bbox: Any = None, strength: Any = None, noise: Any = None,
+                     negative_prompt: Any = "", preset: Mapping[str, Any], settings: Mapping[str, Any],
+                     workspace_root: Path | str, api_key: str, base_url: str, rules: TagRules | None = None,
+                     seed: Any = None) -> dict[str, Any]:
+    """改图：full = 整图 img2img；region = 裁剪 bbox（外扩 padding）重绘后羽化贴回，bbox 外像素不变。
+    提示词经 compile_task（含 tag 体检），请求 / 重试 / 落盘与出图共用 _generate_sync，结果在 data/attachments/novelai/。"""
+    if not api_key:
+        raise NovelAIError("NovelAI API key is missing. Set NOVELAI_API_KEY or tools/drawtools/settings.yaml api.api_key",
+                           code="API_KEY_MISSING")
+    mode = str(mode or "").strip().lower() or ("region" if bbox else "full")
+    if mode not in EDIT_MODES:
+        raise NovelAIError("mode must be full or region", code="EDIT_ARGS_INVALID")
+    if mode == "region" and not isinstance(bbox, Mapping):
+        raise NovelAIError("region mode requires bbox {x, y, w, h} (0-1)", code="EDIT_ARGS_INVALID")
+    strength_value = _unit_param(strength, 0.6 if mode == "region" else 0.5, "strength", 0.01, 0.99)
+    noise_value = _unit_param(noise, 0.0, "noise", 0.0, 0.99)
+    if not str(prompt or "").strip():
+        raise NovelAIError("prompt is required", code="EDIT_ARGS_INVALID")
+    root = Path(workspace_root)
+    source = resolve_edit_source(root, image_path)
+    edit_preset = {**preset, "negative_prefix": join_tags(preset.get("negative_prefix"), negative_prompt)}
+    compiled = compile_task({"scene": prompt}, preset=edit_preset, known_characters=None, seed=seed, rules=rules)
+    saved = await asyncio.to_thread(
+        _edit_sync, source, compiled, mode=mode, bbox=bbox, strength=strength_value, noise=noise_value,
+        api_key=api_key, base_url=base_url or "https://image.novelai.net", workspace_root=root, settings=settings,
+    )
+    return {
+        **saved, "mode": mode, "source": source.relative_to(root.resolve()).as_posix(), "seed": compiled["seed"],
+        "strength": strength_value, "noise": noise_value, "prompt": compiled["prompt"],
+        "negative_prompt": compiled["negative_prompt"], "model": compiled["model"], "taglint": list(compiled["taglint"]),
+    }

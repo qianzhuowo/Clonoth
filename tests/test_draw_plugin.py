@@ -172,18 +172,33 @@ def _vis_ctx(root: Path):
     return SimpleNamespace(node=_node("qq.orchestrator"), workspace_root=root)
 
 
-def test_gating_hides_everything_when_no_channel_configured(tmp_path):
+NAI_TOOLS = {"nai_generate", "nai_generate_from_plan", "nai_edit"}
+
+
+@pytest.fixture
+def no_novelai_key(monkeypatch):
+    monkeypatch.delenv("NOVELAI_API_KEY", raising=False)
+
+
+def test_gating_hides_everything_when_no_channel_configured(tmp_path, no_novelai_key):
     hidden = image_gen_visibility(_vis_ctx(tmp_path))
-    assert hidden == {"tools": {"gpt_image_2", "gemini_image"}, "delegate_targets": {"draw.image_gen"}}
+    assert hidden == {"tools": {"gpt_image_2", "gemini_image", *NAI_TOOLS}, "delegate_targets": {"draw.image_gen"}}
 
 
-def test_gating_reads_image_channels_and_keeps_draw_node(tmp_path):
+def test_gating_reads_image_channels_and_keeps_draw_node(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVELAI_API_KEY", "k")
     _image_slots(tmp_path, "image")
     hidden = image_gen_visibility(_vis_ctx(tmp_path))
     assert hidden == {"tools": {"gpt_image_2"}, "delegate_targets": set()}
 
 
+def test_gating_hides_novelai_tools_without_key(tmp_path, no_novelai_key):
+    _image_slots(tmp_path, "image", "image_gpt")
+    assert image_gen_visibility(_vis_ctx(tmp_path)) == {"tools": NAI_TOOLS, "delegate_targets": set()}
+
+
 def test_gating_hides_nothing_when_both_configured(tmp_path, monkeypatch):
+    monkeypatch.setenv("NOVELAI_API_KEY", "k")
     _image_slots(tmp_path, "image", "image_gpt")
     assert image_gen_visibility(_vis_ctx(tmp_path)) is None
 

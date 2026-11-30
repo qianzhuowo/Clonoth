@@ -48,6 +48,8 @@ class PlannerRequest:
     tools: list[dict[str, Any]]
     validate: Validator
     custom_tool_names: frozenset[str] = frozenset()
+    # 执行成功即结束规划的自定义工具（nai_edit：改图本身就是产出，不再需要 submit_scene_plan）
+    final_tool_names: frozenset[str] = frozenset()
     max_attempts: int = DEFAULT_MAX_ATTEMPTS
     max_custom_tool_calls: int = DEFAULT_MAX_CUSTOM_TOOL_CALLS
     timeout_sec: float | None = None
@@ -62,6 +64,8 @@ class PlannerResult:
     argument_repair: dict[str, Any] | None = None
     corrections: list[dict[str, Any]] = field(default_factory=list)
     preempt_messages: list[str] = field(default_factory=list)
+    # final_tool_names 里的工具成功返回的结果；非空时 tasks 为空
+    final_tool_results: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _validation_arguments(call: Mapping[str, Any]) -> Any:
@@ -171,7 +175,8 @@ class PlannerRuntime:
                 logger.debug("draw agent: context_usage 事件发送失败", exc_info=True)
 
     async def _run_custom_tools(self, request: PlannerRequest, messages: list[dict[str, Any]],
-                                calls: list[dict[str, Any]], used: int) -> int:
+                                calls: list[dict[str, Any]], used: int) -> tuple[int, list[dict[str, Any]]]:
+        finals: list[dict[str, Any]] = []
         for call in calls:
             name = str(call.get("name") or "")
             used += 1
@@ -187,7 +192,9 @@ class PlannerRuntime:
                 except Exception as error:  # noqa: BLE001
                     payload = {"ok": False, "error": f"{type(error).__name__}: {error}"}
             self._append(messages, self.protocol.tool_result_message(call, json.dumps(payload, ensure_ascii=False)))
-        return used
+            if name in request.final_tool_names and isinstance(payload, Mapping) and payload.get("ok") is True:
+                finals.append(dict(payload))
+        return used, finals
 
     def _append_correction(self, messages: list[dict[str, Any]], calls: list[dict[str, Any]],
                            error: ScenePlannerError) -> dict[str, Any]:
@@ -221,7 +228,10 @@ class PlannerRuntime:
             self._append(messages, self.protocol.assistant_message(response, calls))
             submit_calls = [c for c in calls if str(c.get("name") or "") == SUBMIT_SCENE_PLAN_TOOL_NAME]
             if calls and not submit_calls and all(str(c.get("name") or "") in request.custom_tool_names for c in calls):
-                custom_used = await self._run_custom_tools(request, messages, calls, custom_used)
+                custom_used, finals = await self._run_custom_tools(request, messages, calls, custom_used)
+                if finals:
+                    return PlannerResult(tasks=[], messages=messages, attempts=attempts, custom_tool_calls=custom_used,
+                                         corrections=corrections, preempt_messages=preempts, final_tool_results=finals)
                 attempts -= 1  # 纯工具轮次不占纠错次数
                 continue
             try:

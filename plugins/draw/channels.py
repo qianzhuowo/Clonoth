@@ -27,6 +27,8 @@ IMAGE_CHANNELS: dict[str, tuple[str, str]] = {
 IMAGE_GEN_TOOLS = frozenset(tool for (_slot, tool) in IMAGE_CHANNELS.values())
 # 两个渠道都未配置时从委派目标中移除的节点
 IMAGE_GEN_NODE_ID = "draw.image_gen"
+# NovelAI 渠道（tools/drawtools/settings.yaml 的 api 段 + NOVELAI_API_KEY）缺密钥时不可见的工具
+NOVELAI_TOOLS = frozenset({"nai_generate", "nai_generate_from_plan", "nai_edit"})
 
 REQUEST_TIMEOUT = 120.0  # 单次请求上限（正常生图 30-90 秒）
 MIN_ATTEMPT_SEC = 30.0   # 剩余预算不足此值时不再发起请求
@@ -50,6 +52,14 @@ def image_channel_availability(workspace_root: Path | str) -> dict[str, bool]:
         except chn.ChannelError:
             result[mode] = False
     return result
+
+
+def novelai_available(workspace_root: Path | str) -> bool:
+    """NovelAI 渠道可用 = 能解析出 API 密钥（与出图时 agent/config.resolve_api_key 同一条规则）。"""
+    from .agent.config import load_draw_settings, resolve_api_key
+
+    root = Path(workspace_root)
+    return bool(resolve_api_key(load_draw_settings(root), root))
 
 
 # ---------------------------------------------------------------------------

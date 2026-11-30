@@ -399,7 +399,7 @@ def register(ctx) -> None:
 
 ### nodes face（engine + supervisor 进程）
 
-插件声明节点，Paradox 式覆盖语义：**插件声明 > engine/system_nodes/ > config/nodes/**。声明即生效，卸载插件自动回落到文件来源。
+插件声明节点，Paradox 式覆盖语义：**插件声明 > config/nodes/**。声明即生效，卸载插件自动回落到文件来源。
 
 ```python
 # 命令式（register(ctx) 或 wants_context 的 handler 构造里）

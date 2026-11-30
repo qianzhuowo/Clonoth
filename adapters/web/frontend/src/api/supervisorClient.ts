@@ -653,7 +653,9 @@ export interface ActiveTask {
 export interface AdminNode extends NodeDef {
   tool_access?: unknown;
   skills?: unknown;
-  source?: 'system' | 'user';
+  /** plugin：由内置/第三方插件声明（PLUGIN_META.nodes），plugin 为声明者；user：config/nodes/ 下的文件。 */
+  source?: 'plugin' | 'user';
+  plugin?: string;
 }
 
 export interface AdminTool {

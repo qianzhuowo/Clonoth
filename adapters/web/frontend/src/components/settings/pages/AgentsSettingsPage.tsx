@@ -99,25 +99,25 @@ export const AgentsSettingsPage = () => {
           </div>
           <div className="max-h-[34rem] space-y-2 overflow-y-auto">
             {/* 用户节点 */}
-            {nodes.filter(n => n.source !== 'system').length > 0 && (
+            {nodes.filter(n => n.source !== 'plugin').length > 0 && (
               <p className="font-mono text-[0.6rem] uppercase tracking-[0.15em] text-[var(--duties-tertiary)]">User Nodes</p>
             )}
-            {nodes.filter(n => n.source !== 'system').map((node) => (
+            {nodes.filter(n => n.source !== 'plugin').map((node) => (
               <button className={`w-full border p-3 text-left ${selectedNode?.id === node.id ? 'border-[var(--duties-text)] bg-[var(--duties-bg)]' : 'border-[var(--duties-border)] bg-[var(--duties-bg)]'}`} key={node.id} onClick={() => { setSelectedNode(node); setRightPanelOpen(true); }} type="button">
                 <p className="font-mono text-xs font-semibold">{node.id}</p>
                 <p className="mt-1 text-xs text-[var(--duties-secondary)]">{node.name || '未命名'} · {node.type || '未知类型'} · {node.model || '未设置模型'}</p>
                 {node.description && <p className="mt-1 line-clamp-2 text-xs leading-5 text-[var(--duties-secondary)]">{node.description}</p>}
               </button>
             ))}
-            {/* 系统节点 */}
-            {nodes.filter(n => n.source === 'system').length > 0 && (
+            {/* 系统节点：由插件声明（PLUGIN_META.nodes） */}
+            {nodes.filter(n => n.source === 'plugin').length > 0 && (
               <p className="mt-3 font-mono text-[0.6rem] uppercase tracking-[0.15em] text-[var(--duties-tertiary)]">System Nodes</p>
             )}
-            {nodes.filter(n => n.source === 'system').map((node) => (
+            {nodes.filter(n => n.source === 'plugin').map((node) => (
               <button className={`w-full border p-3 text-left ${selectedNode?.id === node.id ? 'border-[var(--duties-text)] bg-[var(--duties-bg)]' : 'border-[var(--duties-border)] bg-[var(--duties-bg)]'}`} key={node.id} onClick={() => { setSelectedNode(node); setRightPanelOpen(true); }} type="button">
                 <div className="flex items-center gap-2">
                   <p className="font-mono text-xs font-semibold">{node.id}</p>
-                  <span className="rounded-sm bg-[var(--duties-border)] px-1.5 py-0.5 font-mono text-[0.55rem] text-[var(--duties-tertiary)]">system</span>
+                  <span className="rounded-sm bg-[var(--duties-border)] px-1.5 py-0.5 font-mono text-[0.55rem] text-[var(--duties-tertiary)]">{node.plugin || 'plugin'}</span>
                 </div>
                 <p className="mt-1 text-xs text-[var(--duties-secondary)]">{node.name || '未命名'} · {node.type || '未知类型'} · {node.model || '未设置模型'}</p>
                 {node.description && <p className="mt-1 line-clamp-2 text-xs leading-5 text-[var(--duties-secondary)]">{node.description}</p>}

@@ -102,8 +102,7 @@ def load_node(workspace_root: Path, node_id: str) -> Node | None:
     _usr_path = workspace_root / "config" / "nodes" / f"{nid}.yaml"
     _local_path = _usr_path.with_name(f"{nid}.local.yaml")
     _builtin_path = workspace_root / "engine" / "builtin" / "nodes" / f"{nid}.yaml"
-    _sys_path = workspace_root / "engine" / "system_nodes" / f"{nid}.yaml"
-    _node_path = next((p for p in (_local_path, _usr_path, _builtin_path, _sys_path, Path(__file__).resolve().parent / "builtin" / "nodes" / f"{nid}.yaml") if p.is_file()), _usr_path)
+    _node_path = next((p for p in (_local_path, _usr_path, _builtin_path, Path(__file__).resolve().parent / "builtin" / "nodes" / f"{nid}.yaml") if p.is_file()), _usr_path)
     data = load_yaml_dict(_node_path)
     if not isinstance(data, dict):
         return None

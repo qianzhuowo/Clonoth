@@ -210,10 +210,9 @@ def _node_ids(root: Path) -> set[str]:
             stem = path.stem.removesuffix(".local")
             if not stem.startswith("_"):
                 ids.add(stem)
-    for sub in (("engine", "builtin", "nodes"), ("engine", "system_nodes")):
-        directory = root.joinpath(*sub)
-        if directory.is_dir():
-            ids.update(path.stem for path in directory.glob("*.yaml"))
+    directory = root / "engine" / "builtin" / "nodes"
+    if directory.is_dir():
+        ids.update(path.stem for path in directory.glob("*.yaml"))
     return ids
 
 

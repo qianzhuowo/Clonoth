@@ -97,17 +97,12 @@ def _node_row(nid: str, data: dict[str, Any], source: str) -> dict[str, Any]:
 
 @router.get("/nodes")
 def list_nodes(workspace_root: Path = Depends(get_workspace_root)) -> list[dict[str, Any]]:
-    # 系统节点目录分离：扫描 engine/system_nodes/ 和 config/nodes/ 两个目录，
-    # engine 内建目录优先，同 id 节点只保留首次出现的。
-    # [AutoC 2026-08-30] 插件声明节点优先级最高（Paradox 式覆盖），
-    # source 标记为 "plugin"（附带声明者插件名，便于 UI 区分）。
+    # 插件声明节点优先（Paradox 式覆盖，source 标记为 "plugin" 并附声明者插件名），
+    # 其后是 config/nodes/（.local.yaml 优先），同 id 只保留首次出现的。
     from engine.faces.nodes import iter_declared_nodes
     from engine.builtin.agent_manage import ensure_worker_node_yaml
     ensure_worker_node_yaml(workspace_root)
-    dirs = [
-        (workspace_root / "engine" / "system_nodes", "system"),
-        (workspace_root / "config" / "nodes", "user"),
-    ]
+    nodes_dir = workspace_root / "config" / "nodes"
     res = []
     seen_ids: set[str] = set()
     for entry in iter_declared_nodes():
@@ -118,9 +113,7 @@ def list_nodes(workspace_root: Path = Depends(get_workspace_root)) -> list[dict[
         row = _node_row(nid, entry["data"], "plugin")
         row["plugin"] = entry["owner"]
         res.append(row)
-    for nodes_dir, source in dirs:
-        if not nodes_dir.exists():
-            continue
+    if nodes_dir.exists():
         files = sorted(
             nodes_dir.glob("*.yaml"),
             key=lambda p: (not p.name.endswith(".local.yaml"), p.name),
@@ -131,7 +124,7 @@ def list_nodes(workspace_root: Path = Depends(get_workspace_root)) -> list[dict[
             if nid in seen_ids:
                 continue
             seen_ids.add(nid)
-            res.append(_node_row(nid, data, source))
+            res.append(_node_row(nid, data, "user"))
     return res
 
 
@@ -140,9 +133,9 @@ def _resolve_node_path(workspace_root: Path, node_id: str) -> Path:
 
     [AutoC 2026-09-02] Plugin-declared nodes resolve to their declaration
     file inside the plugin package (e.g. engine/builtin/nodes/*.yaml);
-    then fall back to system_nodes and config/nodes. Why first: after the
-    system-node migration, plugin declarations are the authoritative
-    source and the only place whose edit takes effect (on plugin reload).
+    then config/nodes (.local.yaml first). Why first: plugin declarations
+    are the authoritative source and the only place whose edit takes
+    effect (on plugin reload).
     """
     from engine.faces.nodes import declared_node_path
     plugin_path = declared_node_path(node_id)
@@ -150,9 +143,6 @@ def _resolve_node_path(workspace_root: Path, node_id: str) -> Path:
         pp = Path(plugin_path)
         if pp.is_file():
             return pp
-    sys_path = _safe_path(workspace_root / "engine" / "system_nodes", node_id, ".yaml")
-    if sys_path.exists():
-        return sys_path
     local_path = _safe_path(workspace_root / "config" / "nodes", node_id, ".local.yaml")
     if local_path.exists():
         return local_path

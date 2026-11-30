@@ -78,8 +78,7 @@ def _node_info_path_and_mtime(workspace_root: Path, node_id: str) -> tuple[Path 
         return None, -1
     _usr_path = workspace_root / "config" / "nodes" / f"{node_id}.yaml"
     _local_path = _usr_path.with_name(f"{node_id}.local.yaml")
-    _sys_path = workspace_root / "engine" / "system_nodes" / f"{node_id}.yaml"
-    for path in (_local_path, _usr_path, _sys_path):
+    for path in (_local_path, _usr_path):
         try:
             return path, int(os.stat(path).st_mtime_ns)
         except OSError:

@@ -165,6 +165,6 @@ def test_delivery_not_applicable_without_receipt_channel(tmp_path: Path) -> None
         seq = int(log.append(session_id="s", component="shell", type_="inbound_message",
                              payload={"channel": key.split(":")[0], "conversation_key": key, "text": "q"})["seq"])
         log.append(session_id="s", component="shell", type_="outbound_message",
-                   payload={"source_inbound_seq": seq, "conversation_key": key, "text": "a"})
+                   payload={"source_inbound_seq": seq, "text": "a"})  # 出站不带 conversation_key
     rows = monitor.list_flows(log, limit=5, before_seq=None)["items"]
     assert [(r["conversation_key"], r["delivery"]) for r in rows] == [("web:1", "unknown"), ("cli:1", "not_applicable")]

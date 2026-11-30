@@ -1,7 +1,7 @@
 // [2026-05-16] Real Supervisor API client — zero mock.
 import type { NodeDef, SupervisorEvent } from '../types';
 import { API, LONG_TIMEOUT_MS, fetchWithDeadline, type DeadlineInit } from './core';
-import { takeWebReceipt } from './webDeliveryReceipt';
+import { takeWebReceipt, type RoutedConversation } from './webDeliveryReceipt';
 import { EventChunkAssembler, type EventChunkFrame } from './wsChunks';
 
 export type UsageRange = 'today' | '7d' | '30d' | 'all';
@@ -542,7 +542,6 @@ export function connectGlobalWS(
         return;
       }
       onEvent(data as SupervisorEvent);
-      reportWebDelivery(data as SupervisorEvent);
     } catch {
       // [2026-06-03] Why: the global stream is append-only and should tolerate
       // malformed frames. How: ignore the bad frame only. Purpose: one malformed
@@ -568,9 +567,9 @@ export function connectGlobalWS(
   };
 }
 
-/** Web 渠道回执（见 webDeliveryReceipt.ts）；尽力而为，失败不影响页面。 */
-function reportWebDelivery(event: SupervisorEvent): void {
-  const receipt = takeWebReceipt(event);
+/** Web 渠道回执（见 webDeliveryReceipt.ts）：store 把实时 outbound_message 路由进会话后调用；尽力而为，失败不影响页面。 */
+export function reportWebDelivery(event: SupervisorEvent, conversation: RoutedConversation): void {
+  const receipt = takeWebReceipt(event, conversation);
   if (!receipt) return;
   void _fetch(`/sessions/${encodeURIComponent(receipt.sessionId)}/events`, {
     method: 'POST',

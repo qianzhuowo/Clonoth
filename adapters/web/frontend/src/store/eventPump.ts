@@ -6,7 +6,8 @@
 // as parameters. Purpose: this module owns realtime side effects without importing the store singleton or
 // creating store dependency cycles.
 
-import { connectGlobalWS, disconnectGlobalWS, getSessionChildren } from '../api';import { maybeAutoApproveApprovalRequest, resetApprovalState } from './approvalManager';
+import { connectGlobalWS, disconnectGlobalWS, getSessionChildren, reportWebDelivery } from '../api';
+import { maybeAutoApproveApprovalRequest, resetApprovalState } from './approvalManager';
 export { autoApprovedApprovalIds } from './approvalManager';
 import { dispatchPluginEvent } from './pluginRuntime';
 import { reduceChatEvent } from './eventReducer';
@@ -31,6 +32,7 @@ import {
   _compactedSessionIds,
   getActiveConversation,
   getChildConversationId,
+  getConversationKey,
   getStringValue,
   mergeChildNodesFromSessionChildren,
   selectOrderedMessagesFromState,
@@ -128,6 +130,8 @@ export function startEventPump(set: StoreSetter, get: StoreGetter): void {
 
       let shouldReconcileTerminalTask = false;
       let shouldRefreshContextUsage = false;
+      // 路由进的顶层会话（代理子节点路由不算）：Web 回执以它为准。
+      let deliveredConversationId = '';
 
       maybeUpdateContextUsageFromEvent(event, get);
 
@@ -185,6 +189,7 @@ export function startEventPump(set: StoreSetter, get: StoreGetter): void {
         }
 
         const reducedState = reduceChatEvent(routedState, reducerEvent);
+        deliveredConversationId = conversationId;
         const conversations = syncConversationsAfterEvent(state.conversations, reducedState, reducerEvent, conversationId);
         const { generatingBySession, activeTaskBySession } = updateGeneratingByEvent({ ...state, conversations }, reducerEvent, conversationId);
         const isGenerating = isConversationGenerating(
@@ -222,6 +227,13 @@ export function startEventPump(set: StoreSetter, get: StoreGetter): void {
       });
 
       maybeAutoApproveApprovalRequest(event, get);
+
+      if (deliveredConversationId && event.type === 'outbound_message') {
+        const conversation = get().conversations.find((item) => item.id === deliveredConversationId);
+        if (conversation) {
+          reportWebDelivery(event, { sessionId: conversation.sessionId, conversationKey: getConversationKey(conversation) });
+        }
+      }
 
       if (shouldReconcileTerminalTask) {
         set((state) => ({ conversations: sortConversationsByRecency(state.conversations) }));

@@ -22,9 +22,9 @@ from .eventlog import EventHistoryGap, EventLog
 TEXT_CHARS = 120
 ERROR_CHARS = 300
 TERMINAL = {"completed", "failed", "cancelled"}
-# 会上报 delivery_receipt 的平台（按出站 conversation_key 前缀）：SDK 适配器按自身前缀
-# （adapters/onebot、adapters/discord 的 conversation_key_prefix）上报，Web 由浏览器收到实时
-# outbound_message 后上报。其他会话（cli、内部）没有投递回执，显示“不适用”。
+# 会上报 delivery_receipt 的平台（按入站 conversation_key 前缀）：SDK 适配器按自身前缀
+# （adapters/onebot、adapters/discord 的 conversation_key_prefix）上报，Web 由浏览器把实时
+# outbound_message 路由进会话后上报。其他会话（cli、内部）没有投递回执，显示“不适用”。
 RECEIPT_KEY_PREFIXES = ("web:", "qq_group:", "qq_private:", "discord:")
 # 列表翻页时，向后（更新）补读的字节数：补齐跨页边界的链路后续事件。
 LOOKAHEAD_BYTES = 4 * 1024 * 1024
@@ -75,7 +75,6 @@ def slim(evt: dict[str, Any], *, full: bool = False) -> dict[str, Any] | None:
                 if p.get("status") == "failed" else ""}
     if typ == "outbound_message":
         return {**base, "task_id": p.get("task_id"), "node_id": p.get("reply_node_id") or p.get("node_id"),
-                "conversation_key": p.get("conversation_key"),
                 "llm_request_id": p.get("llm_request_id"), "text": show(p.get("text")),
                 "attachments": len(p.get("attachments") or [])}
     if typ == "llm_retry":
@@ -156,14 +155,15 @@ def project_flow(
     } for e in retries]
     llm_calls.sort(key=lambda c: str(c.get("ts") or ""))
 
+    # 出站事件不带 conversation_key：是否有回执机制按入站所在会话判断。
+    has_receipts = str(inbound.get("conversation_key") or "").startswith(RECEIPT_KEY_PREFIXES)
     out_list = []
     for o in outbounds:
         rs = receipts.get(o["seq"], [])
-        key = str(o.get("conversation_key") or inbound.get("conversation_key") or "")
         if rs:
             outcome = rs[-1]["outcome"]
         else:
-            outcome = "unknown" if key.startswith(RECEIPT_KEY_PREFIXES) else "not_applicable"
+            outcome = "unknown" if has_receipts else "not_applicable"
         out_list.append({
             "seq": o["seq"], "ts": o["ts"], "task_id": o.get("task_id"), "node_id": o.get("node_id"),
             "llm_request_id": o.get("llm_request_id"), "text": o.get("text"), "attachments": o.get("attachments"),

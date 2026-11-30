@@ -1,5 +1,5 @@
-# reply_quality 插件配置模板。复制为 config/reply_quality.yaml 后填写规则（该文件不入库）。
-# 规则全部由使用者填写；不提供 config/reply_quality.yaml 或 rules 为空 = 不检查。
+# reply_quality 插件配置模板。复制为 config/reply_quality.yaml 后按需增删规则（该文件不入库）。
+# 不提供 config/reply_quality.yaml 或 rules 为空 = 不检查。
 # 启停走插件管理器（plugins/reply_quality.disabled），这里没有 enabled 字段。
 # 只检查最终交给用户的回复：hybrid 模式的纯文本，或只有一个 finish/ask 调用且无附件。
 nodes: []                    # 空 = 全部用户入口任务；否则按节点 id 通配，如 ["qq.*"]
@@ -10,7 +10,10 @@ on_exhausted: keep           # keep 交付（重试结果或原响应）| fail �
 replacement_text: ""
 fail_message: "本次没有获得有效回复。"
 rules:                       # 最多 32 条，每条 pattern 最多 200 字符；首条命中生效
-  - label: 示例-占位符泄漏
-    match: contains          # contains | regex | exact
-    pattern: "TODO"
-    ignore_quoted: true      # 忽略「…」“…”"…" 引号内的内容
+  # 模型把思考过程写进正文：回复以「思考过程：」「思考:」「🧠 Thinking Process:」「🧠💭」这类标题开头。
+  # 这种形态没有可靠的结束分隔（思考与正文常连在同一行），不能裁剪，只能重新生成；
+  # 带明确结束标记的网关形态由 engine/thinking_leak.py 移入 reasoning，不经过这里。
+  - label: 思考过程外泄
+    match: regex             # contains | regex | exact
+    pattern: '(?i)\A[\s*#>_]*(?:🧠|💭|(?:思考过程|思考|思路|推理过程|thinking(?: process)?|thoughts?(?: process)?)[\s*_]*(?:[:：]|\n))'
+    ignore_quoted: false     # true 时忽略「…」“…”"…" 引号内的内容

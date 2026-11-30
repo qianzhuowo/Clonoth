@@ -20,9 +20,7 @@ def test_onebot_adapter_spawned_as_script(tmp_path):
         setattr(pm, attr, "")
     pm.onebot_port = 18080
     for attr in (
-        "onebot_voice_input", "onebot_voice_reply", "onebot_voice_reply_on_voice_input",
-        "onebot_voice_reply_auto_on_text", "onebot_voice_reply_private",
-        "onebot_voice_reply_group", "onebot_delete_audio_after_use",
+        "onebot_voice_input", "onebot_delete_audio_after_use",
     ):
         setattr(pm, attr, True)
 

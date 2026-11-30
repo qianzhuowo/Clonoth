@@ -260,7 +260,7 @@ async def _handle_agent(bot: Bot, event: GroupMessageEvent) -> None:
     draw_direct_prompt = routing._parse_direct_draw_command(user_text)
     entry_node_id = state.DRAW_NODE_ID if draw_direct_prompt is not None else ""
     inbound_text = await routing._build_draw_direct_inbound_text(event, draw_direct_prompt, False) if draw_direct_prompt is not None else await routing._build_inbound_text(event, bot, user_text, stable_conversation_key, attachments)
-    inbound_text = voice.append_reply_modality_hint(inbound_text, input_modality, is_dm=False)
+    inbound_text = voice.append_reply_modality_hint(inbound_text, input_modality, False, cfg.voice_reply)
     if attachment_policy.looks_like_image_query(user_text) and not attachments:
         attachment_errors.append(
             "当前消息和引用链都没有图片；不得从聊天历史猜测图片内容，请让用户在本条消息里附图，或引用原图后再发送。"
@@ -466,7 +466,7 @@ async def _private_inbound_item(
     inbound_text = ""
     if draw_direct_prompt is not None:
         inbound_text = await routing._build_draw_direct_inbound_text(event, draw_direct_prompt, True)
-        inbound_text = voice.append_reply_modality_hint(inbound_text, input_modality, is_dm=True)
+        inbound_text = voice.append_reply_modality_hint(inbound_text, input_modality, True, cfg.voice_reply)
     else:
         block = await routing._private_message_block(event, bot, user_text, stable_conversation_key, attachments)
     if attachment_policy.looks_like_image_query(user_text) and not attachments:

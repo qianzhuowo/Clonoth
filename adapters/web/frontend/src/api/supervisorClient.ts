@@ -977,6 +977,7 @@ export interface QQBehavior {
   strip_markdown_asterisk: boolean;
   strip_markdown_underscore: boolean;
   auto_like_times: number;
+  voice_reply: { enabled: boolean; on_voice_input: boolean; auto_on_text: boolean; private: boolean; group: boolean };
   notices: {
     task_failed: string; dead_letter: string; search_first: string; search_still: string;
     search_interval_seconds: number; search_max: number;

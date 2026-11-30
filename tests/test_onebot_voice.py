@@ -19,6 +19,7 @@ if "adapters.onebot" not in sys.modules:
 pytest.importorskip("nonebot.adapters.onebot.v11")
 voice = importlib.import_module("adapters.onebot.voice")
 config = importlib.import_module("adapters.onebot.config")
+from clonoth_qq_behavior import VoiceReply  # noqa: E402
 
 ANCHOR = voice.REPLY_ANCHOR
 
@@ -36,27 +37,25 @@ def test_compose_user_text_modalities():
     assert voice.compose_user_text("[语音]", [], True)[2] == "voice"
 
 
-def test_reply_hint_inserted_before_anchor(monkeypatch):
-    monkeypatch.setattr(config, "ONEBOT_VOICE_REPLY", True)
-    monkeypatch.setattr(config, "ONEBOT_VOICE_REPLY_ON_VOICE_INPUT", True)
-    out = voice.append_reply_modality_hint(f"上下文\n{ANCHOR}", "voice", is_dm=False)
+ON = VoiceReply(enabled=True)
+
+
+def test_reply_hint_inserted_before_anchor():
+    out = voice.append_reply_modality_hint(f"上下文\n{ANCHOR}", "voice", False, ON)
     assert out.index("【QQ回复方式提示】") < out.index(ANCHOR)
     assert "群聊中应保持克制" in out
-    monkeypatch.setattr(config, "ONEBOT_VOICE_REPLY", False)
-    assert voice.append_reply_modality_hint("x", "voice", is_dm=True) == "x"
+    assert voice.append_reply_modality_hint("x", "voice", True, VoiceReply()) == "x"
+    # 该场景不允许语音回复时，也不该提示模型写 <tts>
+    assert voice.append_reply_modality_hint("x", "voice", False, VoiceReply(enabled=True, group=False)) == "x"
 
 
-def test_voice_plan(monkeypatch):
-    for k in ("ONEBOT_VOICE_REPLY", "ONEBOT_VOICE_REPLY_ON_VOICE_INPUT", "ONEBOT_VOICE_REPLY_AUTO_ON_TEXT",
-              "ONEBOT_VOICE_REPLY_PRIVATE", "ONEBOT_VOICE_REPLY_GROUP"):
-        monkeypatch.setattr(config, k, True)
+def test_voice_plan():
     group = {"type": "group", "group_id": 1}
     seg = voice.SpeechSegment
-    assert voice.voice_plan("正文<tts voice=\"v\">早点睡</tts>", group, "text") == ("正文早点睡", [seg(text="早点睡", voice="v")])
-    assert voice.voice_plan("纯文字", group, "text") == ("纯文字", [])
-    assert voice.voice_plan("收到```code```", group, "voice") == ("收到```code```", [seg(text="收到")])
-    monkeypatch.setattr(config, "ONEBOT_VOICE_REPLY_GROUP", False)
-    assert voice.voice_plan("<tts>嗨</tts>", group, "text") == ("嗨", [])
+    assert voice.voice_plan("正文<tts voice=\"v\">早点睡</tts>", group, "text", ON) == ("正文早点睡", [seg(text="早点睡", voice="v")])
+    assert voice.voice_plan("纯文字", group, "text", ON) == ("纯文字", [])
+    assert voice.voice_plan("收到```code```", group, "voice", ON) == ("收到```code```", [seg(text="收到")])
+    assert voice.voice_plan("<tts>嗨</tts>", group, "text", VoiceReply(enabled=True, group=False)) == ("嗨", [])
 
 
 def test_transcribe_uses_napcat_mp3(monkeypatch, tmp_path):

@@ -1656,7 +1656,7 @@ async def _send_text_and_attachments(
     failed = send_context is not None and send_context.action_type == "fail"
     if failed:
         text = cfg.notices.task_failed
-    text, voice_segments = voice.voice_plan(text or "", target, input_modality)
+    text, voice_segments = voice.voice_plan(text or "", target, input_modality, cfg.voice_reply)
     # 2026-05-01 修改原因：私聊没有群历史缓存，不应写入 _group_history；群聊
     # 仍保留原来的 Bot 回复入库逻辑，维持后续 @Bot 请求的上下文连续性。
     if text:

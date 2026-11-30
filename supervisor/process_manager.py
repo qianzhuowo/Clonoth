@@ -105,11 +105,6 @@ class ProcessManager:
         self.onebot_owner_id = get_str(runtime_cfg, "supervisor.process_manager.onebot_owner_id", "")
         self.onebot_owner_name = get_str(runtime_cfg, "supervisor.process_manager.onebot_owner_name", "")
         self.onebot_voice_input = get_bool(runtime_cfg, "supervisor.process_manager.onebot_voice_input", True)
-        self.onebot_voice_reply = get_bool(runtime_cfg, "supervisor.process_manager.onebot_voice_reply", False)
-        self.onebot_voice_reply_on_voice_input = get_bool(runtime_cfg, "supervisor.process_manager.onebot_voice_reply_on_voice_input", True)
-        self.onebot_voice_reply_auto_on_text = get_bool(runtime_cfg, "supervisor.process_manager.onebot_voice_reply_auto_on_text", True)
-        self.onebot_voice_reply_private = get_bool(runtime_cfg, "supervisor.process_manager.onebot_voice_reply_private", True)
-        self.onebot_voice_reply_group = get_bool(runtime_cfg, "supervisor.process_manager.onebot_voice_reply_group", True)
         self.onebot_delete_audio_after_use = get_bool(runtime_cfg, "supervisor.process_manager.onebot_delete_audio_after_use", True)
         self.onebot_tts_format = get_str(runtime_cfg, "supervisor.process_manager.onebot_tts_format", "wav")
 
@@ -281,11 +276,6 @@ class ProcessManager:
                 "CLONOTH_QQ_OWNER_ID": self.onebot_owner_id,
                 "CLONOTH_QQ_OWNER_NAME": self.onebot_owner_name,
                 "CLONOTH_ONEBOT_VOICE_INPUT": str(self.onebot_voice_input).lower(),
-                "CLONOTH_ONEBOT_VOICE_REPLY": str(self.onebot_voice_reply).lower(),
-                "CLONOTH_ONEBOT_VOICE_REPLY_ON_VOICE_INPUT": str(self.onebot_voice_reply_on_voice_input).lower(),
-                "CLONOTH_ONEBOT_VOICE_REPLY_AUTO_ON_TEXT": str(self.onebot_voice_reply_auto_on_text).lower(),
-                "CLONOTH_ONEBOT_VOICE_REPLY_PRIVATE": str(self.onebot_voice_reply_private).lower(),
-                "CLONOTH_ONEBOT_VOICE_REPLY_GROUP": str(self.onebot_voice_reply_group).lower(),
                 "CLONOTH_ONEBOT_DELETE_AUDIO_AFTER_USE": str(self.onebot_delete_audio_after_use).lower(),
                 "CLONOTH_ONEBOT_TTS_FORMAT": self.onebot_tts_format,
             },

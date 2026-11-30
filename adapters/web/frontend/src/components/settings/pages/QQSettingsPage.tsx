@@ -10,7 +10,7 @@ import { errorText, notify } from '../../../store/toastStore';
 import { Button } from '../../common';
 import { AuthRequired, Card, FieldLabel, PageHeader, PageShell, SelectInput, TextInput } from './settingsPagePrimitives';
 
-type Section = 'debounce' | 'pacing' | 'forward' | 'receipt' | 'notices';
+type Section = 'debounce' | 'pacing' | 'forward' | 'receipt' | 'voice_reply' | 'notices';
 
 const Row = ({ children }: { children: ReactNode }) => <div className="grid gap-3 sm:grid-cols-2">{children}</div>;
 
@@ -176,6 +176,16 @@ export const QQSettingsPage = () => {
                 onChange={(e) => setIn('forward', { nickname: e.target.value })} />
             </div>
           </Row>
+        </div>
+      </Card>
+
+      <Card title="语音回复" description="需要先在“语音”页配好 TTS 后端。关闭时不提示模型写 <tts>，也不发语音。">
+        <div className="space-y-2">
+          <Check label="允许语音回复" checked={value.voice_reply.enabled} onChange={(v) => setIn('voice_reply', { enabled: v })} />
+          <Check label="用户发语音时回复语音" checked={value.voice_reply.on_voice_input} onChange={(v) => setIn('voice_reply', { on_voice_input: v })} />
+          <Check label="用户发文字时允许模型标出语音段" checked={value.voice_reply.auto_on_text} onChange={(v) => setIn('voice_reply', { auto_on_text: v })} />
+          <Check label="私聊" checked={value.voice_reply.private} onChange={(v) => setIn('voice_reply', { private: v })} />
+          <Check label="群聊" checked={value.voice_reply.group} onChange={(v) => setIn('voice_reply', { group: v })} />
         </div>
       </Card>
 

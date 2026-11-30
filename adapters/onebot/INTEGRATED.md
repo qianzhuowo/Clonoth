@@ -227,17 +227,24 @@ QQ 语音输入和语音回复已经接入现有 Mimo ASR/TTS 工作流。
 6. 合成后的音频优先用 QQ `record` 消息发送。发送失败时退回为普通文件上传。
 7. TTS 音频发送完成后会被删除。长期不保留接收和生成的音频文件。
 
-相关配置位于 `config/runtime.yaml`：
+语音输入与音频文件处理在 `config/runtime.yaml`（改后需重启 OneBot）：
 
 ```yaml
 onebot_voice_input: true
-onebot_voice_reply: true
-onebot_voice_reply_on_voice_input: true
-onebot_voice_reply_auto_on_text: true
-onebot_voice_reply_private: true
-onebot_voice_reply_group: true
 onebot_delete_audio_after_use: true
 onebot_tts_format: "wav"
+```
+
+是否语音回复属于 QQ 交互行为，在 `data/config.yaml` 的 `qq.voice_reply`（网页设置 → QQ，下一条消息生效）：
+
+```yaml
+qq:
+  voice_reply:
+    enabled: false        # 配好 TTS 后端再打开；关闭时不向模型注入 <tts> 提示
+    on_voice_input: true  # 用户发语音时回复语音
+    auto_on_text: true    # 用户发文字时允许模型标 <tts> 段
+    private: true
+    group: true
 ```
 
 用户不需要输入 `[TTS:auto]` 或其他特殊标记。语音回复标记由模型按适配器注入的提示生成。

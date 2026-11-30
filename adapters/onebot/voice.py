@@ -20,6 +20,7 @@ import httpx
 
 from clonoth_sdk import speech
 from clonoth_sdk.speech import SpeechSegment
+from clonoth_qq_behavior import VoiceReply
 
 from . import config, state
 from .emoji_handler import strip_output_markers
@@ -128,14 +129,14 @@ def compose_user_text(raw_text: str, transcripts: List[str], had_audio: bool) ->
     return base, base, "text"
 
 
-def append_reply_modality_hint(inbound_text: str, input_modality: str, is_dm: bool) -> str:
+def append_reply_modality_hint(inbound_text: str, input_modality: str, is_dm: bool, rules: VoiceReply) -> str:
     """Tell the model when a voice reply is expected/allowed; users never type markers."""
-    if not config.ONEBOT_VOICE_REPLY:
+    if not rules.enabled or not (rules.private if is_dm else rules.group):
         return inbound_text
-    if input_modality == "voice" and config.ONEBOT_VOICE_REPLY_ON_VOICE_INPUT:
+    if input_modality == "voice" and rules.on_voice_input:
         hint = ("【QQ回复方式提示】\n本轮用户通过 QQ 语音消息发来请求。请优先生成适合语音发送的简短自然语言回复，"
                 "并用 <tts>...</tts> 标出适合发送为 QQ 语音消息的内容。普通正文仍可保留必要说明。")
-    elif input_modality == "text" and config.ONEBOT_VOICE_REPLY_AUTO_ON_TEXT:
+    elif input_modality == "text" and rules.auto_on_text:
         hint = ("【QQ回复方式提示】\n本轮用户通过 QQ 文字消息发来请求。通常使用文字回复。若你判断本轮适合额外发送语音回复，"
                 "例如用户明确要求语音、回复很短、需要提醒或安抚，可以用 <tts>...</tts> 标出适合发送为 QQ 语音消息的内容。"
                 "如果不适合语音回复，不要使用 TTS 标记。")
@@ -153,10 +154,12 @@ def fallback_spoken_text(display_text: str) -> str:
     return speech.fallback_text(_QQ_EMOJI_MARK_RE.sub("", strip_output_markers(display_text or "")))
 
 
-def voice_plan(text: str, target: Dict[str, Any], input_modality: str) -> Tuple[str, List[SpeechSegment]]:
+def voice_plan(
+    text: str, target: Dict[str, Any], input_modality: str, rules: VoiceReply
+) -> Tuple[str, List[SpeechSegment]]:
     """(display text, segments to speak); segments is empty when no voice should be sent."""
     display, segments = speech.parse_segments(text)
-    if not voice_reply_allowed(target, input_modality, bool(segments)):
+    if not voice_reply_allowed(target, input_modality, bool(segments), rules):
         return display, []
     if not segments:
         fallback = fallback_spoken_text(display)
@@ -164,16 +167,19 @@ def voice_plan(text: str, target: Dict[str, Any], input_modality: str) -> Tuple[
     return display, segments
 
 
-def voice_reply_allowed(target: Dict[str, Any], input_modality: str, has_tts_segments: bool) -> bool:
-    if not config.ONEBOT_VOICE_REPLY:
+def voice_reply_allowed(
+    target: Dict[str, Any], input_modality: str, has_tts_segments: bool, rules: VoiceReply
+) -> bool:
+    """qq.voice_reply decides whether this reply may carry QQ voice."""
+    if not rules.enabled:
         return False
-    if target.get("type") == "private" and not config.ONEBOT_VOICE_REPLY_PRIVATE:
+    if target.get("type") == "private" and not rules.private:
         return False
-    if target.get("type") == "group" and not config.ONEBOT_VOICE_REPLY_GROUP:
+    if target.get("type") == "group" and not rules.group:
         return False
-    if input_modality == "voice" and config.ONEBOT_VOICE_REPLY_ON_VOICE_INPUT:
+    if input_modality == "voice" and rules.on_voice_input:
         return True
-    return input_modality == "text" and has_tts_segments and config.ONEBOT_VOICE_REPLY_AUTO_ON_TEXT
+    return input_modality == "text" and has_tts_segments and rules.auto_on_text
 
 
 def _resolve_path(attachment: Dict[str, Any]) -> Optional[Path]:

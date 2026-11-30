@@ -81,6 +81,15 @@ class Receipt:
 
 
 @dataclass(frozen=True)
+class VoiceReply:
+    enabled: bool = False  # off until a TTS backend is configured; off = no <tts> hint to the model
+    on_voice_input: bool = True  # voice input -> reply by voice
+    auto_on_text: bool = True  # text input -> model may mark <tts> segments
+    private: bool = True
+    group: bool = True
+
+
+@dataclass(frozen=True)
 class Notices:
     task_failed: str = "出错了，这次没能回复，请稍后再试。"
     dead_letter: str = "刚才的回复 QQ 侧没有确认送达。如果你没收到，发送 /重发 可重新投递（若其实已送达会重复一条）。"
@@ -105,6 +114,7 @@ class QQBehavior:
     strip_markdown_asterisk: bool = True
     strip_markdown_underscore: bool = False
     auto_like_times: int = 0  # 0 = off
+    voice_reply: VoiceReply = field(default_factory=VoiceReply)
     notices: Notices = field(default_factory=Notices)
 
 

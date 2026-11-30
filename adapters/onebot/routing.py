@@ -545,7 +545,9 @@ def merge_private_items(items: List[state.InboundItem]) -> state.InboundItem:
     if any(item.platform_updates.get("_qq_input_modality") == "voice" for item in items):
         platform_updates["_qq_input_modality"] = "voice"
     text = _private_inbound_envelope(last.event, [item.block for item in items])
-    text = voice.append_reply_modality_hint(text, platform_updates.get("_qq_input_modality"), is_dm=True)
+    text = voice.append_reply_modality_hint(
+        text, platform_updates.get("_qq_input_modality"), True, last.behavior.voice_reply
+    )
     return replace(
         last,
         text=text,

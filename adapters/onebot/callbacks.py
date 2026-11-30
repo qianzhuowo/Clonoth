@@ -196,7 +196,7 @@ class TangQiuCallbacks:
         if reactions:
             await self.add_reactions(trigger, reactions)
         # 中间回复只发送显式 <tts> 段，不因语音输入自动整段合成。
-        text, voice_segments = voice.voice_plan(text or "", target, "text")
+        text, voice_segments = voice.voice_plan(text or "", target, "text", behavior.current().voice_reply)
         if voice_segments:
             await voice.send_voice_segments(bot, target, trigger.conversation_key, voice_segments)
         if text:

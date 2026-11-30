@@ -64,15 +64,13 @@ def test_group_member_is_rejected(runtime, monkeypatch):
 
 
 @pytest.mark.parametrize(("user_id", "role"), [(2, "owner"), (2, "admin"), (1, "member")])
-def test_group_reset_clears_session_history_and_queue(runtime, monkeypatch, user_id, role):
+def test_group_reset_clears_session_history_and_pending_merge(runtime, monkeypatch, user_id, role):
     client = SimpleNamespace(reset_conversation=AsyncMock(return_value={"ok": True, "old_session_id": "s1"}))
     monkeypatch.setattr(runtime.state, "_client", client)
     runtime.state._group_history[100].append("[10:34] Bot: 🧠thought ...")
     runtime.state._group_content_records[100].append(object())
-    queued = SimpleNamespace(stable_conversation_key=CONV)
-    other = SimpleNamespace(stable_conversation_key="qq_group:other")
-    runtime.state._qq_queue.extend([queued, other])
-    runtime.state._qq_queue_by_key.update({CONV: queued, "qq_group:other": other})
+    dropped: list[str] = []
+    monkeypatch.setattr(runtime.routing.MERGE, "drop", lambda key: dropped.append(key) or True)
 
     reply = _run(runtime, _group_event(user_id=user_id, role=role), "/清空上下文")
 
@@ -80,8 +78,7 @@ def test_group_reset_clears_session_history_and_queue(runtime, monkeypatch, user
     client.reset_conversation.assert_awaited_once_with(CONV)
     assert 100 not in runtime.state._group_history
     assert 100 not in runtime.state._group_content_records
-    assert list(runtime.state._qq_queue) == [other]
-    assert CONV not in runtime.state._qq_queue_by_key
+    assert dropped == [CONV]
 
 
 def test_private_user_may_reset_own_conversation(runtime, monkeypatch):

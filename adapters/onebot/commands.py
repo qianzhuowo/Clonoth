@@ -27,7 +27,7 @@ import uuid
 
 from clonoth_sdk.outbound_store import OutboundOwnershipError
 
-from . import access, behavior, inbound_attachments, message_parse, profiles, send, state
+from . import access, behavior, inbound_attachments, message_parse, profiles, routing, send, state
 
 logger = logging.getLogger("nonebot.plugin.clonoth_agent")
 
@@ -840,17 +840,6 @@ def _may_clear_context(event: Event) -> bool:
     return role in {"owner", "admin"}
 
 
-async def _drop_queued_inbound(conversation_key: str) -> bool:
-    """丢弃该会话尚未提交的排队消息，避免清空后旧消息又被送进新会话。"""
-    async with state._qq_queue_condition:
-        item = state._qq_queue_by_key.pop(conversation_key, None)
-        if item is None:
-            return False
-        with contextlib.suppress(ValueError):
-            state._qq_queue.remove(item)
-        return True
-
-
 async def _maybe_handle_clear_context_command(
     *,
     event: Event,
@@ -870,7 +859,8 @@ async def _maybe_handle_clear_context_command(
     if state._client is None:
         return "Clonoth Agent 尚未初始化，请稍后重试。"
 
-    dropped = await _drop_queued_inbound(conversation_key)
+    # 丢弃防抖窗口里尚未提交的消息，避免清空后旧消息又被送进新会话。
+    dropped = routing.MERGE.drop(conversation_key)
     try:
         result = await state._client.reset_conversation(conversation_key)
     except Exception as exc:

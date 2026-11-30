@@ -226,8 +226,8 @@ def sent_faces(message_id: Any) -> List[str]:
 
 
 @dataclass
-class QueuedInbound:
-    matcher: Any
+class InboundItem:
+    """一条组装好的入站消息。私聊普通消息的 text 为空，由 routing 用 block 统一组装包络。"""
     bot: Bot
     event: Event
     channel: str
@@ -240,18 +240,7 @@ class QueuedInbound:
     user_text: str
     behavior: QQBehavior
     entry_node_id: str = ""
-
-
-_qq_queue: Deque[QueuedInbound] = deque()
-
-
-_qq_queue_by_key: Dict[str, QueuedInbound] = {}
-
-
-_qq_queue_condition = asyncio.Condition()
-
-
-_qq_waiting_replies: Dict[str, asyncio.Event] = {}
+    block: str = ""
 
 
 _auto_like_today: Dict[int, str] = {}
@@ -279,9 +268,6 @@ _event_router: Optional[EventRouter] = None
 
 
 _router_task: Optional[asyncio.Task] = None
-
-
-_qq_queue_tasks: List[asyncio.Task] = []
 
 
 _callbacks: Any = None  # callbacks.TangQiuCallbacks, set on startup

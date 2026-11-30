@@ -207,17 +207,14 @@ class TangQiuCallbacks:
             source_attachments = platform_data.get("_source_attachments")
             if not isinstance(source_attachments, list):
                 source_attachments = []
-            if await send._send_split_text(
+            await send._send_split_text(
                 bot,
                 target,
                 text,
                 source_attachments=source_attachments,
                 send_context=send_context,
                 cfg=behavior.current(),
-            ):
-                conv_key = target.get("conversation_key")
-                if conv_key:
-                    send._mark_qq_reply_finished(str(conv_key))
+            )
 
     async def send_to_channel(
         self,
@@ -323,8 +320,6 @@ class TangQiuCallbacks:
             if target is not None and not target.get("conversation_key"):
                 target["conversation_key"] = state.ANON.real_conversation_key(conversation_key)
         conv_key = str((target or {}).get("conversation_key") or conversation_key or "")
-        if conv_key:
-            send._mark_qq_reply_finished(conv_key)
         event = platform_data.get("event")
         if bot and event is not None:
             try:

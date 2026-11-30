@@ -165,13 +165,6 @@ def _message_from_processed_segments(segments: List[Dict[str, Any]]) -> Message:
     return Message(message_segments)
 
 
-def _mark_qq_reply_finished(conversation_key: str) -> None:
-    for key in {conversation_key, state.ANON.real_conversation_key(conversation_key)}:
-        event = state._qq_waiting_replies.get(key)
-        if event is not None:
-            event.set()
-
-
 def _message_dedup_text(message: Any) -> str:
     """生成用于 QQ 发送幂等判断的稳定文本。"""
     try:
@@ -1567,9 +1560,6 @@ async def _send_attachments_confirmed(
     except Exception:
         logger.warning("onebot_attachment_batch_failed", exc_info=True)
         raise
-    conv_key = target.get("conversation_key")
-    if conv_key:
-        _mark_qq_reply_finished(str(conv_key))
 
 
 async def _send_text_and_attachments(
@@ -1615,9 +1605,6 @@ async def _send_text_and_attachments(
         await _send_attachments_confirmed(
             bot, target, attachments, send_context=send_context, cfg=cfg,
         )
-        return
-    if conv_key:
-        _mark_qq_reply_finished(str(conv_key))
 
 
 async def _set_message_react(bot: Bot, event: Any, emoji_id: str, enabled: bool) -> bool:

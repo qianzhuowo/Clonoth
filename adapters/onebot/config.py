@@ -125,14 +125,6 @@ REPLY_ATTACHMENT_CACHE_FILE = _env_str(
     os.path.join(CLONOTH_WORKSPACE, "data", "cache", "onebot_reply_attachments.json"),
 )
 
-# ---- 排队 ---------------------------------------------------------------------
-ENABLE_QQ_QUEUE = _env_bool("ONEBOT_ENABLE_QQ_QUEUE", False)
-QQ_QUEUE_INTERVAL = _env_float("ONEBOT_QQ_QUEUE_INTERVAL", 2.0, min_value=0.0)
-QQ_QUEUE_REPLY_TIMEOUT = _env_float("ONEBOT_QQ_QUEUE_REPLY_TIMEOUT", 120.0, min_value=1.0)
-# 多 worker + 默认不等待回复，避免单个慢任务阻塞 QQ 聊天。
-QQ_QUEUE_WORKERS = _env_int("ONEBOT_QQ_QUEUE_WORKERS", 4, min_value=1, max_value=32)
-QQ_QUEUE_WAIT_FOR_REPLY = _env_bool("ONEBOT_QQ_QUEUE_WAIT_FOR_REPLY", False)
-
 # ---- 自然语言转发 Bridge ------------------------------------------------------
 # AI 通过 qq_forward 工具经本地 HTTP Bridge 调用 Bot 进程转发消息；真实群号/QQ 号只留在 Bot 进程内。
 ENABLE_FORWARD_BRIDGE = _env_bool("ONEBOT_ENABLE_FORWARD_BRIDGE", True)

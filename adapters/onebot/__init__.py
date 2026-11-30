@@ -12,12 +12,7 @@ from .attachment_policy import normalise_file_item
 from .config import BQBS_PATH
 from .config import CLONOTH_BASE_URL
 from .config import CLONOTH_WORKSPACE
-from .config import ENABLE_QQ_QUEUE
 from .config import ENTRY_NODE_ID
-from .config import QQ_QUEUE_INTERVAL
-from .config import QQ_QUEUE_REPLY_TIMEOUT
-from .config import QQ_QUEUE_WAIT_FOR_REPLY
-from .config import QQ_QUEUE_WORKERS
 from .emoji_handler import load_bqbs
 from .emoji_handler import set_at_alias_resolver
 from clonoth_sdk import BotConfig
@@ -104,15 +99,6 @@ async def _startup() -> None:
     )
     state._event_router.set_raw_event_hook(callbacks._handle_approval_raw_event)
     state._router_task = asyncio.create_task(state._event_router.run())
-    if ENABLE_QQ_QUEUE and not any(not task.done() for task in state._qq_queue_tasks):
-        state._qq_queue_tasks = [asyncio.create_task(routing._qq_queue_worker_forever()) for _ in range(QQ_QUEUE_WORKERS)]
-        logger.info(
-            "QQ queue enabled: workers=%s interval=%ss wait_for_reply=%s reply_timeout=%ss",
-            QQ_QUEUE_WORKERS,
-            QQ_QUEUE_INTERVAL,
-            QQ_QUEUE_WAIT_FOR_REPLY,
-            QQ_QUEUE_REPLY_TIMEOUT,
-        )
     with contextlib.suppress(Exception):
         await forward_bridge._start_forward_bridge()
     logger.info("Clonoth Agent QQ adapter started: %s", CLONOTH_BASE_URL)
@@ -128,13 +114,7 @@ async def _shutdown() -> None:
         with contextlib.suppress(asyncio.CancelledError):
             await state._router_task
         state._router_task = None
-    if state._qq_queue_tasks:
-        for task in state._qq_queue_tasks:
-            task.cancel()
-        for task in state._qq_queue_tasks:
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
-        state._qq_queue_tasks = []
+    await routing.MERGE.close()
     if state._client is not None:
         await state._client.close()
         state._client = None
@@ -301,8 +281,7 @@ async def _handle_agent(bot: Bot, event: GroupMessageEvent) -> None:
         "_qq_input_modality": input_modality,
     }
     try:
-        ok = await routing._enqueue_or_submit_inbound(state.QueuedInbound(
-            matcher=_agent_matcher,
+        ok = await routing.submit_inbound_item(state.InboundItem(
             bot=bot,
             event=event,
             channel="qq_group",
@@ -415,6 +394,35 @@ async def _handle_private_agent(bot: Bot, event: PrivateMessageEvent) -> None:
 
     real_conversation_key = f"qq_private:{user_id}"
     stable_conversation_key = state.ANON.stable_conversation_key(real_conversation_key)
+    # 防抖占位必须在任何 await 之前，保证同一私聊的消息按收到顺序进批次。
+    slot = routing.MERGE.begin(stable_conversation_key, cfg.debounce.private_seconds)
+    item: state.InboundItem | None = None
+    try:
+        item = await _private_inbound_item(bot, event, cfg, user_text, real_conversation_key, stable_conversation_key)
+    finally:
+        routing.MERGE.finish(slot, item)
+    if slot is not None:
+        await _private_matcher.finish()
+    try:
+        ok = await routing.submit_private_items([item])
+    except Exception as exc:
+        logger.exception("submit private inbound failed")
+        await _private_matcher.finish(f"无法连接到 Clonoth Agent：{exc}")
+    if not ok:
+        await _private_matcher.finish("Clonoth Agent 未接受本次请求。")
+    await _private_matcher.finish()
+
+
+async def _private_inbound_item(
+    bot: Bot,
+    event: PrivateMessageEvent,
+    cfg: QQBehavior,
+    user_text: str,
+    real_conversation_key: str,
+    stable_conversation_key: str,
+) -> state.InboundItem:
+    """私聊命令分支直接 finish（抛 FinishedException）；普通聊天返回组装好的入站条目。"""
+    user_id = int(event.user_id)
     clear_ctx_reply = await commands._maybe_handle_clear_context_command(
         event=event,
         user_text=user_text,
@@ -456,17 +464,23 @@ async def _handle_private_agent(bot: Bot, event: PrivateMessageEvent) -> None:
     user_text, _history_text, input_modality = voice.compose_user_text(user_text, transcripts, had_voice)
     draw_direct_prompt = routing._parse_direct_draw_command(user_text)
     entry_node_id = state.DRAW_NODE_ID if draw_direct_prompt is not None else ""
-    inbound_text = await routing._build_draw_direct_inbound_text(event, draw_direct_prompt, True) if draw_direct_prompt is not None else await routing._build_private_inbound_text(event, bot, user_text, stable_conversation_key, attachments)
-    inbound_text = voice.append_reply_modality_hint(inbound_text, input_modality, is_dm=True)
+    block = ""
+    inbound_text = ""
+    if draw_direct_prompt is not None:
+        inbound_text = await routing._build_draw_direct_inbound_text(event, draw_direct_prompt, True)
+        inbound_text = voice.append_reply_modality_hint(inbound_text, input_modality, is_dm=True)
+    else:
+        block = await routing._private_message_block(event, bot, user_text, stable_conversation_key, attachments)
     if attachment_policy.looks_like_image_query(user_text) and not attachments:
         attachment_errors.append(
             "当前消息和引用链都没有图片；不得从聊天历史猜测图片内容，请让用户在本条消息里附图，或引用原图后再发送。"
         )
-    if attachment_errors:
-        inbound_text += "\n\n【图片处理提示】\n" + "\n".join(dict.fromkeys(attachment_errors))
-    if attachments:
-        for att in attachments:
-            inbound_text = inbound_text.replace("[图片]", f"[图片: {att['path']}]", 1)
+    notes = "\n\n【图片处理提示】\n" + "\n".join(dict.fromkeys(attachment_errors)) if attachment_errors else ""
+    for att in attachments:
+        block = block.replace("[图片]", f"[图片: {att['path']}]", 1)
+        inbound_text = inbound_text.replace("[图片]", f"[图片: {att['path']}]", 1)
+    block += notes
+    inbound_text += notes if inbound_text else ""
 
     platform_updates = {
         "bot": bot,
@@ -477,30 +491,20 @@ async def _handle_private_agent(bot: Bot, event: PrivateMessageEvent) -> None:
         "_source_attachments": [dict(att) for att in attachments if isinstance(att, dict)],
         "_qq_input_modality": input_modality,
     }
-    try:
-        ok = await routing._enqueue_or_submit_inbound(state.QueuedInbound(
-            matcher=_private_matcher,
-            bot=bot,
-            event=event,
-            channel="qq_private",
-            real_conversation_key=real_conversation_key,
-            stable_conversation_key=stable_conversation_key,
-            text=inbound_text,
-            attachments=attachments or [],
-            is_dm=True,
-            platform_updates=platform_updates,
-            user_text=user_text,
-            behavior=cfg,
-            entry_node_id=entry_node_id,
-        ))
-        try:
-            await bot.call_api("set_input_status", user_id=int(event.user_id), event_type=1)
-        except Exception:
-            pass
-    except Exception as exc:
-        logger.exception("submit private inbound failed")
-        await _private_matcher.finish(f"无法连接到 Clonoth Agent：{exc}")
-
-    if not ok:
-        await _private_matcher.finish("Clonoth Agent 未接受本次请求。")
-    await _private_matcher.finish()
+    with contextlib.suppress(Exception):
+        await bot.call_api("set_input_status", user_id=user_id, event_type=1)
+    return state.InboundItem(
+        bot=bot,
+        event=event,
+        channel="qq_private",
+        real_conversation_key=real_conversation_key,
+        stable_conversation_key=stable_conversation_key,
+        text=inbound_text,
+        attachments=attachments or [],
+        is_dm=True,
+        platform_updates=platform_updates,
+        user_text=user_text,
+        behavior=cfg,
+        entry_node_id=entry_node_id,
+        block=block,
+    )

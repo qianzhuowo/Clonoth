@@ -4,12 +4,8 @@ from __future__ import annotations
 import logging
 from .attachment_policy import is_outbound_or_self_event
 from .attachment_policy import source_attachments_from_merged
-from .config import ENABLE_QQ_QUEUE
 from .config import ENTRY_NODE_ID
 from .config import ONEBOT_STATE_FILE
-from .config import QQ_QUEUE_INTERVAL
-from .config import QQ_QUEUE_REPLY_TIMEOUT
-from .config import QQ_QUEUE_WAIT_FOR_REPLY
 from clonoth_fs import atomic_write_json
 from clonoth_qq_behavior import QQBehavior
 from clonoth_sdk import TriggerInfo
@@ -17,17 +13,21 @@ from nonebot.adapters.onebot.v11 import Bot
 from nonebot.adapters.onebot.v11 import Event
 from nonebot.adapters.onebot.v11 import GroupMessageEvent
 from nonebot.adapters.onebot.v11 import PrivateMessageEvent
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from typing import Dict
 from typing import List
 from typing import Optional
 import asyncio
+import contextlib
 import datetime as dt
 import json
 import time
 
 from . import access, behavior, history, message_parse, state
+from . import send, voice
+from .inbound_merge import InboundMerge
 
 logger = logging.getLogger("nonebot.plugin.clonoth_agent")
 
@@ -305,30 +305,37 @@ async def _build_draw_direct_inbound_text(event: Event, user_text: str, is_dm: b
     ])
 
 
-async def _build_private_inbound_text(event: PrivateMessageEvent, bot: Bot, user_text: str, conversation_key: str, attachments: List[Dict[str, Any]]) -> str:
-    """组装提交给 tangqiu_main 的私聊 inbound 文本，并匿名化 QQ 用户号。"""
+async def _private_message_block(event: PrivateMessageEvent, bot: Bot, user_text: str, conversation_key: str, attachments: List[Dict[str, Any]]) -> str:
+    """一条私聊消息的正文块：引用上下文 + “name（user）: text”；引用里的附件追加到 attachments。"""
     fallback_text = await state.forward_expander(bot).to_text(event.get_message(), getattr(bot, "self_id", None))
     text = state.ANON.anonymize_text((user_text or fallback_text).strip() or "你好")
     name = state.ANON.anonymize_text(state.PROFILES.sender_display_name(event.sender, event.user_id))
     user = state.ANON.anonymize_user_id(event.user_id)
-    now = dt.datetime.now(state._CST).strftime("%Y-%m-%d %H:%M CST")
-    parts: List[str] = [f"当前时间: {now}"]
+    parts: List[str] = []
     reply_context, quoted_attachments = await history._build_reply_context(event, bot, conversation_key)
     if quoted_attachments:
         attachments.extend(quoted_attachments)
     if reply_context:
-        parts.extend(["", "【当前消息引用】", reply_context])
-    parts.extend([
+        parts.extend(["【当前消息引用】", reply_context, ""])
+    parts.append(f"{name}（{user}）: {text}")
+    return "\n".join(parts)
+
+
+def _private_inbound_envelope(event: PrivateMessageEvent, blocks: List[str]) -> str:
+    """私聊 inbound 包络：当前时间 + 身份块（一次）+ 按序列出各条消息块。单条与合并共用。"""
+    now = dt.datetime.now(state._CST).strftime("%Y-%m-%d %H:%M CST")
+    name = state.ANON.anonymize_text(state.PROFILES.sender_display_name(event.sender, event.user_id))
+    return "\n".join([
+        f"当前时间: {now}",
         "",
         "【当前用户身份】",
         *state.PROFILES.identity_lines(event.user_id, name, is_admin=access.is_admin_user(event.user_id)),
         "",
         "【当前用户指令】",
-        f"{name}（{user}）: {text}",
+        "\n\n".join(blocks),
         "",
         "请根据以上上下文，执行当前用户的指令并给出回复。",
     ])
-    return "\n".join(parts)
 
 
 async def _try_preempt_running_task(
@@ -515,82 +522,74 @@ async def _submit_or_preempt_inbound(
     return True
 
 
-async def _enqueue_or_submit_inbound(item: state.QueuedInbound) -> bool:
-    if not ENABLE_QQ_QUEUE:
-        return await _submit_or_preempt_inbound(
-            bot=item.bot,
-            event=item.event,
-            channel=item.channel,
-            real_conversation_key=item.real_conversation_key,
-            stable_conversation_key=item.stable_conversation_key,
-            inbound_text=item.text,
-            user_text=item.user_text,
-            attachments=item.attachments,
-            is_dm=item.is_dm,
-            platform_updates=item.platform_updates,
-            cfg=item.behavior,
-            entry_node_id=item.entry_node_id,
-        )
+async def submit_inbound_item(item: state.InboundItem) -> bool:
+    return await _submit_or_preempt_inbound(
+        bot=item.bot,
+        event=item.event,
+        channel=item.channel,
+        real_conversation_key=item.real_conversation_key,
+        stable_conversation_key=item.stable_conversation_key,
+        inbound_text=item.text,
+        user_text=item.user_text,
+        attachments=item.attachments,
+        is_dm=item.is_dm,
+        platform_updates=item.platform_updates,
+        cfg=item.behavior,
+        entry_node_id=item.entry_node_id,
+    )
 
-    async with state._qq_queue_condition:
-        existing = state._qq_queue_by_key.get(item.stable_conversation_key)
-        if existing is not None:
-            existing.text = f"{existing.text}\n\n【排队期间追加消息】\n{item.text}"
-            existing.attachments.extend(item.attachments)
-            existing.event = item.event
-            existing.platform_updates = dict(item.platform_updates)
-            # The merged task uses all accumulated attachments, so its eventual
-            # Bot text reply must bind all of those same source images rather than
-            # only the last queued message's list.
-            existing.platform_updates["_source_attachments"] = source_attachments_from_merged(
-                existing.attachments
-            )
-            existing.user_text = f"{existing.user_text}\n{item.user_text}".strip()
+
+def merge_private_items(items: List[state.InboundItem]) -> state.InboundItem:
+    """把同一私聊的若干普通消息合成一次提交：包络只组装一次，平台对象取最后一条。"""
+    last = items[-1]
+    attachments = [att for item in items for att in item.attachments]
+    platform_updates = dict(last.platform_updates)
+    platform_updates["_source_attachments"] = source_attachments_from_merged(attachments)
+    if any(item.platform_updates.get("_qq_input_modality") == "voice" for item in items):
+        platform_updates["_qq_input_modality"] = "voice"
+    text = _private_inbound_envelope(last.event, [item.block for item in items])
+    text = voice.append_reply_modality_hint(text, platform_updates.get("_qq_input_modality"), is_dm=True)
+    return replace(
+        last,
+        text=text,
+        attachments=attachments,
+        platform_updates=platform_updates,
+        user_text="\n".join(item.user_text for item in items if item.user_text),
+    )
+
+
+def _runs(items: List[state.InboundItem]) -> List[List[state.InboundItem]]:
+    """按序切成“普通消息连续段 / 单条直达命令”，直达命令（entry_node_id）单独提交。"""
+    runs: List[List[state.InboundItem]] = []
+    for item in items:
+        if item.entry_node_id or not runs or runs[-1][-1].entry_node_id:
+            runs.append([item])
         else:
-            state._qq_queue.append(item)
-            state._qq_queue_by_key[item.stable_conversation_key] = item
-        state._qq_queue_condition.notify()
-    return True
+            runs[-1].append(item)
+    return runs
 
 
-async def _qq_queue_worker_forever() -> None:
-    while True:
-        async with state._qq_queue_condition:
-            while not state._qq_queue:
-                await state._qq_queue_condition.wait()
-            item = state._qq_queue.popleft()
-            state._qq_queue_by_key.pop(item.stable_conversation_key, None)
+async def submit_private_items(items: List[state.InboundItem]) -> bool:
+    ok = True
+    for run in _runs(items):
+        item = run[0] if run[0].entry_node_id else merge_private_items(run)
+        ok = await submit_inbound_item(item) and ok
+    return ok
 
-        reply_event: Optional[asyncio.Event] = None
-        if QQ_QUEUE_WAIT_FOR_REPLY:
-            reply_event = asyncio.Event()
-            state._qq_waiting_replies[item.stable_conversation_key] = reply_event
-        try:
-            await _submit_or_preempt_inbound(
-                bot=item.bot,
-                event=item.event,
-                channel=item.channel,
-                real_conversation_key=item.real_conversation_key,
-                stable_conversation_key=item.stable_conversation_key,
-                inbound_text=item.text,
-                user_text=item.user_text,
-                attachments=item.attachments,
-                is_dm=item.is_dm,
-                platform_updates=item.platform_updates,
-                cfg=item.behavior,
-                entry_node_id=item.entry_node_id,
-            )
-            if reply_event is not None:
-                try:
-                    await asyncio.wait_for(reply_event.wait(), timeout=QQ_QUEUE_REPLY_TIMEOUT)
-                except asyncio.TimeoutError:
-                    logger.warning("QQ queue reply wait timed out conversation=%s timeout=%ss", item.real_conversation_key, QQ_QUEUE_REPLY_TIMEOUT)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception("failed to process QQ queue item conversation=%s", item.real_conversation_key)
-        finally:
-            if reply_event is not None:
-                state._qq_waiting_replies.pop(item.stable_conversation_key, None)
-        if QQ_QUEUE_INTERVAL > 0:
-            await asyncio.sleep(QQ_QUEUE_INTERVAL)
+
+async def _submit_merged_batch(items: List[state.InboundItem]) -> None:
+    """防抖窗口到期后的提交；失败时经统一发送口提示用户。"""
+    last = items[-1]
+    try:
+        ok = await submit_private_items(items)
+    except Exception as exc:
+        logger.exception("submit merged private inbound failed")
+        ok, notice = False, f"无法连接到 Clonoth Agent：{exc}"
+    else:
+        notice = "Clonoth Agent 未接受本次请求。"
+    if not ok:
+        with contextlib.suppress(Exception):
+            await send._send_qq_message(last.bot, {"type": "private", "user_id": int(last.event.user_id)}, notice)
+
+
+MERGE: InboundMerge[state.InboundItem] = InboundMerge(_submit_merged_batch, size=lambda item: len(item.block))

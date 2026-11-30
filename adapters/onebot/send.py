@@ -18,6 +18,7 @@ from .send_contract import make_idempotency_key
 from .send_contract import protected_claim_send
 from .send_contract import validate_send_request
 from clonoth_qq_behavior import Notices
+from clonoth_qq_behavior import Pacing
 from clonoth_qq_behavior import QQBehavior
 from nonebot import get_bot
 from nonebot.adapters.onebot.v11 import Bot
@@ -38,7 +39,7 @@ import re
 import time
 import uuid
 
-from . import anon, approval, behavior, commands, history, inbound_attachments, profiles, state, voice
+from . import anon, approval, behavior, commands, history, inbound_attachments, profiles, reply_layout, state, voice
 
 logger = logging.getLogger("nonebot.plugin.clonoth_agent")
 
@@ -623,11 +624,9 @@ async def _send_split_text(
     # 2026-05-01 修改原因：文本拆分逻辑对群聊和私聊相同，实际发送交给
     # _send_qq_message 处理，确保私聊也能复用表情替换和分段发送能力。
     sent_any = False
-    parts = text.split(state._SPLIT_SIGNAL) if text else []
-    for index, raw_part in enumerate(parts):
-        part = approval.truncate_qq_text(raw_part.strip(), cfg.chunk_chars)
-        if not part:
-            continue
+    parts = reply_layout.plan_units(text, cfg)
+    pacer = _Pacer(cfg.pacing)
+    for index, part in enumerate(parts):
         segments = await process_emojis(
             part,
             bot,
@@ -670,6 +669,7 @@ async def _send_split_text(
             segment_identity = f"{kind}:{index}:{_message_dedup_text(msg).strip()}"
             segment_context = send_context.child(segment_identity) if send_context else None
             is_primary = kind.startswith("text:") or not has_text
+            await pacer.wait_turn()
             try:
                 sent_message_id = await _send_qq_message(
                     bot,
@@ -714,11 +714,32 @@ async def _send_split_text(
                     source_attachments,
                 )
             sent_any = True
-            if len(outgoing) > 1:
-                await asyncio.sleep(0.3)
-        if index < len(parts) - 1:
-            await asyncio.sleep(0.5)
+            pacer.sent(len(_message_dedup_text(msg).strip()) if kind.startswith("text:") else 0)
     return sent_any
+
+
+class _Pacer:
+    """一条回复内相邻两条 QQ 消息的节奏（reply_layout.gap_seconds），累计等待不超过 max_total_seconds。"""
+
+    def __init__(self, cfg: Pacing) -> None:
+        self.cfg = cfg
+        self.last_sent_at: float | None = None
+        self.prev_chars = 0
+        self.waited = 0.0
+
+    async def wait_turn(self) -> None:
+        if self.last_sent_at is None:
+            return
+        elapsed = time.monotonic() - self.last_sent_at
+        gap = reply_layout.gap_seconds(self.prev_chars, self.cfg, elapsed=elapsed)
+        gap = min(gap, max(0.0, self.cfg.max_total_seconds - self.waited))
+        if gap > 0:
+            self.waited += gap
+            await asyncio.sleep(gap)
+
+    def sent(self, visible_chars: int) -> None:
+        self.last_sent_at = time.monotonic()
+        self.prev_chars = visible_chars
 
 
 def _ordered_text_and_image_segments(

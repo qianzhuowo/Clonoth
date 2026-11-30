@@ -1184,58 +1184,26 @@ def _target_forward_kind(target: Dict[str, Any]) -> tuple[str, int] | None:
     return None
 
 
-async def _try_send_images_as_forward(
+async def send_forward(
     bot: Bot,
     target: Dict[str, Any],
-    image_attachments: List[Any],
+    nodes: list[dict[str, Any]],
     *,
-    send_context: OutboundSendContext | None = None,
-    nickname: str,
-) -> bool:
-    """尝试把多张图片用合并转发（forward node）一次性发送。
+    send_context: OutboundSendContext | None,
+    identity: str,
+) -> str:
+    """合并转发的唯一发送口：幂等占位 + 心跳 + protected_claim_send，返回 message_id。
 
-    Why: NapCat/NTQQ 逐张 send_group_msg 发大图时，每张都要 base64 上传并
-    等 NTQQ ack，单张常超 baseTimeout(10s) 而报 retcode=1200，多图连发还会
-    把 WS 心跳拖断（已在日志中观察到 keepalive ping timeout）。
-    How: send_group_forward_msg / send_private_forward_msg 只需一次 API 调用，
-    把每张图包成一个 node 一次提交。Purpose: 大幅减少往返与逐张超时，
-    且失败时返回 False 回退到逐张直发。
-
-    返回 True 表示已通过合并转发发出；False 表示需回退到逐张直发。
+    同一 send_context + identity 重投递时不再发送（返回 ``idempotent:<key>``）。
+    失败按 classify_send_exception 分类后抛出，由调用方决定是否回退。
     """
     kind = _target_forward_kind(target)
     if kind is None:
-        return False
+        raise OneBotSendContractError("forward target must be group or private")
     forward_type, forward_id = kind
-    self_id = getattr(bot, "self_id", "") or "10000"
-    nodes: list[dict[str, Any]] = []
-    for attachment in image_attachments:
-        path = _resolve_attachment_path(attachment)
-        if path is None or not path.exists():
-            continue
-        node = {
-            "type": "node",
-            "data": {
-                "user_id": str(self_id),
-                "nickname": profiles.sanitize_name(nickname or "Clonoth", max_len=32),
-                "content": [
-                    {"type": "image", "data": {"file": f"file://{str(path.resolve())}"}},
-                ],
-            },
-        }
-        nodes.append(node)
-    if len(nodes) < 2:
-        return False
-    batch_identity = "forward:" + hashlib.sha256(
-        "|".join(
-            image_content_identity((_resolve_attachment_path(att) or Path()).read_bytes())
-            for att in image_attachments
-            if _resolve_attachment_path(att) is not None
-        ).encode("utf-8")
-    ).hexdigest()
-    context = send_context.child(batch_identity) if send_context else OutboundSendContext()
+    context = send_context.child(identity) if send_context else OutboundSendContext()
     key = make_idempotency_key(
-        target, batch_identity, event_id=context.idempotency_key or context.event_id,
+        target, identity, event_id=context.idempotency_key or context.event_id,
     )
     claim = await state._outbound_idempotency.begin(key)
     if not claim.acquired and claim.state == "pending":
@@ -1245,12 +1213,12 @@ async def _try_send_images_as_forward(
         else:
             claim = IdempotencyClaim(key, False, resolved)
     if not claim.acquired:
-        return True
+        return f"idempotent:{key}"
     heartbeat = asyncio.create_task(_heartbeat_idempotency_claim(claim))
     try:
         call_timeout = min(240.0, max(60.0, len(nodes) * 45.0))
 
-        async def send_forward() -> Any:
+        async def call() -> Any:
             if forward_type == "group":
                 return await bot.call_api(
                     "send_group_forward_msg", group_id=forward_id, messages=nodes, _timeout=call_timeout,
@@ -1262,18 +1230,19 @@ async def _try_send_images_as_forward(
         result = await protected_claim_send(
             state._outbound_idempotency,
             claim,
-            send_forward,
+            call,
             sent_ttl=_sent_ttl_for_context(context),
             message_id_getter=_extract_sent_message_id,
         )
+        message_id = _extract_sent_message_id(result)
         logger.info(
             "onebot_forward_sent",
             extra=_send_audit_fields(
-                context, platform_message_id=_extract_sent_message_id(result),
+                context, platform_message_id=message_id,
                 attempt=context.attempt, idempotency_key=key,
             ),
         )
-        return True
+        return message_id or f"forwarded:{key}"
     except Exception as exc:
         classified = classify_send_exception(exc)
         logger.warning(
@@ -1288,6 +1257,50 @@ async def _try_send_images_as_forward(
         heartbeat.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await heartbeat
+
+
+def forward_node(bot: Bot, nickname: str, content: list[dict[str, Any]]) -> dict[str, Any]:
+    """以 Bot 自己的身份构造一个转发节点。"""
+    return {
+        "type": "node",
+        "data": {
+            "user_id": str(getattr(bot, "self_id", "") or "10000"),
+            "nickname": profiles.sanitize_name(nickname or "Clonoth", max_len=32),
+            "content": content,
+        },
+    }
+
+
+async def _try_send_images_as_forward(
+    bot: Bot,
+    target: Dict[str, Any],
+    image_attachments: List[Any],
+    *,
+    send_context: OutboundSendContext | None = None,
+    nickname: str,
+) -> bool:
+    """多图包成转发节点经 send_forward 一次发出。
+
+    Why: NapCat/NTQQ 逐张 send_group_msg 发大图时单张常超时（retcode=1200），
+    多图连发还会拖断 WS 心跳。返回 False 表示不足两张可用图片，由调用方逐张发。
+    """
+    if _target_forward_kind(target) is None:
+        return False
+    paths = [
+        path for att in image_attachments
+        if (path := _resolve_attachment_path(att)) is not None and path.exists()
+    ]
+    if len(paths) < 2:
+        return False
+    nodes = [
+        forward_node(bot, nickname, [{"type": "image", "data": {"file": f"file://{path.resolve()}"}}])
+        for path in paths
+    ]
+    identity = "forward:" + hashlib.sha256(
+        "|".join(image_content_identity(path.read_bytes()) for path in paths).encode("utf-8")
+    ).hexdigest()
+    await send_forward(bot, target, nodes, send_context=send_context, identity=identity)
+    return True
 
 
 async def _send_attachments(

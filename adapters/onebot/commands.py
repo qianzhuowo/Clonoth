@@ -7,10 +7,7 @@ from .config import ALLOWED_GROUPS
 from .config import ALLOWED_PRIVATE_USERS
 from .config import ALLOW_PRIVATE_FRIENDS
 from .config import CLONOTH_WORKSPACE
-from .send_contract import IdempotencyClaim
 from .send_contract import OutboundSendContext
-from .send_contract import make_idempotency_key
-from .send_contract import protected_claim_send
 from collections import defaultdict
 from nonebot.adapters.onebot.v11 import Bot
 from nonebot.adapters.onebot.v11 import Event
@@ -579,45 +576,12 @@ async def _send_forward_nodes(
     *,
     send_context: OutboundSendContext | None = None,
 ) -> None:
-    target_dict = _target_to_send_dict(target)
     identity = "forward-nodes:" + hashlib.sha256(
         json.dumps(nodes, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
     ).hexdigest()
-    context = (send_context or OutboundSendContext()).child(identity)
-    key = make_idempotency_key(
-        target_dict, identity, event_id=context.idempotency_key or context.event_id,
+    await send.send_forward(
+        bot, _target_to_send_dict(target), nodes, send_context=send_context, identity=identity,
     )
-    claim = await state._outbound_idempotency.begin(key)
-    if not claim.acquired and claim.state == "pending":
-        resolved = await state._outbound_idempotency.wait_for_resolution(key)
-        claim = (
-            await state._outbound_idempotency.begin(key)
-            if resolved is None else IdempotencyClaim(key, False, resolved)
-        )
-    if not claim.acquired:
-        return
-    heartbeat = asyncio.create_task(send._heartbeat_idempotency_claim(claim))
-    try:
-        async def send_forward() -> Any:
-            if target.target_type == "group":
-                return await bot.call_api(
-                    "send_group_forward_msg", group_id=int(target.target_id), messages=nodes,
-                )
-            return await bot.call_api(
-                "send_private_forward_msg", user_id=int(target.target_id), messages=nodes,
-            )
-
-        await protected_claim_send(
-            state._outbound_idempotency,
-            claim,
-            send_forward,
-            sent_ttl=send._sent_ttl_for_context(context),
-            message_id_getter=send._extract_sent_message_id,
-        )
-    finally:
-        heartbeat.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await heartbeat
 
 
 def _filter_attachments_by_kind(

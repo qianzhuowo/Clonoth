@@ -24,6 +24,7 @@ import { DisplaySettingsW400 } from '@material-symbols-svg/react/icons/display-s
 import { DraftW400 } from '@material-symbols-svg/react/icons/draft';
 import { ErrorW400 } from '@material-symbols-svg/react/icons/error';
 import { FolderW400 } from '@material-symbols-svg/react/icons/folder';
+import { ForumW400 } from '@material-symbols-svg/react/icons/forum';
 import { GraphicEqW400 } from '@material-symbols-svg/react/icons/graphic-eq';
 import { HourglassEmptyW400 } from '@material-symbols-svg/react/icons/hourglass-empty';
 import { HubW400 } from '@material-symbols-svg/react/icons/hub';
@@ -52,6 +53,7 @@ import { BookmarkW400 } from '@material-symbols-svg/react/icons/bookmark';
 import { BookmarksW400 } from '@material-symbols-svg/react/icons/bookmarks';
 import { BookmarkRemoveW400 } from '@material-symbols-svg/react/icons/bookmark-remove';
 import { BugReportW400 } from '@material-symbols-svg/react/icons/bug-report';
+import { CallSplitW400 } from '@material-symbols-svg/react/icons/call-split';
 import { CalculateW400 } from '@material-symbols-svg/react/icons/calculate';
 import { CalendarMonthW400 } from '@material-symbols-svg/react/icons/calendar-month';
 import { ChatBubbleW400 } from '@material-symbols-svg/react/icons/chat-bubble';
@@ -69,11 +71,13 @@ import { ExtensionW400 } from '@material-symbols-svg/react/icons/extension';
 import { KeyboardArrowDownW400 } from '@material-symbols-svg/react/icons/keyboard-arrow-down';
 import { FolderOffW400 } from '@material-symbols-svg/react/icons/folder-off';
 import { FolderOpenW400 } from '@material-symbols-svg/react/icons/folder-open';
+import { GroupsW400 } from '@material-symbols-svg/react/icons/groups';
 import { HandymanW400 } from '@material-symbols-svg/react/icons/handyman';
 import { HelpW400 } from '@material-symbols-svg/react/icons/help';
 import { ImageW400 } from '@material-symbols-svg/react/icons/image';
 import { NewspaperW400 } from '@material-symbols-svg/react/icons/newspaper';
 import { PaletteW400 } from '@material-symbols-svg/react/icons/palette';
+import { PermMediaW400 } from '@material-symbols-svg/react/icons/perm-media';
 import { PersonAddW400 } from '@material-symbols-svg/react/icons/person-add';
 import { PlaylistRemoveW400 } from '@material-symbols-svg/react/icons/playlist-remove';
 import { PriorityHighW400 } from '@material-symbols-svg/react/icons/priority-high';
@@ -124,6 +128,7 @@ const ICON_MAP: Record<string, SvgIcon> = {
   draft: DraftW400,
   error: ErrorW400,
   folder: FolderW400,
+  forum: ForumW400,
   graphic_eq: GraphicEqW400,
   hourglass_empty: HourglassEmptyW400,
   hub: HubW400,
@@ -151,6 +156,7 @@ const ICON_MAP: Record<string, SvgIcon> = {
   bookmarks: BookmarksW400,
   bookmark_remove: BookmarkRemoveW400,
   bug_report: BugReportW400,
+  call_split: CallSplitW400,
   calculate: CalculateW400,
   calendar_month: CalendarMonthW400,
   chat_bubble: ChatBubbleW400,
@@ -169,11 +175,13 @@ const ICON_MAP: Record<string, SvgIcon> = {
   expand_more: KeyboardArrowDownW400,
   folder_off: FolderOffW400,
   folder_open: FolderOpenW400,
+  groups: GroupsW400,
   handyman: HandymanW400,
   help: HelpW400,
   image: ImageW400,
   newspaper: NewspaperW400,
   palette: PaletteW400,
+  perm_media: PermMediaW400,
   person_add: PersonAddW400,
   playlist_remove: PlaylistRemoveW400,
   priority_high: PriorityHighW400,
@@ -205,6 +213,9 @@ interface IconProps {
   // Purpose: callers do not need a coordinated migration when the rendering backend changes.
   filled?: boolean;
 }
+
+/** Whether `name` renders as an SVG icon (unknown names fall back to plain text). */
+export const hasIcon = (name: string): boolean => name in ICON_MAP;
 
 export const Icon = ({ name, size = 20, className = '' }: IconProps) => {
   const SvgComponent = ICON_MAP[name];

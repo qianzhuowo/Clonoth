@@ -43,6 +43,9 @@
    },
    "AppConfigPublic": {
     "properties": {
+     "audio": {
+      "$ref": "#/components/schemas/AudioConfigPublic"
+     },
      "channels": {
       "items": {
        "$ref": "#/components/schemas/ChannelSummary"
@@ -55,9 +58,6 @@
       "title": "Main Model",
       "type": "string"
      },
-     "mimo_audio": {
-      "$ref": "#/components/schemas/MimoAudioConfigPublic"
-     },
      "version": {
       "default": 1,
       "title": "Version",
@@ -65,7 +65,7 @@
      }
     },
     "required": [
-     "mimo_audio"
+     "audio"
     ],
     "title": "AppConfigPublic",
     "type": "object"
@@ -286,6 +286,389 @@
     ],
     "title": "ApprovalStatus",
     "type": "string"
+   },
+   "AudioConfigPublic": {
+    "description": "data/config.yaml 的 audio 块；未配置的后端为 null",
+    "properties": {
+     "default": {
+      "default": "",
+      "title": "Default",
+      "type": "string"
+     },
+     "mimo": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AudioMimoPublic"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "ryza_onnx": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AudioRyzaOnnxPublic"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "AudioConfigPublic",
+    "type": "object"
+   },
+   "AudioConfigUpdateIn": {
+    "description": "部分更新；给出某后端的字段即启用该后端，remove 列出的后端被删除",
+    "properties": {
+     "default": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Default"
+     },
+     "mimo": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AudioMimoUpdateIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "remove": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Remove",
+      "type": "array"
+     },
+     "ryza_onnx": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AudioRyzaOnnxUpdateIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "AudioConfigUpdateIn",
+    "type": "object"
+   },
+   "AudioMimoPublic": {
+    "description": "audio.mimo（ASR 与 TTS 共用），已解析 ${ENV}，api_key 打码",
+    "properties": {
+     "api_key": {
+      "title": "Api Key",
+      "type": "string"
+     },
+     "api_key_present": {
+      "title": "Api Key Present",
+      "type": "boolean"
+     },
+     "asr_language": {
+      "title": "Asr Language",
+      "type": "string"
+     },
+     "asr_model": {
+      "title": "Asr Model",
+      "type": "string"
+     },
+     "asr_path": {
+      "title": "Asr Path",
+      "type": "string"
+     },
+     "base_url": {
+      "title": "Base Url",
+      "type": "string"
+     },
+     "ffmpeg_path": {
+      "title": "Ffmpeg Path",
+      "type": "string"
+     },
+     "timeout": {
+      "title": "Timeout",
+      "type": "string"
+     },
+     "tts_format": {
+      "title": "Tts Format",
+      "type": "string"
+     },
+     "tts_model": {
+      "title": "Tts Model",
+      "type": "string"
+     },
+     "tts_path": {
+      "title": "Tts Path",
+      "type": "string"
+     },
+     "tts_voice": {
+      "title": "Tts Voice",
+      "type": "string"
+     }
+    },
+    "required": [
+     "base_url",
+     "api_key_present",
+     "api_key",
+     "asr_path",
+     "asr_model",
+     "asr_language",
+     "tts_path",
+     "tts_model",
+     "tts_voice",
+     "tts_format",
+     "timeout",
+     "ffmpeg_path"
+    ],
+    "title": "AudioMimoPublic",
+    "type": "object"
+   },
+   "AudioMimoUpdateIn": {
+    "properties": {
+     "api_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Api Key"
+     },
+     "asr_language": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Asr Language"
+     },
+     "asr_model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Asr Model"
+     },
+     "asr_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Asr Path"
+     },
+     "base_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Base Url"
+     },
+     "ffmpeg_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ffmpeg Path"
+     },
+     "timeout": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Timeout"
+     },
+     "tts_format": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tts Format"
+     },
+     "tts_model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tts Model"
+     },
+     "tts_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tts Path"
+     },
+     "tts_voice": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tts Voice"
+     }
+    },
+    "title": "AudioMimoUpdateIn",
+    "type": "object"
+   },
+   "AudioRyzaOnnxPublic": {
+    "properties": {
+     "default_voice": {
+      "title": "Default Voice",
+      "type": "string"
+     },
+     "device": {
+      "title": "Device",
+      "type": "string"
+     },
+     "idle_unload_sec": {
+      "title": "Idle Unload Sec",
+      "type": "number"
+     },
+     "package_dir": {
+      "title": "Package Dir",
+      "type": "string"
+     },
+     "seed": {
+      "title": "Seed",
+      "type": "integer"
+     },
+     "validate_hashes": {
+      "title": "Validate Hashes",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "package_dir",
+     "device",
+     "default_voice",
+     "seed",
+     "idle_unload_sec",
+     "validate_hashes"
+    ],
+    "title": "AudioRyzaOnnxPublic",
+    "type": "object"
+   },
+   "AudioRyzaOnnxUpdateIn": {
+    "properties": {
+     "default_voice": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Default Voice"
+     },
+     "device": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Device"
+     },
+     "idle_unload_sec": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Idle Unload Sec"
+     },
+     "package_dir": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Package Dir"
+     },
+     "seed": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Seed"
+     },
+     "validate_hashes": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Validate Hashes"
+     }
+    },
+    "title": "AudioRyzaOnnxUpdateIn",
+    "type": "object"
    },
    "Body_transcribe_audio_v1_audio_transcribe_post": {
     "properties": {
@@ -943,262 +1326,6 @@
      "model"
     ],
     "title": "MainModelIn",
-    "type": "object"
-   },
-   "MimoAudioConfigPublic": {
-    "properties": {
-     "api_key": {
-      "title": "Api Key",
-      "type": "string"
-     },
-     "api_key_present": {
-      "title": "Api Key Present",
-      "type": "boolean"
-     },
-     "asr_language": {
-      "title": "Asr Language",
-      "type": "string"
-     },
-     "asr_model": {
-      "title": "Asr Model",
-      "type": "string"
-     },
-     "asr_path": {
-      "title": "Asr Path",
-      "type": "string"
-     },
-     "base_url": {
-      "title": "Base Url",
-      "type": "string"
-     },
-     "ffmpeg_path": {
-      "title": "Ffmpeg Path",
-      "type": "string"
-     },
-     "timeout": {
-      "title": "Timeout",
-      "type": "string"
-     },
-     "tts_format": {
-      "title": "Tts Format",
-      "type": "string"
-     },
-     "tts_model": {
-      "title": "Tts Model",
-      "type": "string"
-     },
-     "tts_path": {
-      "title": "Tts Path",
-      "type": "string"
-     },
-     "tts_voice": {
-      "title": "Tts Voice",
-      "type": "string"
-     }
-    },
-    "required": [
-     "base_url",
-     "api_key_present",
-     "api_key",
-     "asr_path",
-     "asr_model",
-     "asr_language",
-     "tts_path",
-     "tts_model",
-     "tts_voice",
-     "tts_format",
-     "timeout",
-     "ffmpeg_path"
-    ],
-    "title": "MimoAudioConfigPublic",
-    "type": "object"
-   },
-   "MimoAudioConfigSecret": {
-    "properties": {
-     "api_key": {
-      "default": "",
-      "title": "Api Key",
-      "type": "string"
-     },
-     "asr_language": {
-      "default": "auto",
-      "title": "Asr Language",
-      "type": "string"
-     },
-     "asr_model": {
-      "default": "mimo-v2.5-asr",
-      "title": "Asr Model",
-      "type": "string"
-     },
-     "asr_path": {
-      "default": "/v1/chat/completions",
-      "title": "Asr Path",
-      "type": "string"
-     },
-     "base_url": {
-      "default": "https://api.xiaomimimo.com",
-      "title": "Base Url",
-      "type": "string"
-     },
-     "ffmpeg_path": {
-      "default": "",
-      "title": "Ffmpeg Path",
-      "type": "string"
-     },
-     "timeout": {
-      "default": "60",
-      "title": "Timeout",
-      "type": "string"
-     },
-     "tts_format": {
-      "default": "wav",
-      "title": "Tts Format",
-      "type": "string"
-     },
-     "tts_model": {
-      "default": "mimo-v2.5-tts",
-      "title": "Tts Model",
-      "type": "string"
-     },
-     "tts_path": {
-      "default": "/v1/chat/completions",
-      "title": "Tts Path",
-      "type": "string"
-     },
-     "tts_voice": {
-      "default": "mimo_default",
-      "title": "Tts Voice",
-      "type": "string"
-     }
-    },
-    "title": "MimoAudioConfigSecret",
-    "type": "object"
-   },
-   "MimoAudioConfigUpdateIn": {
-    "properties": {
-     "api_key": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Api Key"
-     },
-     "asr_language": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Asr Language"
-     },
-     "asr_model": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Asr Model"
-     },
-     "asr_path": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Asr Path"
-     },
-     "base_url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Base Url"
-     },
-     "ffmpeg_path": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Ffmpeg Path"
-     },
-     "timeout": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Timeout"
-     },
-     "tts_format": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Tts Format"
-     },
-     "tts_model": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Tts Model"
-     },
-     "tts_path": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Tts Path"
-     },
-     "tts_voice": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Tts Voice"
-     }
-    },
-    "title": "MimoAudioConfigUpdateIn",
     "type": "object"
    },
    "ModelVisionIn": {
@@ -4382,7 +4509,7 @@
   },
   "/v1/audio/synthesize": {
    "post": {
-    "description": "使用已配置的 TTS 后端，把文本转为音频附件。",
+    "description": "把文本合成为音频附件：{text, backend?, voice?, instruction?, format?, conversation_key?}。",
     "operationId": "synthesize_audio_v1_audio_synthesize_post",
     "requestBody": {
      "content": {
@@ -4486,6 +4613,27 @@
     "summary": "Transcribe Audio"
    }
   },
+  "/v1/audio/tts/backends": {
+   "get": {
+    "description": "已配置的 TTS 后端、默认后端与各自限制（字数、格式、音色、演绎指导长度）。",
+    "operationId": "list_tts_backends_v1_audio_tts_backends_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response List Tts Backends V1 Audio Tts Backends Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Tts Backends"
+   }
+  },
   "/v1/config": {
    "get": {
     "operationId": "get_config_v1_config_get",
@@ -4502,6 +4650,61 @@
      }
     },
     "summary": "Get Config"
+   }
+  },
+  "/v1/config/audio": {
+   "get": {
+    "operationId": "get_audio_config_v1_config_audio_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AudioConfigPublic"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Get Audio Config"
+   },
+   "post": {
+    "description": "合并写入 audio 块并重建 TTS 后端；校验失败 400 且不写文件。",
+    "operationId": "update_audio_config_v1_config_audio_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AudioConfigUpdateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AudioConfigPublic"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Update Audio Config"
    }
   },
   "/v1/config/channels": {
@@ -4803,78 +5006,6 @@
      }
     },
     "summary": "Set Main Model"
-   }
-  },
-  "/v1/config/mimo-audio": {
-   "get": {
-    "operationId": "get_mimo_audio_config_v1_config_mimo_audio_get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/MimoAudioConfigPublic"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "Get Mimo Audio Config"
-   },
-   "post": {
-    "operationId": "update_mimo_audio_config_v1_config_mimo_audio_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/MimoAudioConfigUpdateIn"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/MimoAudioConfigPublic"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Update Mimo Audio Config"
-   }
-  },
-  "/v1/config/mimo-audio/secret": {
-   "get": {
-    "operationId": "get_mimo_audio_config_secret_v1_config_mimo_audio_secret_get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/MimoAudioConfigSecret"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "Get Mimo Audio Config Secret"
    }
   },
   "/v1/config/model-vision": {

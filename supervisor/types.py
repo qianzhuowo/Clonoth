@@ -288,35 +288,8 @@ class AdminStateOut(BaseModel):
     engine_runtime: dict[str, Any] = Field(default_factory=dict)
 
 
-class MimoAudioConfigSecret(BaseModel):
-    base_url: str = "https://api.xiaomimimo.com"
-    api_key: str = ""
-    asr_path: str = "/v1/chat/completions"
-    asr_model: str = "mimo-v2.5-asr"
-    asr_language: str = "auto"
-    tts_path: str = "/v1/chat/completions"
-    tts_model: str = "mimo-v2.5-tts"
-    tts_voice: str = "mimo_default"
-    tts_format: str = "wav"
-    timeout: str = "60"
-    ffmpeg_path: str = ""
-
-
-class MimoAudioConfigUpdateIn(BaseModel):
-    base_url: str | None = None
-    api_key: str | None = None
-    asr_path: str | None = None
-    asr_model: str | None = None
-    asr_language: str | None = None
-    tts_path: str | None = None
-    tts_model: str | None = None
-    tts_voice: str | None = None
-    tts_format: str | None = None
-    timeout: str | None = None
-    ffmpeg_path: str | None = None
-
-
-class MimoAudioConfigPublic(BaseModel):
+class AudioMimoPublic(BaseModel):
+    """audio.mimo（ASR 与 TTS 共用），已解析 ${ENV}，api_key 打码"""
     base_url: str
     api_key_present: bool
     api_key: str
@@ -331,6 +304,53 @@ class MimoAudioConfigPublic(BaseModel):
     ffmpeg_path: str
 
 
+class AudioMimoUpdateIn(BaseModel):
+    base_url: str | None = None
+    api_key: str | None = None
+    asr_path: str | None = None
+    asr_model: str | None = None
+    asr_language: str | None = None
+    tts_path: str | None = None
+    tts_model: str | None = None
+    tts_voice: str | None = None
+    tts_format: str | None = None
+    timeout: str | None = None
+    ffmpeg_path: str | None = None
+
+
+class AudioRyzaOnnxPublic(BaseModel):
+    package_dir: str
+    device: str
+    default_voice: str
+    seed: int
+    idle_unload_sec: float
+    validate_hashes: bool
+
+
+class AudioRyzaOnnxUpdateIn(BaseModel):
+    package_dir: str | None = None
+    device: str | None = None
+    default_voice: str | None = None
+    seed: int | None = None
+    idle_unload_sec: float | None = None
+    validate_hashes: bool | None = None
+
+
+class AudioConfigPublic(BaseModel):
+    """data/config.yaml 的 audio 块；未配置的后端为 null"""
+    default: str = ""
+    mimo: AudioMimoPublic | None = None
+    ryza_onnx: AudioRyzaOnnxPublic | None = None
+
+
+class AudioConfigUpdateIn(BaseModel):
+    """部分更新；给出某后端的字段即启用该后端，remove 列出的后端被删除"""
+    default: str | None = None
+    mimo: AudioMimoUpdateIn | None = None
+    ryza_onnx: AudioRyzaOnnxUpdateIn | None = None
+    remove: list[str] = Field(default_factory=list)
+
+
 class ChannelSummary(BaseModel):
     """渠道方案摘要（不含密钥）"""
     id: str
@@ -343,7 +363,7 @@ class AppConfigPublic(BaseModel):
     version: int = 1
     main_model: str = ""
     channels: list[ChannelSummary] = Field(default_factory=list)
-    mimo_audio: MimoAudioConfigPublic
+    audio: AudioConfigPublic
 
 
 class ChannelUpdateIn(BaseModel):

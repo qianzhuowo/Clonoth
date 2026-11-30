@@ -10,12 +10,9 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
-from clonoth_runtime import load_runtime_config
-
 from .auth import init_web_auth, install as install_auth
 from .config_audit import ConfigAuditMiddleware
 from .config_store import ConfigStore
-from .local_onnx_tts import LocalOnnxTts, config_from_mapping
 from .panel_auth import PanelAuth
 from .process_manager import ProcessManager
 from .remote_workers import RemoteWorkerManager
@@ -23,6 +20,7 @@ from .routes import CORE_ROUTERS
 from .routes._ws import send_worker_ws_json
 from .routes.static import mount_static
 from .state import SupervisorState
+from .tts import TtsService
 
 logger = logging.getLogger(__name__)
 
@@ -76,16 +74,12 @@ def create_app(
         mgr: RemoteWorkerManager = app.state.remote_workers
         await mgr.stop()
 
-    runtime_config = load_runtime_config(Path(state.workspace_root))
-    process_config = runtime_config.get("supervisor", {}).get("process_manager", {})
-    # 合成接口未指定 backend 时的默认值，启动时定一次（routes/audio.py 读取）。
-    app.state.tts_backend = str(
-        process_config.get("tts_backend") or os.getenv("CLONOTH_TTS_BACKEND", "mimo")
-    ).strip().lower()
-    app.state.local_onnx_tts = LocalOnnxTts(
-        config_from_mapping(process_config, Path(state.workspace_root)),
-        Path(state.workspace_root) / "data" / "tts" / "ryza_onnx",
-    )
+    # 唯一 TTS 入口（supervisor/tts）。audio.tts.default 指向未配置的后端时这里直接报错。
+    app.state.tts = TtsService.from_config(config_store.get_audio_raw(), Path(state.workspace_root))
+
+    @app.on_event("shutdown")
+    async def _tts_shutdown() -> None:
+        await app.state.tts.aclose()
 
     # Web JWT 单例须在路由首个请求前初始化（routes/auth.py 与鉴权中间件读取）。
     _data_dir = state.workspace_root / "data"

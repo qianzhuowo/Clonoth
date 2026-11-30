@@ -20,8 +20,8 @@ openai:
   # If empty, Kernel will fallback to gpt-4o-mini
   model: "${OPENAI_MODEL}"
 
-# Optional Mimo audio service settings.
-# The Supervisor audio API reads these values from environment variables.
+# Voice (ASR + TTS). Values may be ${ENV} references; empty values use the defaults.
+# A TTS backend is enabled only when its block is present.
 # Keep MIMO_API_KEY local and do not commit real credentials.
 # Official V2.5 defaults:
 #   MIMO_BASE_URL=https://api.xiaomimimo.com
@@ -29,14 +29,25 @@ openai:
 #   MIMO_TTS_PATH=/v1/chat/completions
 #   MIMO_ASR_MODEL=mimo-v2.5-asr
 #   MIMO_TTS_MODEL=mimo-v2.5-tts
-mimo_audio:
-  base_url: "${MIMO_BASE_URL}"
-  api_key: "${MIMO_API_KEY}"
-  asr_path: "${MIMO_ASR_PATH}"
-  asr_model: "${MIMO_ASR_MODEL}"
-  asr_language: "${MIMO_ASR_LANGUAGE}"
-  tts_path: "${MIMO_TTS_PATH}"
-  tts_model: "${MIMO_TTS_MODEL}"
-  tts_voice: "${MIMO_TTS_VOICE}"
-  tts_format: "${MIMO_TTS_FORMAT}"
-  ffmpeg_path: "${FFMPEG_PATH}"
+audio:
+  tts:
+    default: mimo
+  mimo:                     # shared by ASR (/v1/audio/transcribe) and TTS
+    base_url: "${MIMO_BASE_URL}"
+    api_key: "${MIMO_API_KEY}"
+    timeout: "60"
+    asr_path: "${MIMO_ASR_PATH}"
+    asr_model: "${MIMO_ASR_MODEL}"
+    asr_language: "${MIMO_ASR_LANGUAGE}"
+    tts_path: "${MIMO_TTS_PATH}"
+    tts_model: "${MIMO_TTS_MODEL}"
+    tts_voice: "${MIMO_TTS_VOICE}"
+    tts_format: "${MIMO_TTS_FORMAT}"
+    ffmpeg_path: "${FFMPEG_PATH}"
+  # Local Ryza v2ProPlus ONNX TTS. Leave this block out on machines without the package.
+  # ryza_onnx:
+  #   package_dir: ../BotTTS/ryza_v2proplus_onnx_deploy
+  #   device: cpu               # cpu | cuda | hybrid
+  #   default_voice: normal_cn  # normal_cn | normal_ja | whisper_cn | whisper_ja
+  #   seed: 1234
+  #   idle_unload_sec: 30       # release the engine after this many idle seconds; 0 keeps it

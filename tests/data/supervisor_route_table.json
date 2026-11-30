@@ -675,9 +675,39 @@
     "methods": [
      "GET"
     ],
+    "name": "list_tts_backends",
+    "path": "/v1/audio/tts/backends",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
     "name": "get_config",
     "path": "/v1/config",
     "response_model": "AppConfigPublic"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_audio_config",
+    "path": "/v1/config/audio",
+    "response_model": "AudioConfigPublic"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "update_audio_config",
+    "path": "/v1/config/audio",
+    "response_model": "AudioConfigPublic"
    },
    {
     "auth": "admin",
@@ -748,36 +778,6 @@
     "name": "set_main_model",
     "path": "/v1/config/main-model",
     "response_model": "dict[str, typing.Any]"
-   },
-   {
-    "auth": "admin",
-    "kind": "http",
-    "methods": [
-     "GET"
-    ],
-    "name": "get_mimo_audio_config",
-    "path": "/v1/config/mimo-audio",
-    "response_model": "MimoAudioConfigPublic"
-   },
-   {
-    "auth": "admin",
-    "kind": "http",
-    "methods": [
-     "POST"
-    ],
-    "name": "update_mimo_audio_config",
-    "path": "/v1/config/mimo-audio",
-    "response_model": "MimoAudioConfigPublic"
-   },
-   {
-    "auth": "admin",
-    "kind": "http",
-    "methods": [
-     "GET"
-    ],
-    "name": "get_mimo_audio_config_secret",
-    "path": "/v1/config/mimo-audio/secret",
-    "response_model": "MimoAudioConfigSecret"
    },
    {
     "auth": "admin",
@@ -2093,9 +2093,39 @@
     "methods": [
      "GET"
     ],
+    "name": "list_tts_backends",
+    "path": "/v1/audio/tts/backends",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
     "name": "get_config",
     "path": "/v1/config",
     "response_model": "AppConfigPublic"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_audio_config",
+    "path": "/v1/config/audio",
+    "response_model": "AudioConfigPublic"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "update_audio_config",
+    "path": "/v1/config/audio",
+    "response_model": "AudioConfigPublic"
    },
    {
     "auth": "admin",
@@ -2166,36 +2196,6 @@
     "name": "set_main_model",
     "path": "/v1/config/main-model",
     "response_model": "dict[str, typing.Any]"
-   },
-   {
-    "auth": "admin",
-    "kind": "http",
-    "methods": [
-     "GET"
-    ],
-    "name": "get_mimo_audio_config",
-    "path": "/v1/config/mimo-audio",
-    "response_model": "MimoAudioConfigPublic"
-   },
-   {
-    "auth": "admin",
-    "kind": "http",
-    "methods": [
-     "POST"
-    ],
-    "name": "update_mimo_audio_config",
-    "path": "/v1/config/mimo-audio",
-    "response_model": "MimoAudioConfigPublic"
-   },
-   {
-    "auth": "admin",
-    "kind": "http",
-    "methods": [
-     "GET"
-    ],
-    "name": "get_mimo_audio_config_secret",
-    "path": "/v1/config/mimo-audio/secret",
-    "response_model": "MimoAudioConfigSecret"
    },
    {
     "auth": "admin",
@@ -3525,9 +3525,39 @@
     "methods": [
      "GET"
     ],
+    "name": "list_tts_backends",
+    "path": "/v1/audio/tts/backends",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
     "name": "get_config",
     "path": "/v1/config",
     "response_model": "AppConfigPublic"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_audio_config",
+    "path": "/v1/config/audio",
+    "response_model": "AudioConfigPublic"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "update_audio_config",
+    "path": "/v1/config/audio",
+    "response_model": "AudioConfigPublic"
    },
    {
     "auth": "admin",
@@ -3598,36 +3628,6 @@
     "name": "set_main_model",
     "path": "/v1/config/main-model",
     "response_model": "dict[str, typing.Any]"
-   },
-   {
-    "auth": "admin",
-    "kind": "http",
-    "methods": [
-     "GET"
-    ],
-    "name": "get_mimo_audio_config",
-    "path": "/v1/config/mimo-audio",
-    "response_model": "MimoAudioConfigPublic"
-   },
-   {
-    "auth": "admin",
-    "kind": "http",
-    "methods": [
-     "POST"
-    ],
-    "name": "update_mimo_audio_config",
-    "path": "/v1/config/mimo-audio",
-    "response_model": "MimoAudioConfigPublic"
-   },
-   {
-    "auth": "admin",
-    "kind": "http",
-    "methods": [
-     "GET"
-    ],
-    "name": "get_mimo_audio_config_secret",
-    "path": "/v1/config/mimo-audio/secret",
-    "response_model": "MimoAudioConfigSecret"
    },
    {
     "auth": "admin",

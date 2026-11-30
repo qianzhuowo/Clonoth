@@ -11,10 +11,10 @@ from pathlib import Path
 from starlette.requests import HTTPConnection
 
 from ..config_store import ConfigStore
-from ..local_onnx_tts import LocalOnnxTts
 from ..process_manager import ProcessManager
 from ..remote_workers import RemoteWorkerManager
 from ..state import SupervisorState
+from ..tts import TtsService
 
 
 def get_state(conn: HTTPConnection) -> SupervisorState:
@@ -37,5 +37,5 @@ def get_process_manager(conn: HTTPConnection) -> ProcessManager | None:
     return conn.app.state.process_manager
 
 
-def get_local_tts(conn: HTTPConnection) -> LocalOnnxTts:
-    return conn.app.state.local_onnx_tts
+def get_tts(conn: HTTPConnection) -> TtsService:
+    return conn.app.state.tts

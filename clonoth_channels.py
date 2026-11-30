@@ -288,7 +288,7 @@ def type_mismatch(kind: str, base_url: str) -> str:
 # ---------------------------------------------------------------------------
 
 _LAYOUT_KEYS = frozenset({
-    "version", "provider", "fallbacks", "mimo_audio", "system_models", "model_capabilities",
+    "version", "provider", "fallbacks", "audio", "system_models", "model_capabilities",
     "channels", "active_channel", "node_models",
 })
 _NODE_MODEL_FIELDS = ("provider", "model", "api_key", "base_url")

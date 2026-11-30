@@ -207,23 +207,8 @@ supervisor:
     discord_voice_reply_on_voice_input: true
     discord_delete_audio_after_use: true
     discord_tts_format: "wav"
-    # 留空表示由本地 TTS 根据文本自动选择中文或日语预设。
-    # 固定为 normal_cn 会使日语也使用中文参考音频。
-    discord_tts_voice: ""
-    discord_tts_instruction: ""
 
-    # 网页端、Discord 和 QQ 共用 Supervisor 的 TTS 后端。
-    # ryza_onnx 支持 normal_cn、normal_ja、whisper_cn、whisper_ja，固定输出 32 kHz WAV。
-    # 首次请求时才加载模型，后续请求复用同一个引擎并串行合成。
-    tts_backend: "ryza_onnx"
-    local_onnx_tts_path: ""
-    local_onnx_tts_provider: "hybrid"
-    local_onnx_tts_validate_hashes: false
-    local_onnx_tts_default_preset: "normal_cn"
-    local_onnx_tts_seed: 1234
-    # 空闲多少秒后卸载 TTS 引擎，释放显存/内存。TTS 需求是突发式的，长期常驻纯属浪费。
-    # 设为 0 或负数则永久常驻。冷启动仅数秒，远短于一次 LLM 回合。
-    local_onnx_tts_idle_unload_seconds: 30
+    # TTS 后端与音色在 data/config.yaml 的 audio 块配置（见 docs/web_voice_tts.md）。
 
     # QQ / OneBot 本地集成。
     # spawn_onebot_adapter 启动项目内 NoneBot2 适配层。
@@ -255,5 +240,3 @@ supervisor:
     onebot_voice_reply_group: true
     onebot_delete_audio_after_use: true
     onebot_tts_format: "wav"
-    onebot_tts_voice: ""
-    onebot_tts_instruction: ""

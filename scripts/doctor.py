@@ -93,6 +93,14 @@ def _load_config_file(report: Report, name: str, path: Path) -> dict[str, Any] |
         report.add(name, "error", f"{path.name} version 应为 1，实际为 {data.get('version')!r}")
         return None
     # 只做内存转换：migrate 传 root 会改写 config/nodes/*.yaml 与绘图预设，自检绝不能传。
+    from supervisor.tts import check_config as check_audio
+    from supervisor.tts.migration import migrate_config as migrate_audio
+    data, _moved = migrate_audio(data)
+    try:
+        default_tts = check_audio(data.get("audio"))
+        report.add(f"{name}.audio", "ok", f"TTS 默认后端：{default_tts or '未配置'}")
+    except ValueError as exc:
+        report.add(f"{name}.audio", "error", str(exc))
     cfg, _changed = clonoth_channels.migrate(data, root=None)
     ids = [str(c["id"]).strip() for c in clonoth_channels.channel_list(cfg)]
     if clonoth_channels.MAIN not in ids:

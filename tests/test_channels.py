@@ -96,7 +96,7 @@ def _legacy_workspace(root: Path) -> dict:
             "image_gpt": {"model": "gpt-image-2", "base_url": "http://img/v1", "api_key": "sk-img"},
             "vision": {"model": "relay-a/g4"},
         },
-        "mimo_audio": {"tts_voice": "v"},
+        "audio": {"mimo": {"tts_voice": "v"}},
     }
 
 
@@ -128,7 +128,7 @@ def test_migrate_gives_every_role_its_own_channel(tmp_path):
     # scene-agent preset follows the main channel's new id
     preset = yaml.safe_load((tmp_path / "tools" / "drawtools" / "settings.yaml").read_text(encoding="utf-8"))["agent"]["presets"][0]
     assert preset == {"id": "default", "name": "默认", "model": "g4", "channel": "main"}
-    assert data["mimo_audio"] == {"tts_voice": "v"}
+    assert data["audio"] == {"mimo": {"tts_voice": "v"}}
     # resolving through the migrated config gives the same endpoints as before
     assert chn.slot_channel(data, "summary", root=tmp_path).api_key == "sk-oa"
     assert chn.node_channel(data, "draw.novelai_planner", root=tmp_path).api_key == "sk-draw"

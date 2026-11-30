@@ -20,7 +20,7 @@ from providers.gemini import _parse_usage
 from supervisor.config_store import ConfigStore
 from supervisor.state import SupervisorState
 from supervisor.task_store import TaskStoreMixin
-from supervisor.types import MimoAudioConfigUpdateIn
+from supervisor.types import AudioConfigUpdateIn, AudioMimoUpdateIn
 from toolbox.builtins.read_file import _MAX_LINE_READ_CHARS, _read_bounded_line
 
 
@@ -123,19 +123,19 @@ def test_legacy_preempt_consumption_still_clears_everything():
     assert task.preempt_attachments == []
 
 
-def test_channel_options_survive_mimo_configuration_updates(tmp_path):
+def test_channel_options_survive_audio_configuration_updates(tmp_path):
     path = tmp_path / "config.yaml"
     path.write_text(yaml.safe_dump({
         "openai": {"model": "test", "api_key": "k", "reasoning_field": "reasoning_content"},
-        "mimo_audio": {"tts_voice": "test-voice"},
+        "audio": {"mimo": {"tts_voice": "test-voice"}},
     }), encoding="utf-8")
     store = ConfigStore(path=path)
     store.reload()
-    store.update_mimo_audio(MimoAudioConfigUpdateIn(tts_model="updated-model"))
+    store.update_audio(AudioConfigUpdateIn(mimo=AudioMimoUpdateIn(tts_model="updated-model")))
     saved = yaml.safe_load(path.read_text(encoding="utf-8"))
     assert "openai" not in saved and saved["channels"][0]["reasoning_field"] == "reasoning_content"
-    assert saved["mimo_audio"]["tts_model"] == "updated-model"
-    assert store.get_mimo_audio_secret().tts_voice == "test-voice"
+    assert saved["audio"]["mimo"]["tts_model"] == "updated-model"
+    assert store.get_mimo_settings().tts_voice == "test-voice"
 
 
 def test_switchability_uses_metadata_not_private_node_names(tmp_path):

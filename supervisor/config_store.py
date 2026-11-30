@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import threading
 from pathlib import Path
 from typing import Any
@@ -8,19 +7,22 @@ from typing import Any
 import yaml
 
 import clonoth_channels as chn
-from clonoth_fs import atomic_write_yaml
+from clonoth_fs import atomic_write_text, atomic_write_yaml
+from clonoth_runtime import load_runtime_config
 
 from .types import (
     AppConfigPublic,
+    AudioConfigPublic,
+    AudioConfigUpdateIn,
+    AudioMimoPublic,
+    AudioRyzaOnnxPublic,
     ChannelSummary,
-    MimoAudioConfigPublic,
-    MimoAudioConfigSecret,
-    MimoAudioConfigUpdateIn,
 )
+from .tts import BACKEND_TYPES, check_config
+from .tts.migration import migrate_config as migrate_audio, strip_old_runtime_keys
+from .tts.mimo import MimoSettings
+from .tts.ryza_onnx import RyzaSettings
 
-
-def _resolve_env_value(value: str) -> str:
-    return chn.resolve_ref(value)
 
 
 def _redact_api_key(api_key: str) -> tuple[bool, str]:
@@ -72,9 +74,17 @@ class ConfigStore:
     def reload(self) -> dict[str, Any]:
         with self._lock:
             existed = self.path.exists()
-            data, changed = chn.migrate(self._load_raw(), root=self.root)
-            if changed or not existed:
+            raw = self._load_raw()
+            data, audio_moved = migrate_audio(raw, root=self.root, runtime_cfg=load_runtime_config(self.root))
+            data, changed = chn.migrate(data, root=self.root)
+            if audio_moved and existed:
+                bak = self.path.with_name(self.path.name + ".bak-audio")
+                if not bak.exists():
+                    atomic_write_text(bak, self.path.read_text(encoding="utf-8"))
+            if changed or audio_moved or not existed:
                 self._save_raw(data)
+            if audio_moved:
+                strip_old_runtime_keys(self.root)
             return data
 
     # ---- public summary ----
@@ -89,7 +99,7 @@ class ConfigStore:
             ]
             main_model = next((s.model for s in summaries if s.id == chn.MAIN), "")
             return AppConfigPublic(version=int(data.get("version") or 1), main_model=main_model,
-                                   channels=summaries, mimo_audio=self.get_mimo_audio_public())
+                                   channels=summaries, audio=self.get_audio_public())
 
     def _vision(self, caps: dict[str, Any], model: str) -> bool:
         from engine.vision import vision_from_capabilities
@@ -274,51 +284,61 @@ class ConfigStore:
             self._save_raw(data)
             return {"node_id": node_id, **self._ref_public(data, "node_models", node_id)}
 
-    # ---- mimo audio ----
+    # ---- audio (schema: supervisor/tts) ----
 
-    def _mimo_raw(self) -> MimoAudioConfigSecret:
-        raw = self._load_raw().get("mimo_audio")
+    def get_audio_raw(self) -> dict[str, Any]:
+        """The ``audio`` block as stored (``${ENV}`` references unresolved); TtsService reads this."""
+        with self._lock:
+            block = self._load_raw().get("audio")
+            return dict(block) if isinstance(block, dict) else {}
+
+    def get_mimo_settings(self) -> MimoSettings | None:
+        """Resolved ``audio.mimo`` (ASR and TTS share it); None when the block is absent."""
+        block = self.get_audio_raw().get("mimo")
+        return MimoSettings.from_mapping(block) if isinstance(block, dict) else None
+
+    def get_audio_public(self) -> AudioConfigPublic:
+        audio = self.get_audio_raw()
         try:
-            return MimoAudioConfigSecret.model_validate(raw if isinstance(raw, dict) else {})
-        except Exception:
-            return MimoAudioConfigSecret()
+            default = check_config(audio)
+        except ValueError:
+            default = str((audio.get("tts") or {}).get("default") or "")
+        out = AudioConfigPublic(default=default)
+        if isinstance(audio.get("mimo"), dict):
+            m = MimoSettings.from_mapping(audio["mimo"])
+            present, redacted = _redact_api_key(m.api_key)
+            out.mimo = AudioMimoPublic(**{**m.__dict__, "api_key": redacted, "api_key_present": present})
+        if isinstance(audio.get("ryza_onnx"), dict):
+            try:
+                out.ryza_onnx = AudioRyzaOnnxPublic(**RyzaSettings.from_mapping(audio["ryza_onnx"]).__dict__)
+            except ValueError:
+                out.ryza_onnx = None
+        return out
 
-    def get_mimo_audio_secret(self) -> MimoAudioConfigSecret:
-        with self._lock:
-            cfg = self._mimo_raw()
-            cfg.base_url = _resolve_env_value(cfg.base_url) or "https://api.xiaomimimo.com"
-            cfg.api_key = _resolve_env_value(cfg.api_key)
-            cfg.asr_path = _resolve_env_value(cfg.asr_path) or "/v1/chat/completions"
-            cfg.asr_model = _resolve_env_value(cfg.asr_model) or "mimo-v2.5-asr"
-            cfg.asr_language = _resolve_env_value(cfg.asr_language) or "auto"
-            cfg.tts_path = _resolve_env_value(cfg.tts_path) or "/v1/chat/completions"
-            cfg.tts_model = _resolve_env_value(cfg.tts_model) or "mimo-v2.5-tts"
-            cfg.tts_voice = _resolve_env_value(cfg.tts_voice) or "mimo_default"
-            cfg.tts_format = _resolve_env_value(cfg.tts_format) or "wav"
-            cfg.timeout = _resolve_env_value(cfg.timeout) or "60"
-            cfg.ffmpeg_path = _resolve_env_value(cfg.ffmpeg_path) or os.getenv("FFMPEG_PATH", "").strip()
-            return cfg
+    def update_audio(self, update: AudioConfigUpdateIn) -> dict[str, Any]:
+        """Merge into ``audio``; raises ValueError (nothing written) when the result is invalid.
 
-    def get_mimo_audio_public(self) -> MimoAudioConfigPublic:
-        with self._lock:
-            cfg = self.get_mimo_audio_secret()
-            present, redacted = _redact_api_key(cfg.api_key)
-            return MimoAudioConfigPublic(
-                base_url=cfg.base_url, api_key_present=present, api_key=redacted,
-                asr_path=cfg.asr_path, asr_model=cfg.asr_model, asr_language=cfg.asr_language,
-                tts_path=cfg.tts_path, tts_model=cfg.tts_model, tts_voice=cfg.tts_voice,
-                tts_format=cfg.tts_format, timeout=cfg.timeout, ffmpeg_path=cfg.ffmpeg_path,
-            )
-
-    def update_mimo_audio(self, update: MimoAudioConfigUpdateIn) -> MimoAudioConfigPublic:
+        Returns the new raw block so the caller can reconfigure TtsService.
+        """
         with self._lock:
             data = self._load_raw()
-            block = self._mimo_raw()
-            for key in ("base_url", "api_key", "asr_path", "asr_model", "asr_language", "tts_path",
-                        "tts_model", "tts_voice", "tts_format", "timeout", "ffmpeg_path"):
-                value = getattr(update, key)
-                if value is not None:
-                    setattr(block, key, value.strip())
-            data["mimo_audio"] = block.model_dump(mode="json")
+            audio = dict(data.get("audio")) if isinstance(data.get("audio"), dict) else {}
+            for name in update.remove:
+                if name not in BACKEND_TYPES:
+                    raise ValueError(f"unknown TTS backend {name!r}")
+                audio.pop(name, None)
+            for name, patch in (("mimo", update.mimo), ("ryza_onnx", update.ryza_onnx)):
+                if patch is None:
+                    continue
+                block = dict(audio.get(name)) if isinstance(audio.get(name), dict) else {}
+                for key, value in patch.model_dump(exclude_none=True).items():
+                    block[key] = value.strip() if isinstance(value, str) else value
+                audio[name] = block
+            if update.default is not None:
+                tts = dict(audio.get("tts")) if isinstance(audio.get("tts"), dict) else {}
+                tts["default"] = update.default.strip().lower()
+                audio["tts"] = tts
+            check_config(audio)
+            data["audio"] = audio
             self._save_raw(data)
-            return self.get_mimo_audio_public()
+            return audio

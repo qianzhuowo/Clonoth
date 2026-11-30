@@ -9,15 +9,89 @@ import {
   getContextWindow,
   getSessionPendingApprovals,
   getSessionRunningTasks,
+  listAllSessions,
   type ContextWindowResponse,
 } from '../api/supervisorClient';
 import type { SupervisorEvent } from '../types/chat';
 import type { ChatState } from '../types/message';
 import { reduceChatEvent } from './eventReducer';
 import { isConversationGenerating } from './eventRouting';
-import { getActiveConversation } from './chatTypes';
-import type { StoreGetter, StoreSetter } from './chatTypes';
+import {
+  getActiveConversation,
+  isEntryBranchSessionId,
+  loadTitleCache,
+  normalizeConversationKey,
+  saveTitleCache,
+  sortConversationsByRecency,
+  titleFromSession,
+} from './chatTypes';
+import type { ConversationMeta, StoreGetter, StoreSetter } from './chatTypes';
 import { loadSessionHistoryIntoStore } from './historyLoader';
+
+/**
+ * Load the sidebar's web conversations from the backend and merge them into the store.
+ *
+ * Used at startup and when realtime history cannot be replayed (history_expired / no
+ * cursor): conversations created or updated meanwhile appear, titles already in the store
+ * are kept, and local conversations the backend does not list yet (no first message) stay.
+ */
+export async function loadConversationListIntoStore(set: StoreSetter, get: StoreGetter): Promise<ConversationMeta[]> {
+  // [2026-09-02] Why: a fixed 50-row page could hide older web conversations once
+  // the registry grows. How: paginate channel=web until a short page ends the scan.
+  // Purpose: the sidebar always reflects every web session, not just the newest 50.
+  const serverSessions = await listAllSessions('web');
+  const userSessions = (serverSessions || []).filter((session) =>
+    !isEntryBranchSessionId(session.session_id)
+    && !session.parent_session_id
+    && session.channel !== 'system'
+    && !session.conversation_key?.startsWith('system:')
+  );
+
+  const titleCache = loadTitleCache();
+  const seenConversationIds = new Set<string>();
+  const listed: ConversationMeta[] = userSessions.flatMap((session) => {
+    const conversationId = normalizeConversationKey(session.conversation_key) || session.session_id;
+    if (seenConversationIds.has(conversationId)) return [];
+    seenConversationIds.add(conversationId);
+    return [{
+      id: conversationId,
+      sessionId: session.session_id,
+      conversationKey: session.conversation_key,
+      title: titleCache[conversationId] || titleFromSession(session.conversation_key, session.session_id),
+      workspaceName: session.workspace_name || undefined,
+      updatedAt: session.updated_at || session.created_at || new Date().toISOString(),
+    }];
+  });
+
+  let cacheUpdated = false;
+  for (const conv of listed) {
+    if (conv.title && conv.title !== '新对话' && conv.title !== 'New conversation' && titleCache[conv.id] !== conv.title) {
+      titleCache[conv.id] = conv.title;
+      cacheUpdated = true;
+    }
+  }
+  if (cacheUpdated) saveTitleCache(titleCache);
+
+  set((state) => {
+    const current = new Map(state.conversations.map((conversation) => [conversation.id, conversation]));
+    const merged = listed.map((conversation) => {
+      const existing = current.get(conversation.id);
+      if (!existing) return conversation;
+      const newer = (Date.parse(existing.updatedAt) || 0) > (Date.parse(conversation.updatedAt) || 0);
+      return { ...conversation, title: existing.title, updatedAt: newer ? existing.updatedAt : conversation.updatedAt };
+    });
+    const localOnly = state.conversations.filter((conversation) => !seenConversationIds.has(conversation.id));
+    const conversations = sortConversationsByRecency([...merged, ...localOnly]);
+    return {
+      conversations,
+      conversationIdsBySession: conversations.reduce<Record<string, string>>((acc, conversation) => {
+        if (conversation.sessionId) acc[conversation.sessionId] = conversation.id;
+        return acc;
+      }, { ...state.conversationIdsBySession }),
+    };
+  });
+  return get().conversations;
+}
 
 export async function loadContextUsageIntoStore(sessionId: string, set: StoreSetter, get: StoreGetter): Promise<void> {
   // [AutoC 2026-06-16] Keep context usage refresh outside chatStore actions.

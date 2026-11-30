@@ -11,7 +11,6 @@ import {
   cancelActiveTasks,
   deleteSession,
   getSessionHistoryPage,
-  listAllSessions,
   postInbound,
   preemptTask,
   retryInbound,
@@ -44,18 +43,14 @@ import {
   getConversationKey,
   getInitialTitleFromClientPrefs,
   getStringValue,
-  isEntryBranchSessionId,
   isRecord,
   loadLastActiveConversationId,
   loadTitleCache,
   normalizeContextUsage,
-  normalizeConversationKey,
   saveLastActiveConversationId,
   saveTitleCache,
   selectOrderedMessagesFromState,
   setHashForConversation,
-  sortConversationsByRecency,
-  titleFromSession,
   upsertConversationMeta,
 } from './chatTypes';
 import {
@@ -67,6 +62,7 @@ import { hydrateStructuredHistory, removeConversationMessages } from './historyH
 import { resetEventPumpState, startEventPump, stopEventPump } from './eventPump';
 import {
   loadContextUsageIntoStore,
+  loadConversationListIntoStore,
   replayPendingApprovals,
   restoreGeneratingStateFromBackend,
 } from './sessionRecovery';
@@ -122,58 +118,9 @@ async function loadStartupSessions(set: StoreSetter, get: StoreGetter) {
   if (startupLoaded) return;
   startupLoaded = true;
 
-  // [2026-09-02] Why: a fixed 50-row page could hide older web conversations once
-  // the registry grows. How: paginate channel=web until a short page ends the scan.
-  // Purpose: the sidebar always reflects every web session, not just the newest 50.
-  const serverSessions = await listAllSessions('web');
-  const userSessions = (serverSessions || []).filter((session) =>
-    !isEntryBranchSessionId(session.session_id)
-    && !session.parent_session_id
-    && session.channel !== 'system'
-    && !session.conversation_key?.startsWith('system:')
-  );
-  if (userSessions.length === 0) {
-    startEventPump(set, get);
-    return;
-  }
-
-  const titleCache = loadTitleCache();
-  const seenConversationIds = new Set<string>();
-  const conversations = userSessions.flatMap((session) => {
-    const conversationId = normalizeConversationKey(session.conversation_key) || session.session_id;
-    if (seenConversationIds.has(conversationId)) return [];
-    seenConversationIds.add(conversationId);
-    return [{
-      id: conversationId,
-      sessionId: session.session_id,
-      conversationKey: session.conversation_key,
-      title: titleCache[conversationId] || titleFromSession(session.conversation_key, session.session_id),
-      workspaceName: session.workspace_name || undefined,
-      updatedAt: session.updated_at || session.created_at || new Date().toISOString(),
-    }];
-  });
-
-  const restoredCache = loadTitleCache();
-  let cacheUpdated = false;
-  for (const conv of conversations) {
-    if (conv.title && conv.title !== '新对话' && conv.title !== 'New conversation' && restoredCache[conv.id] !== conv.title) {
-      restoredCache[conv.id] = conv.title;
-      cacheUpdated = true;
-    }
-  }
-  if (cacheUpdated) saveTitleCache(restoredCache);
-
-  const sortedConversations = sortConversationsByRecency(conversations);
-  set((state) => ({
-    conversations: sortedConversations,
-    activeConversationId: state.activeConversationId || null,
-    conversationIdsBySession: sortedConversations.reduce<Record<string, string>>((acc, conversation) => {
-      if (conversation.sessionId) acc[conversation.sessionId] = conversation.id;
-      return acc;
-    }, { ...state.conversationIdsBySession }),
-  }));
-
+  const sortedConversations = await loadConversationListIntoStore(set, get);
   startEventPump(set, get);
+  if (sortedConversations.length === 0) return;
 
   const hashConvId = getConversationIdFromHash();
   const persistedActiveId = loadLastActiveConversationId();

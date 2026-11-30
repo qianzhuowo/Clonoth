@@ -41,6 +41,7 @@ import {
 import type { ChatStoreState, StoreGetter, StoreSetter } from './chatTypes';
 import {
   loadContextUsageIntoStore,
+  loadConversationListIntoStore,
   replayPendingApprovals,
   restoreGeneratingStateFromBackend,
 } from './sessionRecovery';
@@ -256,7 +257,8 @@ export function startEventPump(set: StoreSetter, get: StoreGetter): void {
     },
     () => {
       // 断线期间的事件由服务端按 last_seq 补发、走上面同一条 onEvent；补不了时（历史已过期、
-      // 还没有游标、事件超过分片上限）重新拉取当前会话。
+      // 还没有游标、事件超过分片上限）重新拉取会话列表与当前会话。
+      void loadConversationListIntoStore(set, get).catch(() => undefined);
       const state = get();
       const active = state.conversations.find((conversation) => conversation.id === state.activeConversationId);
       if (!active?.sessionId) return;

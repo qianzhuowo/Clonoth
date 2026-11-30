@@ -15,7 +15,7 @@ def test_onebot_adapter_spawned_as_script(tmp_path):
     pm.supervisor_url = "http://127.0.0.1:8765"
     for attr in (
         "onebot_host", "onebot_entry_node", "onebot_owner_id", "onebot_owner_name",
-        "onebot_tts_format", "onebot_tts_voice", "onebot_tts_instruction",
+        "onebot_tts_format",
     ):
         setattr(pm, attr, "")
     pm.onebot_port = 18080

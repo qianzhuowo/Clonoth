@@ -20,6 +20,8 @@ import discord  # type: ignore[import-untyped]
 import httpx
 
 from clonoth_fs import atomic_write_json
+from clonoth_sdk import speech
+from clonoth_sdk.speech import SpeechSegment
 
 
 _CST = datetime.timezone(datetime.timedelta(hours=8))
@@ -52,16 +54,6 @@ _AUDIO_EXT_MAP: dict[str, str] = {
     ".silk": "audio/silk",
 }
 _AUDIO_SUFFIXES = set(_AUDIO_EXT_MAP)
-_TTS_SEGMENT_RE = re.compile(
-    r"<tts\b(?P<attrs>[^>]*)>(?P<html_text>[\s\S]*?)</tts>"
-    r"|\[\[tts\]\](?P<legacy_text>[\s\S]*?)\[\[/tts\]\]",
-    re.IGNORECASE,
-)
-_TTS_ATTR_RE = re.compile(
-    r"(?P<name>[A-Za-z_][\w-]*)\s*=\s*(?:\"(?P<double>[^\"]*)\"|'(?P<single>[^']*)'|(?P<bare>[^\s>]+))"
-)
-_TTS_BACKENDS = {"mimo", "ryza_onnx"}
-_TTS_PRESETS = {"normal_cn", "normal_ja", "whisper_cn", "whisper_ja"}
 
 
 def _extract_reactions(rt: Any, text: str) -> tuple[str, list[str]]:
@@ -524,12 +516,10 @@ def append_discord_reply_modality_hint(rt: Any, inbound_text: str, input_modalit
         return inbound_text
     protocol = (
         "Discord 适配器已接入语音合成；这不是需要调用或搜索的模型工具。"
-        "需要语音时输出带明确参数的标签。使用本地参考音频时，格式为 "
-        "<tts backend=\"ryza_onnx\" preset=\"normal_cn\">正文</tts>；preset 可选 "
-        "normal_cn、normal_ja、whisper_cn、whisper_ja，应按语言和说话情景选择。"
-        "使用 Mimo 时，格式为 <tts backend=\"mimo\" voice=\"音色名\">正文</tts>，voice 可省略以使用配置的默认音色。"
-        "每个 TTS 段都可以独立选择；适配器会原样传给合成后端，不会用语言检测覆盖明确选择。"
-        "正常文字必须包含完整回复，TTS 只能作为附加语音；不要发送纯 TTS。"
+        "需要语音时把适合朗读的正文放在 <tts>正文</tts> 中；可选属性 voice（音色）、instruction（表演提示）、"
+        "backend（后端名），例如 <tts voice=\"whisper_cn\" backend=\"ryza_onnx\">正文</tts>；省略则用配置的默认值。"
+        "每个 TTS 段都可以独立选择；适配器会原样传给合成后端。"
+        "标记内的文字仍会显示在正文中，正常文字必须包含完整回复。"
     )
     if input_modality == "voice" and getattr(rt, "discord_voice_reply_on_voice_input", True):
         hint = (
@@ -552,56 +542,6 @@ def append_discord_reply_modality_hint(rt: Any, inbound_text: str, input_modalit
     return f"{inbound_text}\n\n{hint}"
 
 
-def _parse_tts_attributes(raw: str) -> dict[str, str]:
-    """Parse the small, allow-listed attribute surface accepted by ``<tts>``."""
-    attributes: dict[str, str] = {}
-    for match in _TTS_ATTR_RE.finditer(raw or ""):
-        name = match.group("name").lower()
-        value = next((item for item in (match.group("double"), match.group("single"), match.group("bare")) if item is not None), "").strip()
-        if name in {"backend", "preset", "voice", "instruction"} and value:
-            attributes[name] = value
-    backend = attributes.get("backend", "").lower()
-    if backend and backend not in _TTS_BACKENDS:
-        attributes.pop("backend", None)
-    preset = attributes.get("preset", "").lower()
-    if preset:
-        if preset in _TTS_PRESETS:
-            attributes["preset"] = preset
-        else:
-            attributes.pop("preset", None)
-    return attributes
-
-
-def _extract_tts_segments(text: str) -> tuple[str, list[dict[str, str]]]:
-    """提取 TTS 段及其逐段合成参数，并返回去掉标记后的展示文本。"""
-    segments: list[dict[str, str]] = []
-
-    def _replace(match: re.Match[str]) -> str:
-        segment = (match.group("html_text") or match.group("legacy_text") or "").strip()
-        if segment:
-            item = {"text": segment}
-            item.update(_parse_tts_attributes(match.group("attrs") or ""))
-            segments.append(item)
-        return ""
-
-    display_text = _TTS_SEGMENT_RE.sub(_replace, text or "")
-    display_text = re.sub(r"[ \t]{2,}", " ", display_text)
-    display_text = re.sub(r"[ \t]+\n", "\n", display_text)
-    display_text = re.sub(r"\n[ \t]+", "\n", display_text)
-    display_text = re.sub(r"\n{3,}", "\n\n", display_text).strip()
-    return display_text, segments
-
-
-def _fallback_spoken_text(display_text: str) -> str:
-    """语音输入需要回复但模型没有显式标记时，取一段短文本合成。"""
-    text = re.sub(r"```[\s\S]*?```", "", display_text or "")
-    text = re.sub(r"`([^`]*)`", r"\1", text)
-    text = re.sub(r"\s+", " ", text).strip()
-    if len(text) > 600:
-        text = text[:600].rstrip() + "。"
-    return text
-
-
 def _discord_voice_reply_allowed(rt: Any, input_modality: str, has_tts_segments: bool) -> bool:
     """根据配置和输入方式判断是否发送 Discord 语音回复。"""
     if not getattr(rt, "discord_voice_reply", True):
@@ -611,80 +551,39 @@ def _discord_voice_reply_allowed(rt: Any, input_modality: str, has_tts_segments:
     return bool(has_tts_segments)
 
 
-async def _synthesize_discord_tts(
-    rt: Any,
-    segment: dict[str, str],
-    conversation_key: str,
-    client: httpx.AsyncClient,
-) -> Path | None:
-    """调用 Supervisor 的统一 TTS 接口，并保留模型为该段指定的合成参数。"""
-    spoken = (segment.get("text") or "").strip()
-    if not spoken:
-        return None
-    body: dict[str, Any] = {
-        "text": spoken,
-        "conversation_key": conversation_key or "discord_audio",
-        "format": getattr(rt, "discord_tts_format", "wav") or "wav",
-    }
-    # Segment parameters are authoritative. Runtime values are only fallbacks.
-    backend = (segment.get("backend") or getattr(rt, "discord_tts_backend", "") or "").strip().lower()
-    preset = (segment.get("preset") or "").strip().lower()
-    voice = (segment.get("voice") or getattr(rt, "discord_tts_voice", "") or "").strip()
-    instruction = (segment.get("instruction") or getattr(rt, "discord_tts_instruction", "") or "").strip()
-    if backend in _TTS_BACKENDS:
-        body["backend"] = backend
-    if preset in _TTS_PRESETS:
-        body["preset"] = preset
-    if voice:
-        body["voice"] = voice
-    if instruction:
-        body["instruction"] = instruction
-    try:
-        response = await client.post(f"{rt.base_url.rstrip('/')}/v1/audio/synthesize", json=body, headers={"Authorization": f"Bearer {rt.clonoth_client._resolve_admin_token()}"})
-        response.raise_for_status()
-        payload = response.json()
-    except Exception as exc:
-        logger.warning("Discord TTS synthesize failed: %s", exc)
-        return None
-    if not isinstance(payload, dict):
-        return None
-    attachment = payload.get("attachment")
-    if not isinstance(attachment, dict):
-        return None
-    return _resolve_attachment_path(rt, attachment)
-
-
-async def _send_discord_tts_segments(rt: Any, channel: Any, conversation_key: str, segments: list[dict[str, str]]) -> bool:
-    """逐段合成并发送 Discord 语音附件，返回是否成功落地。"""
-    if not segments:
+async def _send_discord_tts_segments(rt: Any, channel: Any, conversation_key: str, segments: list[SpeechSegment]) -> bool:
+    """逐段合成并发送 Discord 语音附件，返回是否成功落地。Discord 只决定音频格式。"""
+    if not segments or rt.clonoth_client is None:
         return False
     sent = False
-    async with httpx.AsyncClient(timeout=120.0, follow_redirects=True) as client:
-        for index, segment in enumerate(segments, start=1):
-            path: Path | None = None
-            try:
-                path = await _synthesize_discord_tts(rt, segment, conversation_key, client)
-                if path is None or not path.exists():
-                    continue
-                await channel.send(file=discord.File(str(path), filename=path.name), suppress_embeds=True)
-                sent = True
-            except Exception as exc:
-                logger.warning("send Discord TTS audio failed: segment=%s error=%s", index, exc)
-            finally:
-                _delete_audio_file_quietly(rt, path)
+    for index, segment in enumerate(segments, start=1):
+        path: Path | None = None
+        try:
+            attachment = await speech.synthesize(
+                rt.clonoth_client, segment, conversation_key=conversation_key or "discord_audio",
+                format=getattr(rt, "discord_tts_format", "wav") or "wav",
+            )
+            path = _resolve_attachment_path(rt, attachment) if attachment else None
+            if path is None or not path.exists():
+                continue
+            await channel.send(file=discord.File(str(path), filename=path.name), suppress_embeds=True)
+            sent = True
+        except Exception as exc:
+            logger.warning("send Discord TTS audio failed: segment=%s error=%s", index, exc)
+        finally:
+            _delete_audio_file_quietly(rt, path)
     return sent
 
 
-def prepare_discord_tts_reply(rt: Any, text: str, input_modality: str) -> tuple[str, list[dict[str, str]]]:
+def prepare_discord_tts_reply(rt: Any, text: str, input_modality: str) -> tuple[str, list[SpeechSegment]]:
     """准备展示文本和需要发送的 TTS 段。"""
-    display_text, tts_segments = _extract_tts_segments(text or "")
-    should_send_voice = _discord_voice_reply_allowed(rt, input_modality, bool(tts_segments))
-    voice_segments = list(tts_segments)
-    if should_send_voice and not voice_segments:
-        fallback = _fallback_spoken_text(display_text)
-        if fallback:
-            voice_segments = [{"text": fallback}]
-    return display_text, voice_segments if should_send_voice else []
+    display_text, segments = speech.parse_segments(text or "")
+    if not _discord_voice_reply_allowed(rt, input_modality, bool(segments)):
+        return display_text, []
+    if not segments:
+        fallback = speech.fallback_text(display_text)
+        segments = [SpeechSegment(text=fallback)] if fallback else []
+    return display_text, segments
 
 
 def _format_progress_log(

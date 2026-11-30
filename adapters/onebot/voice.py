@@ -4,9 +4,10 @@ Inbound: record segments -> mp3 (NapCat get_record) or raw url/path bytes ->
 Supervisor ``/v1/audio/transcribe``. Audio is posted from memory and never
 stored under data/attachments.
 
-Outbound: the model marks speakable text with ``<tts>...</tts>`` or
-``[[tts]]...[[/tts]]``; marked segments are synthesized via Supervisor
-``/v1/audio/synthesize`` and sent as QQ voice after the text reply.
+Outbound: the model marks speakable text with ``<tts voice="" instruction="" backend="">...</tts>``
+(parsed by ``clonoth_sdk.speech``); marked segments are synthesized via Supervisor
+``/v1/audio/synthesize`` and sent as QQ voice after the text reply. QQ only picks the
+audio format; voice, instruction and backend come from the markup or the ``audio`` defaults.
 """
 from __future__ import annotations
 
@@ -17,13 +18,15 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
+from clonoth_sdk import speech
+from clonoth_sdk.speech import SpeechSegment
+
 from . import config, state
 from .emoji_handler import strip_output_markers
 
 logger = logging.getLogger("nonebot.plugin.clonoth_agent")
 
 AUDIO_SUFFIXES = {".mp3", ".wav", ".ogg", ".opus", ".m4a", ".aac", ".amr", ".silk", ".webm"}
-TTS_SEGMENT_RE = re.compile(r"<tts>([\s\S]*?)</tts>|\[\[tts\]\]([\s\S]*?)\[\[/tts\]\]", re.IGNORECASE)
 _QQ_EMOJI_MARK_RE = re.compile(r"\[QQ_EMOJI:(.+?)\]")
 REPLY_ANCHOR = "请根据以上上下文，执行当前用户的指令并给出回复。"
 _AUDIO_TIMEOUT = 120.0
@@ -145,17 +148,20 @@ def append_reply_modality_hint(inbound_text: str, input_modality: str, is_dm: bo
     return f"{inbound_text}\n\n{hint}"
 
 
-def extract_tts_segments(text: str) -> Tuple[str, List[str]]:
-    """(display text without markers, marked segments)."""
-    segments: List[str] = []
+def fallback_spoken_text(display_text: str) -> str:
+    """Speakable text when a voice reply is required but nothing was marked."""
+    return speech.fallback_text(_QQ_EMOJI_MARK_RE.sub("", strip_output_markers(display_text or "")))
 
-    def _replace(match: re.Match[str]) -> str:
-        segment = (match.group(1) or match.group(2) or "").strip()
-        if segment:
-            segments.append(segment)
-        return segment
 
-    return TTS_SEGMENT_RE.sub(_replace, text or "").strip(), segments
+def voice_plan(text: str, target: Dict[str, Any], input_modality: str) -> Tuple[str, List[SpeechSegment]]:
+    """(display text, segments to speak); segments is empty when no voice should be sent."""
+    display, segments = speech.parse_segments(text)
+    if not voice_reply_allowed(target, input_modality, bool(segments)):
+        return display, []
+    if not segments:
+        fallback = fallback_spoken_text(display)
+        segments = [SpeechSegment(text=fallback)] if fallback else []
+    return display, segments
 
 
 def voice_reply_allowed(target: Dict[str, Any], input_modality: str, has_tts_segments: bool) -> bool:
@@ -170,24 +176,6 @@ def voice_reply_allowed(target: Dict[str, Any], input_modality: str, has_tts_seg
     return input_modality == "text" and has_tts_segments and config.ONEBOT_VOICE_REPLY_AUTO_ON_TEXT
 
 
-def fallback_spoken_text(display_text: str) -> str:
-    """Speakable text when a voice reply is required but nothing was marked."""
-    text = _QQ_EMOJI_MARK_RE.sub("", strip_output_markers(display_text or ""))
-    text = re.sub(r"\s+", " ", re.sub(r"```[\s\S]*?```", "", text)).strip()
-    return text[:600].rstrip() + "。" if len(text) > 600 else text
-
-
-def voice_plan(text: str, target: Dict[str, Any], input_modality: str) -> Tuple[str, List[str]]:
-    """(display text, segments to speak); segments is empty when no voice should be sent."""
-    display, segments = extract_tts_segments(text)
-    if not voice_reply_allowed(target, input_modality, bool(segments)):
-        return display, []
-    if not segments:
-        fallback = fallback_spoken_text(display)
-        segments = [fallback] if fallback else []
-    return display, segments
-
-
 def _resolve_path(attachment: Dict[str, Any]) -> Optional[Path]:
     raw = str(attachment.get("original_path") or attachment.get("path") or attachment.get("file") or "")
     if not raw:
@@ -196,30 +184,16 @@ def _resolve_path(attachment: Dict[str, Any]) -> Optional[Path]:
     return path if path.is_absolute() else Path(config.CLONOTH_WORKSPACE) / path
 
 
-async def synthesize(text: str, conversation_key: str) -> Optional[Path]:
-    spoken = (text or "").strip()
-    if not spoken:
+async def synthesize(segment: SpeechSegment, conversation_key: str) -> Optional[Path]:
+    if not segment.text.strip() or state._client is None:
         return None
-    body: Dict[str, Any] = {"text": spoken, "conversation_key": conversation_key or "qq_audio",
-                            "format": config.ONEBOT_TTS_FORMAT or "wav"}
-    if config.ONEBOT_TTS_VOICE:
-        body["voice"] = config.ONEBOT_TTS_VOICE
-    if config.ONEBOT_TTS_INSTRUCTION:
-        body["instruction"] = config.ONEBOT_TTS_INSTRUCTION
-    try:
-        async with httpx.AsyncClient(timeout=_AUDIO_TIMEOUT, follow_redirects=True) as client:
-            response = await client.post(f"{config.CLONOTH_BASE_URL.rstrip('/')}/v1/audio/synthesize",
-                                         json=body, headers=_auth_headers())
-            response.raise_for_status()
-            payload = response.json()
-    except Exception as exc:
-        logger.warning("QQ TTS synthesize failed: %s", exc)
-        return None
-    attachment = payload.get("attachment") if isinstance(payload, dict) else None
-    return _resolve_path(attachment) if isinstance(attachment, dict) else None
+    attachment = await speech.synthesize(state._client, segment, conversation_key=conversation_key or "qq_audio",
+                                         format=config.ONEBOT_TTS_FORMAT or "wav")
+    return _resolve_path(attachment) if attachment else None
 
 
-async def send_voice_segments(bot: Any, target: Dict[str, Any], conversation_key: str, segments: List[str]) -> None:
+async def send_voice_segments(bot: Any, target: Dict[str, Any], conversation_key: str,
+                              segments: List[SpeechSegment]) -> None:
     """Synthesize and send each segment as QQ voice; falls back to a file upload."""
     from nonebot.adapters.onebot.v11 import MessageSegment
 

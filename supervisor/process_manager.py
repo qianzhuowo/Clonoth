@@ -95,8 +95,6 @@ class ProcessManager:
         self.discord_voice_reply = get_bool(runtime_cfg, "supervisor.process_manager.discord_voice_reply", True)
         self.discord_voice_reply_on_voice_input = get_bool(runtime_cfg, "supervisor.process_manager.discord_voice_reply_on_voice_input", True)
         self.discord_tts_format = get_str(runtime_cfg, "supervisor.process_manager.discord_tts_format", "wav")
-        self.discord_tts_voice = get_str(runtime_cfg, "supervisor.process_manager.discord_tts_voice", "")
-        self.discord_tts_instruction = get_str(runtime_cfg, "supervisor.process_manager.discord_tts_instruction", "")
         self.discord_delete_audio_after_use = get_bool(runtime_cfg, "supervisor.process_manager.discord_delete_audio_after_use", True)
         self.spawn_onebot_adapter = get_bool(runtime_cfg, "supervisor.process_manager.spawn_onebot_adapter", False)
         self.spawn_napcat = get_bool(runtime_cfg, "supervisor.process_manager.spawn_napcat", False)
@@ -114,8 +112,6 @@ class ProcessManager:
         self.onebot_voice_reply_group = get_bool(runtime_cfg, "supervisor.process_manager.onebot_voice_reply_group", True)
         self.onebot_delete_audio_after_use = get_bool(runtime_cfg, "supervisor.process_manager.onebot_delete_audio_after_use", True)
         self.onebot_tts_format = get_str(runtime_cfg, "supervisor.process_manager.onebot_tts_format", "wav")
-        self.onebot_tts_voice = get_str(runtime_cfg, "supervisor.process_manager.onebot_tts_voice", "")
-        self.onebot_tts_instruction = get_str(runtime_cfg, "supervisor.process_manager.onebot_tts_instruction", "")
 
         # 注册清理：supervisor 退出时杀掉所有子进程
         atexit.register(self._cleanup)
@@ -246,8 +242,6 @@ class ProcessManager:
             "CLONOTH_DISCORD_VOICE_REPLY": str(self.discord_voice_reply).lower(),
             "CLONOTH_DISCORD_VOICE_REPLY_ON_VOICE_INPUT": str(self.discord_voice_reply_on_voice_input).lower(),
             "CLONOTH_DISCORD_TTS_FORMAT": self.discord_tts_format,
-            "CLONOTH_DISCORD_TTS_VOICE": self.discord_tts_voice,
-            "CLONOTH_DISCORD_TTS_INSTRUCTION": self.discord_tts_instruction,
             "CLONOTH_DISCORD_DELETE_AUDIO_AFTER_USE": str(self.discord_delete_audio_after_use).lower(),
         }
         if self.discord_log_channel:
@@ -294,8 +288,6 @@ class ProcessManager:
                 "CLONOTH_ONEBOT_VOICE_REPLY_GROUP": str(self.onebot_voice_reply_group).lower(),
                 "CLONOTH_ONEBOT_DELETE_AUDIO_AFTER_USE": str(self.onebot_delete_audio_after_use).lower(),
                 "CLONOTH_ONEBOT_TTS_FORMAT": self.onebot_tts_format,
-                "CLONOTH_ONEBOT_TTS_VOICE": self.onebot_tts_voice,
-                "CLONOTH_ONEBOT_TTS_INSTRUCTION": self.onebot_tts_instruction,
             },
         )
 

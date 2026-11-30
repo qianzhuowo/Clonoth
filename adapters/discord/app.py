@@ -127,9 +127,6 @@ class DiscordRuntime:
     discord_voice_reply: bool = True
     discord_voice_reply_on_voice_input: bool = True
     discord_tts_format: str = "wav"
-    discord_tts_backend: str = ""
-    discord_tts_voice: str = ""
-    discord_tts_instruction: str = ""
     discord_delete_audio_after_use: bool = True
     restart_signal: str = _RESTART_SIGNAL
     split_signal: str = _SPLIT_SIGNAL
@@ -191,9 +188,6 @@ def create_runtime() -> DiscordRuntime:
         discord_voice_reply=_env_bool("CLONOTH_DISCORD_VOICE_REPLY", True),
         discord_voice_reply_on_voice_input=_env_bool("CLONOTH_DISCORD_VOICE_REPLY_ON_VOICE_INPUT", True),
         discord_tts_format=os.environ.get("CLONOTH_DISCORD_TTS_FORMAT", "wav"),
-        discord_tts_backend=os.environ.get("CLONOTH_DISCORD_TTS_BACKEND", ""),
-        discord_tts_voice=os.environ.get("CLONOTH_DISCORD_TTS_VOICE", ""),
-        discord_tts_instruction=os.environ.get("CLONOTH_DISCORD_TTS_INSTRUCTION", ""),
         discord_delete_audio_after_use=_env_bool("CLONOTH_DISCORD_DELETE_AUDIO_AFTER_USE", True),
     )
     rt.approval_view_factory = lambda approval_id: ApprovalView(rt, approval_id)

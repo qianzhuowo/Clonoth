@@ -51,11 +51,12 @@ def test_voice_plan(monkeypatch):
               "ONEBOT_VOICE_REPLY_PRIVATE", "ONEBOT_VOICE_REPLY_GROUP"):
         monkeypatch.setattr(config, k, True)
     group = {"type": "group", "group_id": 1}
-    assert voice.voice_plan("正文<tts>早点睡</tts>", group, "text") == ("正文早点睡", ["早点睡"])
+    seg = voice.SpeechSegment
+    assert voice.voice_plan("正文<tts voice=\"v\">早点睡</tts>", group, "text") == ("正文早点睡", [seg(text="早点睡", voice="v")])
     assert voice.voice_plan("纯文字", group, "text") == ("纯文字", [])
-    assert voice.voice_plan("收到```code```", group, "voice") == ("收到```code```", ["收到"])
+    assert voice.voice_plan("收到```code```", group, "voice") == ("收到```code```", [seg(text="收到")])
     monkeypatch.setattr(config, "ONEBOT_VOICE_REPLY_GROUP", False)
-    assert voice.voice_plan("[[tts]]嗨[[/tts]]", group, "text") == ("嗨", [])
+    assert voice.voice_plan("<tts>嗨</tts>", group, "text") == ("嗨", [])
 
 
 def test_transcribe_uses_napcat_mp3(monkeypatch, tmp_path):

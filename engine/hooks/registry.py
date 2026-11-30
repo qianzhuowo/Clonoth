@@ -34,8 +34,10 @@ HOOK_POINTS: dict[str, str] = {
     "before_step": "每轮推理开始前触发。extra: step 序号等。返回 action 可终止。",
     "after_llm_call": (
         "LLM 返回后触发。ctx.response/provider 可替换本次响应及其来源，不改变后续默认渠道。"
-        "extra.call_provider(provider, messages=None) 异步执行一次非流式请求，复用格式转换、"
-        "before_llm_call、请求 ID 和取消处理；返回 ProviderResponse 或 TaskAction。"
+        "extra.call_provider(provider, messages=None, reason='') 异步执行一次替代请求，复用格式转换、"
+        "before_llm_call、请求 ID、流式与取消处理；返回 ProviderResponse、TaskAction 或 None（被抢占）；"
+        "reason 记入审计 replace_reason，也是被它替代的请求的作废原因。"
+        "钩子链结束后，本步发出过、但最终没被采用的请求由宿主统一发 llm_request_aborted 作废。"
         "channels.response_notices 为本次响应的用户可见说明列表（首个非空值生效），"
         "只进入事件及独立历史字段，不进入模型上下文。不得包含密钥、地址或原始错误。"
     ),

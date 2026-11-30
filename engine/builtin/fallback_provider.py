@@ -167,7 +167,7 @@ class FallbackProviderHandler:
                 )
                 attempt = {"provider": fb_provider_type, "channel": fb_ch.id, "model": fb_model, "index": i}
                 t0 = time.monotonic()
-                new_resp = await call_provider(fb_provider)
+                new_resp = await call_provider(fb_provider, reason="fallback")
                 if isinstance(new_resp, TaskAction):
                     return hook_result(action=new_resp)
                 if new_resp is None:

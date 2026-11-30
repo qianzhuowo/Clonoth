@@ -165,16 +165,18 @@ def _build_messages_for_provider(
 #  LLM 调用（含重试）
 # ---------------------------------------------------------------------------
 
-async def call_provider_once(ls: _LoopState, step: int, provider: Any, *, messages=None):
+async def call_provider_once(ls: _LoopState, step: int, provider: Any, *, messages=None, reason: str = ""):
     """Implementation of after_llm_call's call_provider capability.
 
     A local call view reuses the request pipeline, without changing the default
     provider or exposing private loop state to the plugin. No recursive hooks:
-    after_llm_call is fired only by the outer inference loop.
+    after_llm_call is fired only by the outer inference loop. ``reason`` (why the
+    response is being replaced, e.g. "fallback") goes to the first attempt's audit
+    record as ``replace_reason``; ``from_request_id`` links the replaced request.
     """
     call = replace(ls, provider=provider, messages=ls.messages if messages is None else messages,
                    use_stream=ls.use_stream, retry_max=0,
-                   replaces_request_id=ls.rctx.current_llm_request_id)
+                   replaces_request_id=ls.rctx.current_llm_request_id, replace_reason=reason)
     # A replacement call does not tighten the request limit again.
     call._context_tightened = True
     # Image policy of a replacement call follows the replacement model's capability.
@@ -310,6 +312,7 @@ async def _call_llm_with_retry(ls: _LoopState, step: int):
         _attempt_no += 1
         _audit = ls.audit.attempt(
             request_id=request_id, from_request_id=_prev_request_id,
+            replace_reason=ls.replace_reason if _attempt_no == 1 else "",
             task_id=ls.rctx.task_id, session_id=str(getattr(ls.rctx, "session_id", "") or ""),
             node_id=ls.node.id, step=step, attempt=_attempt_no,
             channel_id=str(getattr(ls.provider, "channel_id", "") or ""),

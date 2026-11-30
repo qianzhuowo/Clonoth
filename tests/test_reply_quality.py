@@ -159,3 +159,85 @@ def test_usage_of_every_request_is_counted(tmp_path, monkeypatch):
     # A replacement call (fallback, or a reply rejected and asked again) adds its own.
     asyncio.run(llm_call.call_provider_once(ls, 0, FakeProvider([_ok("second", usage=dict(_U))])))
     assert ls.rctx.total_usage == {"prompt_tokens": 30, "completion_tokens": 6, "total_tokens": 36}
+
+
+# ── H2/H3: the host voids replaced requests; call_provider carries the reason ──
+
+from contextlib import nullcontext  # noqa: E402
+
+from engine.hooks import HookRegistry  # noqa: E402
+from engine.inference import ai_step  # noqa: E402
+
+
+class FakeAudit:
+    def __init__(self):
+        self.records: list[dict] = []
+
+    def attempt(self, **fields):
+        self.records.append(fields)
+        return SimpleNamespace(observing=nullcontext, finish=self._finish)
+
+    async def _finish(self, resp, failure, **kw):
+        return None
+
+
+def _fire(tmp_path, monkeypatch, handlers, first=None):
+    registry = HookRegistry()
+    for priority, fn in handlers:
+        registry.register("after_llm_call", fn, priority=priority)
+    monkeypatch.setattr(ai_step, "hook_registry", registry)
+    ls = make_state(tmp_path, FakeProvider([]), audit=FakeAudit())
+    ls.rctx.begin_llm_request()
+    ctx, _ = asyncio.run(ai_step._fire_after_llm_call(ls, 0, first or _ok("orig")))
+    aborted = [(p["llm_request_id"], p["reason"]) for p in ls.rctx.named("llm_request_aborted")]
+    return ls, ctx, aborted
+
+
+def _replacing(reason, text):
+    async def handler(ctx):
+        new = await ctx.extra["call_provider"](FakeProvider([_ok(text)]), reason=reason)
+        ctx.response = new
+    handler.name = f"replace_{reason}"  # the registry keys handlers by name
+    return handler
+
+
+def test_untouched_response_voids_nothing(tmp_path, monkeypatch):
+    async def look(ctx):
+        return None
+    ls, ctx, aborted = _fire(tmp_path, monkeypatch, [(0, look)])
+    assert aborted == [] and ls.rctx.current_llm_request_id == "r1"
+
+
+def test_replaced_request_is_voided_with_the_call_reason(tmp_path, monkeypatch):
+    ls, ctx, aborted = _fire(tmp_path, monkeypatch, [(-30, _replacing("reply_quality", "again"))])
+    assert ctx.response.text == "again"
+    assert aborted == [("r1", "reply_quality")]
+    assert ls.rctx.current_llm_request_id == "r2"
+    # H3: the replacement's first attempt records why, linked to the request it replaces.
+    assert ls.audit.records[-1]["replace_reason"] == "reply_quality"
+    assert ls.audit.records[-1]["from_request_id"] == "r1"
+
+
+def test_chained_replacements_void_each_superseded_request(tmp_path, monkeypatch):
+    failed = ProviderResponse(ok=False, status_code=503, error="down")
+    ls, ctx, aborted = _fire(tmp_path, monkeypatch, [
+        (-20, _replacing("fallback", "from backup")), (-30, _replacing("reply_quality", "better"))], first=failed)
+    assert aborted == [("r1", "fallback"), ("r2", "reply_quality")]
+    assert ls.rctx.current_llm_request_id == "r3"
+
+
+def test_kept_original_voids_only_the_rejected_retry(tmp_path, monkeypatch):
+    async def retry_but_keep(ctx):
+        await ctx.extra["call_provider"](FakeProvider([_ok("still bad")]), reason="reply_quality")
+    ls, ctx, aborted = _fire(tmp_path, monkeypatch, [(-30, retry_but_keep)])
+    assert ctx.response.text == "orig"
+    assert aborted == [("r2", "reply_quality")]
+    assert ls.rctx.current_llm_request_id == "r1"
+
+
+def test_hook_built_response_gets_a_fresh_request_id(tmp_path, monkeypatch):
+    async def rewrite(ctx):
+        ctx.response = with_reply_text(ctx.response, final_reply(ctx.response, HYBRID), "rewritten")
+    ls, ctx, aborted = _fire(tmp_path, monkeypatch, [(0, rewrite)])
+    assert aborted == [("r1", "replaced")]
+    assert ls.rctx.current_llm_request_id == "r2"

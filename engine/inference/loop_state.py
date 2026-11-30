@@ -132,6 +132,8 @@ class _LoopState:
     audit: Any = None
     # Request id of the attempt a fallback replacement call replaces (audit link).
     replaces_request_id: str = ""
+    # Why that replacement call was made (call_provider reason); audit replace_reason.
+    replace_reason: str = ""
     plaintext_retry_count: int = 0
     plaintext_retry_max: int = 2
 

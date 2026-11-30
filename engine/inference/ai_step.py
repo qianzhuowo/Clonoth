@@ -1015,6 +1015,66 @@ def _persist_tool_results(
 #  AI 节点主执行函数
 # ---------------------------------------------------------------------------
 
+async def _fire_after_llm_call(ls: _LoopState, step: int, resp) -> tuple[HookContext, Any]:
+    """Fire after_llm_call for this step's response; settle what the hooks replaced.
+
+    Handlers may swap ``ctx.response`` (fallback channel, reply quality check),
+    optionally after alternate calls through ``extra.call_provider``, which reuses
+    formatting, request ids, cancellation and preempt handling. Every request of
+    this step whose response is not the one kept has already been shown while
+    streaming; it is voided here, in one place.
+    """
+    # (request id, response, reason the call was made) for this step's own call
+    # and each alternate call, in order.
+    issued: list[tuple[str, Any, str]] = [(ls.rctx.current_llm_request_id, resp, "")]
+
+    async def _call_provider(candidate, *, messages=None, reason: str = ""):
+        result = await call_provider_once(ls, step, candidate, messages=messages, reason=reason)
+        request_id = ls.rctx.current_llm_request_id
+        # A call skipped before any request (channel cooldown) issued no new id.
+        issued.append(("" if request_id == issued[-1][0] else request_id, result, reason))
+        return result
+
+    ctx = HookContext(
+        messages=ls.messages,
+        tools=ls.openai_tools,
+        node=ls.node,
+        provider=ls.provider,
+        rctx=ls.rctx,
+        step=step,
+        response=resp,
+        extra={"loop_state": ls, "call_provider": _call_provider},
+    )
+    result = await hook_registry.afire("after_llm_call", ctx)
+    await _void_replaced_requests(ls, issued, ctx.response)
+    return ctx, result
+
+
+async def _void_replaced_requests(ls: _LoopState, issued: list[tuple[str, Any, str]], kept) -> None:
+    """Mark every issued request other than the kept response's as void (llm_request_aborted).
+
+    The reason of a voided request is that of the call made after it (what
+    superseded it), or its own for the last one. The step continues under the
+    kept response's request id; a response a hook built itself gets a fresh one
+    so the delivered text does not land on a voided card.
+    """
+    kept_id = next((rid for rid, r, _ in issued if r is kept), None)
+    if kept_id is not None and len(issued) == 1:
+        return
+    for i, (request_id, _resp, reason) in enumerate(issued):
+        if not request_id or request_id == kept_id:
+            continue
+        why = issued[i + 1][2] if i + 1 < len(issued) else reason
+        await ls.rctx.emit_event("llm_request_aborted", {
+            "node_id": ls.node.id, "task_id": ls.rctx.task_id,
+            "llm_request_id": request_id, "reason": why or "replaced",
+        })
+    if kept_id:
+        ls.rctx.current_llm_request_id = kept_id
+    else:
+        ls.rctx.begin_llm_request()
+
+
 async def _fire_task_end_hook_if_finish(ls: _LoopState, action: TaskAction, step_count: int) -> TaskAction:
     """Fire on_task_end for successful finish/ask actions and keep the action updated.
 
@@ -1318,32 +1378,12 @@ async def run_ai_node(
         ls.rctx.completed_steps = step + 1
 
         # Token usage is counted per actual request inside _call_llm_with_retry.
-        # The hook can request one alternate call without knowing LoopState or
-        # duplicating formatting, request IDs, cancellation and preempt handling.
-        async def _call_provider(candidate, *, messages=None):
-            return await call_provider_once(ls, step, candidate, messages=messages)
-
-        _usage_ctx = HookContext(
-            messages=ls.messages,
-            tools=ls.openai_tools,
-            node=ls.node,
-            provider=ls.provider,
-            rctx=ls.rctx,
-            step=step,
-            response=resp,
-            extra={"loop_state": ls, "call_provider": _call_provider},
-        )
-        _usage_result = await hook_registry.afire("after_llm_call", _usage_ctx)
+        _usage_ctx, _usage_result = await _fire_after_llm_call(ls, step, resp)
         if _usage_result.action is not None:
             return _usage_result.action
         if _usage_result.skip_step:
             continue
-        # [2026-05-24] Allow after_llm_call hooks (e.g. fallback_provider) to
-        # replace the response. Without this, a hook that sets ctx.response to
-        # a successful fallback result would be ignored because the local `resp`
-        # variable still points to the original failed response.
-        if _usage_ctx.response is not resp:
-            resp = _usage_ctx.response
+        resp = _usage_ctx.response
 
         if not resp.ok:
             return _build_failure_action(ls, resp, step)

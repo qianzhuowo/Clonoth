@@ -220,8 +220,8 @@ def test_fallback_moves_past_a_cooling_channel(tmp_path, sleeps, signals, monkey
     ls = make_state(tmp_path, primary, cooldowns=store)
     ls.rctx.llm_http = None
 
-    async def call_provider(candidate, *, messages=None):
-        return await llm_call.call_provider_once(ls, 0, candidate, messages=messages)
+    async def call_provider(candidate, *, messages=None, reason=""):
+        return await llm_call.call_provider_once(ls, 0, candidate, messages=messages, reason=reason)
 
     ctx = SimpleNamespace(response=_fail(402, "Payment Required"), rctx=ls.rctx, messages=ls.messages,
                           provider=primary, node=ls.node, extra={"call_provider": call_provider})

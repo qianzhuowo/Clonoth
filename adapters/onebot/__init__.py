@@ -295,8 +295,6 @@ async def _handle_agent(bot: Bot, event: GroupMessageEvent) -> None:
             behavior=cfg,
             entry_node_id=entry_node_id,
         ))
-        if cfg.receipt.reactions:
-            await send._set_message_react(bot, event, "281", True)
     except Exception as exc:
         logger.exception("submit inbound failed")
         await _agent_matcher.finish(f"无法连接到 Clonoth Agent：{exc}")

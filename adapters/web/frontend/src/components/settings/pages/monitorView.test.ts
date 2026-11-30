@@ -9,7 +9,9 @@ describe('monitorView', () => {
     expect(flowStatusView('weird')).toEqual({ label: 'weird', tone: 'muted' });
     expect(flowStatusView('running', false)).toEqual({ label: '状态未完整', tone: 'warn' });
     expect(deliveryView(null)).toBeNull();
-    expect(deliveryView('unknown')?.label).toBe('无回执');
+    expect(deliveryView('pending')?.label).toBe('等待回执');
+    expect(deliveryView('unknown')?.label).toBe('结果不明');
+    expect(deliveryView('failed')?.tone).toBe('bad');
     expect(deliveryView('not_applicable')?.label).toBe('不适用');
   });
 

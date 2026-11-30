@@ -26,7 +26,7 @@ import json
 import time
 
 from . import access, behavior, history, message_parse, state
-from . import send, voice
+from . import reactions, send, voice
 from .inbound_merge import InboundMerge
 
 logger = logging.getLogger("nonebot.plugin.clonoth_agent")
@@ -404,8 +404,10 @@ async def _try_preempt_running_task(
         # 是让最终回复引用新的触发消息，并继续发到正确的 QQ 会话。
         fresh_platform = dict(platform_updates)
         fresh_platform["last_typing_time"] = time.time()
+        fresh_platform[reactions.KEY] = None  # 回执跟随新的触发消息
         if rt_trigger:
             rt_trigger.platform_data.update(fresh_platform)
+            fresh_platform = rt_trigger.platform_data
         elif rt_src_seq:
             state._session_state.register_trigger(
                 TriggerInfo(
@@ -416,6 +418,7 @@ async def _try_preempt_running_task(
                     platform_data=fresh_platform,
                 )
             )
+        await reactions.mark(bot, event, fresh_platform, "processing", behavior.current().receipt)
 
         state._session_targets[existing_sid] = dict(fresh_platform)
         state._conversation_bots[conversation_key] = bot
@@ -501,12 +504,6 @@ async def _submit_or_preempt_inbound(
     )
 
     if result.inbound_seq:
-        react_meta: Dict[str, Any] = {}
-        if platform_updates.get("type") == "group" and cfg.receipt.reactions:
-            react_meta = {
-                "_react_stage": "submitted",
-                "_react_stage_emoji": state._REACT_STAGE_EMOJIS["submitted"],
-            }
         trigger = TriggerInfo(
             inbound_seq=result.inbound_seq,
             conversation_key=stable_conversation_key,
@@ -515,10 +512,10 @@ async def _submit_or_preempt_inbound(
             platform_data={
                 **platform_updates,
                 "last_typing_time": time.time(),
-                **react_meta,
             },
         )
         state._session_state.register_trigger(trigger)
+        await reactions.mark(bot, event, trigger.platform_data, "processing", cfg.receipt)
     return True
 
 

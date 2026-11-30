@@ -32,7 +32,7 @@ _PKG = "adapters.onebot"
 SUBMODULES = (
     "access", "anon", "approval", "attachment_policy", "behavior", "callbacks", "commands",
     "config", "custom_faces", "emoji_handler", "forward_bridge", "history",
-    "inbound_attachments", "message_parse", "profiles", "routing", "send",
+    "inbound_attachments", "message_parse", "profiles", "reactions", "reply_layout", "routing", "send",
     "send_contract", "state", "voice",
 )
 

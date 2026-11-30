@@ -18,7 +18,7 @@ from typing import List
 from typing import Optional
 import time
 
-from . import approval, behavior, commands, message_parse, send, state, voice
+from . import approval, behavior, commands, message_parse, reactions, send, state, voice
 
 logger = logging.getLogger("nonebot.plugin.clonoth_agent")
 
@@ -143,11 +143,12 @@ class TangQiuCallbacks:
             input_modality=str(platform_data.get("_qq_input_modality") or "text"),
             conversation_key=trigger.conversation_key,
         )
-        # 2026-05-03 修改原因：最终回复到达时，触发消息上可能仍残留生命周期 React。
-        # 做法是调用统一清理函数移除 76、281、178、97、326，目的在于把本轮
-        # 新增的推理和工具阶段也纳入最终收尾。
-        event = platform_data.get("event")
-        await send._clear_message_reacts(bot, event)
+        # 回执：任务失败（action_type == fail）记失败，否则记完成；SDK 随后 ack。
+        failed = getattr(send_context, "action_type", "") == "fail"
+        await reactions.mark(
+            bot, platform_data.get("event"), platform_data, "failed" if failed else "done",
+            behavior.current().receipt,
+        )
 
     async def send_reply_attachment(self, session_id: str, path: str, *args: Any, **kwargs: Any) -> None:
         """兼容旧式 session_id 附件回调；当前 SDK 通常把附件放在 send_reply 中。"""
@@ -189,11 +190,6 @@ class TangQiuCallbacks:
             trigger=trigger,
             platform_data=callback_data.get("platform_data"),
         )
-        # 2026-05-03 修改原因：中间回复回调表示 Clonoth 已经开始产出用户可见内容。
-        # 做法是通过统一阶段切换进入 writing，目的在于从 281、178 或 97 中
-        # 任一状态平滑切到 326，并继续让 React API 失败不影响中间文本发送。
-        event = platform_data.get("event")
-        await send._switch_react_stage(bot, event, platform_data, "writing")
         # 提取 [REACT:ID] 标记
         from .emoji_handler import _extract_reactions
         text, reactions = _extract_reactions(text)
@@ -277,17 +273,10 @@ class TangQiuCallbacks:
             return
 
         target = send._target_from_platform_data(platform_data) or state.ANON.target_from_conversation_key(trigger.conversation_key)
-        has_tool_progress = any("执行" in record and "个工具" in record for record in state.progress_records)
-        has_search_progress = any(send._progress_mentions_search(record) for record in state.progress_records)
-        if has_tool_progress or has_search_progress:
-            await send._switch_react_stage(bot, event, platform_data, "tool")
-            # [2026-09-17] 只在搜索真正进行中（已开始执行、尚无结果行）才发可见提示；
-            # 搜索结束后即使任务仍在运行（生成回复/投递中）也不再刷“还在搜索中”。
-            if target and send._search_in_progress(state.progress_records):
-                await send._maybe_send_search_progress_notice(bot, target, platform_data, behavior.current().notices)
-            return
-        if state.stream_parts:
-            await send._switch_react_stage(bot, event, platform_data, "thinking")
+        # 只在搜索真正进行中（已开始执行、尚无结果行）才发可见提示；
+        # 搜索结束后即使任务仍在运行（生成回复/投递中）也不再刷“还在搜索中”。
+        if target and send._search_in_progress(state.progress_records):
+            await send._maybe_send_search_progress_notice(bot, target, platform_data, behavior.current().notices)
 
     async def on_delivery_dead_letter(
         self,
@@ -322,10 +311,7 @@ class TangQiuCallbacks:
         conv_key = str((target or {}).get("conversation_key") or conversation_key or "")
         event = platform_data.get("event")
         if bot and event is not None:
-            try:
-                await send._clear_message_reacts(bot, event)
-            except Exception:
-                logger.debug("clear reacts after dead letter failed", exc_info=True)
+            await reactions.mark(bot, event, platform_data, "failed", behavior.current().receipt)
         if not bot or not target:
             logger.warning(
                 "onebot_dead_letter_notice_skipped",
@@ -460,21 +446,16 @@ class TangQiuCallbacks:
     async def refresh_typing(self, trigger: TriggerInfo) -> None:
         return None
 
-    async def add_reactions(self, trigger: TriggerInfo, reactions: List[str]) -> None:
+    async def add_reactions(self, trigger: TriggerInfo, emoji_ids: List[str]) -> None:
         """在 QQ 消息上添加表情反应。"""
         platform_data = trigger.platform_data
         bot = platform_data.get("bot") or send._get_fallback_bot()
         event = platform_data.get("event")
         if not bot or not event or not hasattr(event, "message_id"):
             return
-        for emoji_id in reactions:
-            eid = emoji_id.strip()
-            if not eid:
-                continue
-            try:
-                await bot.call_api("set_msg_emoji_like", message_id=int(event.message_id), emoji_id=eid, set=True)
-            except Exception:
-                pass
+        cfg = behavior.current().receipt
+        for emoji_id in emoji_ids:
+            await reactions.set_reaction(bot, event, emoji_id.strip(), True, cfg)
 
     async def on_task_created(self, trigger: TriggerInfo, task_id: str) -> None:
         return None

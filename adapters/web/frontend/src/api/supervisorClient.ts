@@ -134,8 +134,11 @@ export async function updateModelPricing(
 // ── Monitor（消息全链路与配置变更，后端从事件日志等现有数据源投影，supervisor/monitor.py）──
 
 export type FlowStatus = 'replied' | 'failed' | 'dead_letter' | 'running' | 'cancelled' | 'no_reply';
-/** not_applicable：该会话所在渠道没有投递回执机制（如 cli）。 */
-export type DeliveryOutcome = 'sent' | 'retry' | 'dead_letter' | 'unknown' | 'not_applicable';
+/** 投递结论（supervisor/monitor.delivery_state）：failed 确认失败，unknown 结果不明，pending 还没有终局回执；
+ * not_applicable：该会话所在渠道没有投递回执机制（如 cli）。 */
+export type DeliveryOutcome = 'sent' | 'failed' | 'unknown' | 'pending' | 'not_applicable';
+/** 适配器上报的原始回执 outcome。 */
+export type ReceiptOutcome = 'sent' | 'retry' | 'dead_letter';
 
 export interface MonitorFlowSummary {
   inbound_seq: number;
@@ -193,7 +196,7 @@ export interface MonitorLlmCall {
 export interface MonitorReceipt {
   seq: number;
   ts: string;
-  outcome: DeliveryOutcome;
+  outcome: ReceiptOutcome;
   ambiguous: boolean;
   attempt: number | null;
   replay_generation: number | null;
@@ -219,7 +222,7 @@ export interface MonitorTimelineItem {
   task_id?: string;
   status?: string;
   llm_request_id?: string | null;
-  outcome?: DeliveryOutcome;
+  outcome?: ReceiptOutcome;
 }
 
 export interface MonitorFlow {

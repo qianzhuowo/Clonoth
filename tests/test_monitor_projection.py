@@ -5,6 +5,8 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+
 from supervisor import monitor
 from supervisor.eventlog import EventLog
 from supervisor.usage_store import UsageStore
@@ -85,8 +87,8 @@ def test_list_summarizes_flows_newest_first(tmp_path: Path, monkeypatch) -> None
     assert page["next_before_seq"] is None  # 已读到最旧文件头
     rows = {r["inbound_seq"]: r for r in page["items"]}
     assert [r["inbound_seq"] for r in page["items"]] == [b, a]  # 内部派发入站不单列
-    assert rows[a]["status"] == "dead_letter" and rows[a]["delivery"] == "dead_letter"
-    assert rows[b]["status"] == "replied" and rows[b]["delivery"] == "unknown"  # 无回执
+    assert rows[a]["status"] == "dead_letter" and rows[a]["delivery"] == "failed"
+    assert rows[b]["status"] == "replied" and rows[b]["delivery"] == "pending"  # 还没有回执
     assert rows[a]["tasks"] == 2 and rows[a]["text"].startswith("第一问") and len(rows[a]["text"]) == monitor.TEXT_CHARS
     assert (rows[a]["reply"], rows[b]["text"], rows[b]["reply"]) == ("答", "第二问", "答二")
     assert monitor.list_flows(log, limit=20, before_seq=b)["items"][0]["inbound_seq"] == a
@@ -104,7 +106,7 @@ def test_detail_links_tasks_llm_outbound_and_receipts(tmp_path: Path, monkeypatc
     assert retry["audit"] == "/v1/admin/monitor/llm-audits/req-1"
     assert next(c for c in calls if c["ok"])["prompt_tokens"] == 100
     [out] = flow["outbounds"]
-    assert out["delivery"] == "dead_letter" and [r["outcome"] for r in out["receipts"]] == ["retry", "dead_letter"]
+    assert out["delivery"] == "failed" and [r["outcome"] for r in out["receipts"]] == ["retry", "dead_letter"]
     assert [item["kind"] for item in flow["timeline"]] == [
         "inbound", "task", "task", "llm_retry", "llm", "outbound", "receipt", "receipt",
     ]
@@ -167,7 +169,7 @@ def test_delivery_not_applicable_without_receipt_channel(tmp_path: Path) -> None
         log.append(session_id="s", component="shell", type_="outbound_message",
                    payload={"source_inbound_seq": seq, "text": "a"})  # 出站不带 conversation_key
     rows = monitor.list_flows(log, limit=5, before_seq=None)["items"]
-    assert [(r["conversation_key"], r["delivery"]) for r in rows] == [("web:1", "unknown"), ("cli:1", "not_applicable")]
+    assert [(r["conversation_key"], r["delivery"]) for r in rows] == [("web:1", "pending"), ("cli:1", "not_applicable")]
 
 
 def test_truncated_lookahead_marks_unsettled_flows_incomplete(tmp_path: Path, monkeypatch) -> None:
@@ -192,3 +194,15 @@ def test_truncated_lookahead_marks_unsettled_flows_incomplete(tmp_path: Path, mo
     monkeypatch.setattr(log, "iter_from", lambda seq: EventLog.iter_from(log, seq, max_bytes=5_000))
     detail = monitor.flow_detail(log, UsageStore(tmp_path / "usage.db"), tmp_path, a)
     assert (detail["status"], detail["complete"]) == ("running", False)
+
+
+@pytest.mark.parametrize(("receipts", "state"), [
+    ([], "pending"),
+    ([{"outcome": "retry"}], "pending"),
+    ([{"outcome": "retry"}, {"outcome": "sent"}], "sent"),
+    ([{"outcome": "dead_letter", "ambiguous": False}], "failed"),
+    ([{"outcome": "dead_letter", "ambiguous": True}], "unknown"),
+])
+def test_delivery_state_four_values(receipts, state) -> None:
+    from supervisor.monitor import delivery_state
+    assert delivery_state(receipts) == state

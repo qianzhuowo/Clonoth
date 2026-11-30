@@ -109,6 +109,22 @@ def _iso(value: Any) -> str | None:
     return ts.isoformat() if ts else None
 
 
+def delivery_state(receipts: list[dict[str, Any]]) -> str:
+    """投递三态的唯一推导处（加 pending）：取最后一条回执。
+
+    sent → sent；dead_letter 且非 ambiguous → failed；dead_letter 且 ambiguous → unknown；
+    retry 或还没有回执 → pending。
+    """
+    if not receipts:
+        return "pending"
+    last = receipts[-1]
+    if last.get("outcome") == "sent":
+        return "sent"
+    if last.get("outcome") == "dead_letter":
+        return "unknown" if last.get("ambiguous") else "failed"
+    return "pending"
+
+
 def project_flow(
     events: list[dict[str, Any]], usage_rows: list[dict[str, Any]], audit_index: dict[str, str],
 ) -> dict[str, Any]:
@@ -160,10 +176,7 @@ def project_flow(
     out_list = []
     for o in outbounds:
         rs = receipts.get(o["seq"], [])
-        if rs:
-            outcome = rs[-1]["outcome"]
-        else:
-            outcome = "unknown" if has_receipts else "not_applicable"
+        outcome = delivery_state(rs) if has_receipts or rs else "not_applicable"
         out_list.append({
             "seq": o["seq"], "ts": o["ts"], "task_id": o.get("task_id"), "node_id": o.get("node_id"),
             "llm_request_id": o.get("llm_request_id"), "text": o.get("text"), "attachments": o.get("attachments"),
@@ -174,7 +187,7 @@ def project_flow(
 
     statuses = {t["status"] for t in task_out}
     deliveries = {o["delivery"] for o in out_list}
-    if "dead_letter" in deliveries:
+    if deliveries & {"failed", "unknown"}:
         status = "dead_letter"
     elif out_list:
         status = "replied"
@@ -191,7 +204,7 @@ def project_flow(
     elif deliveries == {"not_applicable"}:
         delivery = "not_applicable"
     else:
-        delivery = next((d for d in ("dead_letter", "retry", "unknown") if d in deliveries), "sent")
+        delivery = next((d for d in ("failed", "unknown", "pending") if d in deliveries), "sent")
 
     end_ts = None
     if out_list:
@@ -232,7 +245,7 @@ def summarize(flow: dict[str, Any]) -> dict[str, Any]:
 
 def _settled(flow: dict[str, Any]) -> bool:
     """后续事件不会再改变的结论：已回复（或死信）且投递有了终局。"""
-    return flow["status"] in ("replied", "dead_letter") and flow["delivery"] in ("sent", "dead_letter", "not_applicable")
+    return flow["status"] in ("replied", "dead_letter") and flow["delivery"] in ("sent", "failed", "unknown", "not_applicable")
 
 
 def list_flows(eventlog: EventLog, *, limit: int, before_seq: int | None) -> dict[str, Any]:

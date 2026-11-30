@@ -211,11 +211,7 @@ def test_update_progress_only_notifies_while_search_running(
     async def fake_notice(bot, target, platform_data, _notices):
         notices.append(1)
 
-    async def fake_switch(bot, event, platform_data, stage):
-        return None
-
     monkeypatch.setattr(runtime.send, "_maybe_send_search_progress_notice", fake_notice)
-    monkeypatch.setattr(runtime.send, "_switch_react_stage", fake_switch)
     monkeypatch.setattr(runtime.send, "_target_from_platform_data", lambda pd: {"type": "group", "group_id": 1})
 
     class _Event:
@@ -332,11 +328,11 @@ def test_qq_dead_letter_callback_sends_single_notice_and_clears_reacts(
         sent.append((target, message))
         return "1"
 
-    async def fake_clear(bot, event):
-        cleared.append(event)
+    async def fake_mark(bot, event, platform_data, stage, cfg):
+        cleared.append((event, stage))
 
     monkeypatch.setattr(runtime.send, "_send_qq_message", fake_send)
-    monkeypatch.setattr(runtime.send, "_clear_message_reacts", fake_clear)
+    monkeypatch.setattr(runtime.reactions, "mark", fake_mark)
 
     class _Event:
         message_id = 42
@@ -357,7 +353,7 @@ def test_qq_dead_letter_callback_sends_single_notice_and_clears_reacts(
     assert len(sent) == 1
     assert sent[0][0]["group_id"] == 100000001
     assert sent[0][1] == QQBehavior().notices.dead_letter
-    assert cleared == [trigger.platform_data["event"]]
+    assert cleared == [(trigger.platform_data["event"], "failed")]
 
     # 中间回复死信：不提示。
     asyncio.run(callbacks.on_delivery_dead_letter(

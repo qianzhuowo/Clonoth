@@ -1,5 +1,5 @@
 // 监控页的纯展示映射（单测见 monitorView.test.ts）：状态 → 文案/样式、配置差异 → 一行文字。
-import type { ConfigFileChange, ConfigKeyChange, DeliveryOutcome, FlowStatus, MonitorTimelineItem } from '../../../api/supervisorClient';
+import type { ConfigFileChange, ConfigKeyChange, DeliveryOutcome, FlowStatus, MonitorTimelineItem, ReceiptOutcome } from '../../../api/supervisorClient';
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'muted';
 
@@ -21,11 +21,13 @@ const FLOW_STATUS: Record<FlowStatus, { label: string; tone: Tone }> = {
 
 const DELIVERY: Record<DeliveryOutcome, { label: string; tone: Tone }> = {
   sent: { label: '已投递', tone: 'ok' },
-  retry: { label: '重试中', tone: 'warn' },
-  dead_letter: { label: '死信', tone: 'bad' },
-  unknown: { label: '无回执', tone: 'muted' },
+  failed: { label: '投递失败', tone: 'bad' },
+  unknown: { label: '结果不明', tone: 'warn' },
+  pending: { label: '等待回执', tone: 'muted' },
   not_applicable: { label: '不适用', tone: 'muted' },
 };
+
+const RECEIPT: Record<ReceiptOutcome, string> = { sent: '已投递', retry: '重试中', dead_letter: '死信' };
 
 const TASK_STATUS: Record<string, Tone> = { completed: 'ok', failed: 'bad', cancelled: 'muted' };
 
@@ -33,6 +35,10 @@ const TASK_STATUS: Record<string, Tone> = { completed: 'ok', failed: 'bad', canc
 export function flowStatusView(status: string, complete = true): { label: string; tone: Tone } {
   if (!complete) return { label: '状态未完整', tone: 'warn' };
   return FLOW_STATUS[status as FlowStatus] ?? { label: status, tone: 'muted' };
+}
+
+export function receiptLabel(outcome: string | null | undefined): string {
+  return outcome ? RECEIPT[outcome as ReceiptOutcome] ?? outcome : '';
 }
 
 export function deliveryView(outcome: string | null): { label: string; tone: Tone } | null {
@@ -77,7 +83,7 @@ const TIMELINE_LABEL: Record<MonitorTimelineItem['kind'], string> = {
 export function timelineLabel(item: MonitorTimelineItem): string {
   const base = TIMELINE_LABEL[item.kind] ?? item.kind;
   if (item.kind === 'task') return `${base} ${item.task_id ?? ''} · ${item.status ?? ''}`.trim();
-  if (item.kind === 'receipt') return `${base} · ${deliveryView(item.outcome ?? null)?.label ?? ''}`;
+  if (item.kind === 'receipt') return `${base} · ${receiptLabel(item.outcome)}`;
   if (item.kind === 'inbound' || item.kind === 'outbound') return `${base} #${item.seq}`;
   return item.llm_request_id ? `${base} ${item.llm_request_id}` : base;
 }

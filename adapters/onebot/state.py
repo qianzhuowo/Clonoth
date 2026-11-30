@@ -113,30 +113,6 @@ DRAW_NODE_ID = "draw.novelai_planner"
 
 # 2026-07-09: 旧的"5~12 位数字一律当作 QQ 号"兜底匿名正则已废弃（会误伤金额/验证码/
 # 日期等普通数字）。现改为只对采集入口登记的已知真实 ID 做精确匿名，不再保留该正则。
-# 2026-05-03 修改原因：QQ 端需要把 Clonoth 任务生命周期映射为离散 React 阶段。
-# 做法是集中维护阶段到 emoji_id 的映射和阶段顺序，目的在于后续回调只声明
-# 目标阶段，避免 stream_delta 高频到达时重复调用 OneBot React API。
-_REACT_STAGE_EMOJIS = {
-    "received": "76",
-    "submitted": "281",
-    "thinking": "178",
-    "tool": "97",
-    "writing": "326",
-}
-
-
-_REACT_STAGE_ORDER = {
-    "received": 1,
-    "submitted": 2,
-    "thinking": 3,
-    "tool": 4,
-    "writing": 5,
-}
-
-
-_REACT_CLEANUP_EMOJIS = tuple(_REACT_STAGE_EMOJIS.values())
-
-
 # [2026-07-22] 图片 sendMsg 超时后，延迟多久再用 base64:// 补发一次。
 # 给 NapCat/NTQQ 一点时间把“已提交但未 ack”的首发真正落地，降低补发双发概率。
 _IMAGE_TIMEOUT_RESEND_DELAY_SEC = float(os.environ.get("ONEBOT_IMAGE_TIMEOUT_RESEND_DELAY_SEC", "3") or "3")

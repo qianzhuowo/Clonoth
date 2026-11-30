@@ -1682,67 +1682,6 @@ async def _send_text_and_attachments(
         )
 
 
-async def _set_message_react(bot: Bot, event: Any, emoji_id: str, enabled: bool) -> bool:
-    """设置或移除触发消息上的 QQ React，失败时静默返回 False。"""
-    # 2026-05-03 修改原因：React 阶段切换需要多处复用 OneBot 扩展 API。
-    # 做法是把单次 set_msg_emoji_like 调用包进独立函数，并强制 emoji_id 为 str；
-    # 目的在于满足每次 API 调用都单独容错，避免 React 失败影响消息回复。
-    if not behavior.current().receipt.reactions or not bot or not event or not hasattr(event, "message_id"):
-        return False
-    try:
-        await bot.call_api(
-            "set_msg_emoji_like",
-            message_id=int(event.message_id),
-            emoji_id=str(emoji_id),
-            set=enabled,
-        )
-        return True
-    except Exception:
-        return False
-
-
-async def _switch_react_stage(
-    bot: Bot,
-    event: Any,
-    platform_data: Dict[str, Any],
-    stage: str,
-) -> None:
-    """按单调阶段切换触发消息 React，防止流式事件造成重复抖动。"""
-    # 2026-05-03 修改原因：stream_delta 会持续到达，tool 进度也可能被 sweep 多次看到。
-    # 做法是在 trigger.platform_data 中记录当前阶段和 emoji_id，并只允许阶段前进；
-    # 目的在于首个推理片段和首次工具调用各切换一次，不对每条事件重复调 API。
-    next_order = state._REACT_STAGE_ORDER.get(stage, 0)
-    current_stage = str(platform_data.get("_react_stage") or "")
-    current_order = state._REACT_STAGE_ORDER.get(current_stage, 0)
-    if not next_order or current_order >= next_order:
-        return
-
-    next_emoji = state._REACT_STAGE_EMOJIS[stage]
-    current_emoji = str(platform_data.get("_react_stage_emoji") or state._REACT_STAGE_EMOJIS.get(current_stage, ""))
-    if current_emoji and current_emoji != next_emoji:
-        await _set_message_react(bot, event, current_emoji, False)
-    elif not current_emoji:
-        # 2026-05-03 修改原因：旧 trigger 或私聊路径可能没有阶段元数据。
-        # 做法是在缺少当前 emoji 时清理所有已知阶段 emoji；目的在于补齐状态链时
-        # 不让 76、281、178 或 97 残留在同一条触发消息上。
-        for emoji_id in state._REACT_CLEANUP_EMOJIS:
-            if emoji_id != next_emoji:
-                await _set_message_react(bot, event, emoji_id, False)
-
-    if await _set_message_react(bot, event, next_emoji, True):
-        platform_data["_react_stage"] = stage
-        platform_data["_react_stage_emoji"] = next_emoji
-
-
-async def _clear_message_reacts(bot: Bot, event: Any) -> None:
-    """移除任务生命周期使用过的全部 QQ React。"""
-    # 2026-05-03 修改原因：最终回复代表任务结束，触发消息不应继续显示中间状态。
-    # 做法是按统一清理列表逐个移除 76、281、178、97、326；目的在于包含本轮
-    # 新增的推理和工具阶段，并让任一移除失败都不影响最终回复发送。
-    for emoji_id in state._REACT_CLEANUP_EMOJIS:
-        await _set_message_react(bot, event, emoji_id, False)
-
-
 def _progress_mentions_search(record: str) -> bool:
     """判断进度记录是否与联网搜索工具相关。"""
     text = str(record or "").lower()

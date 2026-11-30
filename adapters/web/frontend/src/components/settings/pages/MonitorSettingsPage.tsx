@@ -9,7 +9,7 @@ import { errorText, notify } from '../../../store/toastStore';
 import { Modal } from '../../common/Modal';
 import {
   TONE_CLASS, deliveryView, describeFileChange, describeKeyChange, flowStatusView, formatDuration, formatTime,
-  pagerView, taskTone, timelineLabel, type Tone,
+  pagerView, receiptLabel, taskTone, timelineLabel, type Tone,
 } from './monitorView';
 import { AuthRequired, Card, PageHeader } from './settingsPagePrimitives';
 
@@ -108,7 +108,7 @@ function FlowDetail({ flow, onAudit }: { flow: MonitorFlow; onAudit: (requestId:
             <div className="flex flex-wrap items-center gap-2 font-mono">{delivery && <Badge {...delivery} />}<span className="text-[var(--duties-tertiary)]">#{out.seq} · {formatTime(out.ts)}</span></div>
             <p className="mt-1 whitespace-pre-wrap break-words">{out.text || (out.attachments ? `（${out.attachments} 个附件）` : '（空）')}</p>
             {out.receipts.map(receipt => <p key={receipt.seq} className="mt-1 font-mono text-[0.65rem] text-[var(--duties-secondary)]">
-              {formatTime(receipt.ts)} · {deliveryView(receipt.outcome)?.label}{receipt.ambiguous ? '（可能已送达）' : ''}{receipt.attempt ? ` · 第 ${receipt.attempt} 次` : ''}{receipt.error ? ` · ${receipt.error}` : ''}
+              {formatTime(receipt.ts)} · {receiptLabel(receipt.outcome)}{receipt.ambiguous ? '（可能已送达）' : ''}{receipt.attempt ? ` · 第 ${receipt.attempt} 次` : ''}{receipt.error ? ` · ${receipt.error}` : ''}
             </p>)}
           </li>;
         })}

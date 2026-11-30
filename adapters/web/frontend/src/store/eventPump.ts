@@ -8,6 +8,7 @@
 
 import { connectGlobalWS, disconnectGlobalWS, getSessionChildren, reportWebDelivery } from '../api';
 import { maybeAutoApproveApprovalRequest, resetApprovalState } from './approvalManager';
+import type { SupervisorEvent } from '../types/chat';
 export { autoApprovedApprovalIds } from './approvalManager';
 import { dispatchPluginEvent } from './pluginRuntime';
 import { reduceChatEvent } from './eventReducer';
@@ -255,10 +256,22 @@ export function startEventPump(set: StoreSetter, get: StoreGetter): void {
       set({ connectionStatus: 'reconnecting' });
       reconnectTimer = setTimeout(() => startEventPump(set, get), 2000);
     },
-    () => {
-      // 断线期间的事件由服务端按 last_seq 补发、走上面同一条 onEvent；补不了时（历史已过期、
-      // 还没有游标、事件超过分片上限）重新拉取会话列表与当前会话。
-      void loadConversationListIntoStore(set, get).catch(() => undefined);
+    (tooLarge) => {
+      // 断线期间的事件由服务端按 last_seq 补发、走上面同一条 onEvent。补不了时（历史已过期、
+      // 还没有游标）重新拉取会话列表与当前会话；单个事件超过分片上限时，它属于其他会话就只把
+      // 那个会话标为需刷新（切换过去时重新拉取），属于当前会话或无法判断归属时重载当前会话。
+      if (tooLarge) {
+        const state = get();
+        const owner = tooLarge.sessionId
+          ? resolveEventConversationId(state, { session_id: tooLarge.sessionId, type: 'event_too_large', payload: {} } as SupervisorEvent)
+          : '';
+        if (owner && owner !== state.activeConversationId && state.conversations.some((c) => c.id === owner)) {
+          set((s) => ({ staleConversationIds: { ...s.staleConversationIds, [owner]: true } }));
+          return;
+        }
+      } else {
+        void loadConversationListIntoStore(set, get).catch(() => undefined);
+      }
       const state = get();
       const active = state.conversations.find((conversation) => conversation.id === state.activeConversationId);
       if (!active?.sessionId) return;

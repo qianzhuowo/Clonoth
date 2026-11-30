@@ -165,10 +165,13 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
     const state = get();
     const target = state.conversations.find((conversation) => conversation.id === id);
     const targetIsGenerating = target?.sessionId ? Boolean(state.generatingBySession[target.sessionId]) : false;
+    const targetIsStale = Boolean(state.staleConversationIds[id]);
     setHashForConversation(id);
     saveLastActiveConversationId(id);
+    const { [id]: _reloaded, ...staleConversationIds } = state.staleConversationIds;
     set({
       activeConversationId: id,
+      staleConversationIds: target?.sessionId ? staleConversationIds : state.staleConversationIds,
       viewingChildSessionId: null,
       viewingChildTitle: null,
       viewingChildConversationKey: null,
@@ -183,7 +186,7 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
     if (target?.sessionId) {
       const isConnected = state.connectionStatus === 'open';
       const hasExistingMessages = Boolean(state.messageOrderByConversation[id]?.length);
-      if (targetIsGenerating && isConnected && hasExistingMessages) {
+      if (targetIsGenerating && isConnected && hasExistingMessages && !targetIsStale) {
         void loadContextUsageIntoStore(target.sessionId, set, get);
         void replayPendingApprovals(target.sessionId, set, get);
         return;

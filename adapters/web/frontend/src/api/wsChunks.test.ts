@@ -135,6 +135,7 @@ describe('connectGlobalWS', () => {
     ws.onmessage?.({ data: JSON.stringify({ type: 'event_too_large', seq: 12, session_id: 's', event_type: 'tool_call_end', bytes: 9 << 20 }) });
     expect(events).toEqual([]);
     expect(onResync).toHaveBeenCalledTimes(1);
+    expect(onResync).toHaveBeenCalledWith({ sessionId: 's' });
     ws.close();
     ws = await open(() => {}, onResync);
     expect(JSON.parse(ws.sent[0])).toEqual({ last_seq: 12 });

@@ -470,8 +470,9 @@ let _globalWs: WebSocket | null = null;
 let _globalWsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let _globalWsReconnectDelay = 1000;
 // 补发游标：已收到的最大 seq。重连首帧带上它，服务端补发断线期间的事件（replayed:true），
-// 按实时事件同一条路径交给 onEvent。补发不了的情况（历史已过期、还没有游标、事件超过分片
-// 上限）统一走 onResync：调用方按 HTTP 重新拉取当前会话。
+// 按实时事件同一条路径交给 onEvent。补发不了的情况统一走 onResync：历史已过期、还没有游标时
+// 不带参数（调用方重新拉取会话列表与当前会话）；单个事件超过分片上限时带上它所属的 session_id
+// （可能为空，即无法判断归属），调用方只补拉那个会话。
 let _globalWsLastSeq = 0;
 let _globalWsNeedsResync = false;
 
@@ -488,7 +489,7 @@ export function connectGlobalWS(
   onEvent: (event: SupervisorEvent) => void,
   onOpen?: () => void,
   onDisconnect?: () => void,
-  onResync?: () => void,
+  onResync?: (tooLarge?: { sessionId: string }) => void,
 ): void {
   // [2026-06-03] Why: loadStartup and sendMessage can both request realtime setup.
   // How: do not open a second socket while one is CONNECTING or OPEN. Purpose:
@@ -537,8 +538,8 @@ export function connectGlobalWS(
       const seq = Number(data.seq) || 0;
       if (seq > _globalWsLastSeq) _globalWsLastSeq = seq;
       if (data.type === 'event_too_large') {
-        // 单事件超过分片上限不下发正文：游标已前移，正文靠重新拉取当前会话拿回。
-        onResync?.();
+        // 单事件超过分片上限不下发正文：游标已前移，正文靠重新拉取它所属的会话拿回。
+        onResync?.({ sessionId: String(data.session_id || '') });
         return;
       }
       onEvent(data as SupervisorEvent);

@@ -35,7 +35,7 @@ describe('eventPump', () => {
     vi.resetModules();
     serverSessions = [];
     vi.stubGlobal('localStorage', memoryStorage());
-    vi.stubGlobal('window', { location: { protocol: 'http:', host: 'localhost', hash: '' } });
+    vi.stubGlobal('window', { location: { protocol: 'http:', host: 'localhost', hash: '' }, history: { replaceState: () => {} } });
     vi.stubGlobal('WebSocket', FakeWebSocket);
     fetchMock = vi.fn(async (url: string) => {
       if (url.startsWith('/v1/sessions?')) return new Response(JSON.stringify(serverSessions), { status: 200 });
@@ -115,5 +115,35 @@ describe('eventPump', () => {
     await vi.waitFor(() => expect(store.getState().conversations.map((c) => c.id).sort()).toEqual(['conv-1', 'conv-2', 'conv-local']));
     expect(store.getState().conversations.find((c) => c.id === 'conv-1')?.title).toBe('我的标题');
     expect(store.getState().conversationIdsBySession.s2).toBe('conv-2');
+  });
+
+  it('event_too_large 属于其他会话：只标记该会话，不重载当前会话；属于当前会话或归属不明：重载当前会话', async () => {
+    const { store, ws } = await startPump();
+    store.setState((s) => ({
+      conversations: [...s.conversations, { id: 'conv-2', sessionId: 's2', title: 'b', updatedAt: '2026-11-29T00:00:00Z' }],
+      conversationIdsBySession: { ...s.conversationIdsBySession, s2: 'conv-2' },
+    }));
+    const tooLarge = (seq: number, sessionId: string) =>
+      ({ type: 'event_too_large', seq, session_id: sessionId, event_type: 'tool_call_end', bytes: 9 << 20 });
+
+    ws.receive(tooLarge(30, 's2'));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(store.getState().staleConversationIds).toEqual({ 'conv-2': true });
+    expect(calls('/history')).toHaveLength(0);
+
+    ws.receive(tooLarge(31, 's1'));
+    await vi.waitFor(() => expect(calls('/sessions/s1/history')).toHaveLength(1));
+    ws.receive(tooLarge(32, ''));
+    await vi.waitFor(() => expect(calls('/sessions/s1/history')).toHaveLength(2));
+    expect(calls('/v1/sessions?')).toHaveLength(0);  // 单事件补拉不刷新会话列表
+
+    // 切换到被标记的会话：即使它在生成中且已有消息，也重新拉取历史。
+    store.setState((s) => ({
+      generatingBySession: { ...s.generatingBySession, s2: true },
+      messageOrderByConversation: { ...s.messageOrderByConversation, 'conv-2': ['m1'] },
+    }) as never);
+    store.getState().selectConversation('conv-2');
+    await vi.waitFor(() => expect(calls('/sessions/s2/history')).toHaveLength(1));
+    expect(store.getState().staleConversationIds).toEqual({});
   });
 });

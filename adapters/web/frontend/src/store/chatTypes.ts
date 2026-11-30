@@ -90,6 +90,8 @@ export interface ChatStoreState extends ChatState {
   historyLoadedCount: number;
   historyTotal: number;
   isLoadingMoreHistory: boolean;
+  // 实时流丢了这些会话的事件（event_too_large 不下发正文）：切换过去时必须重新拉取历史。
+  staleConversationIds: Readonly<Record<string, true>>;
 
   selectConversation: (id: string) => void;
   selectChildNodes: (conversationId: string) => ChildNodeState[];
@@ -240,7 +242,7 @@ export function createConversationMeta(id = createConversationId(), sessionId = 
   return { id, sessionId, title: '新对话', updatedAt: timestamp };
 }
 
-export function createStoreBase(): Pick<ChatStoreState, 'conversations' | 'activeConversationId' | 'isGenerating' | 'connectionStatus' | 'generatingBySession' | 'activeTaskBySession' | 'childNodes' | 'viewingChildSessionId' | 'viewingChildTitle' | 'viewingChildConversationKey' | 'viewingChildTaskId' | 'childSessionMessages' | 'childSessionEmpty' | 'taskActivities' | 'contextUsage' | 'contextUsageBySession' | 'historyFullyLoaded' | 'historyLoadedCount' | 'historyTotal' | 'isLoadingMoreHistory'> {
+export function createStoreBase(): Pick<ChatStoreState, 'conversations' | 'activeConversationId' | 'isGenerating' | 'connectionStatus' | 'generatingBySession' | 'activeTaskBySession' | 'childNodes' | 'viewingChildSessionId' | 'viewingChildTitle' | 'viewingChildConversationKey' | 'viewingChildTaskId' | 'childSessionMessages' | 'childSessionEmpty' | 'taskActivities' | 'contextUsage' | 'contextUsageBySession' | 'historyFullyLoaded' | 'historyLoadedCount' | 'historyTotal' | 'isLoadingMoreHistory' | 'staleConversationIds'> {
 
   return {
     conversations: [],
@@ -263,6 +265,7 @@ export function createStoreBase(): Pick<ChatStoreState, 'conversations' | 'activ
     historyLoadedCount: 0,
     historyTotal: 0,
     isLoadingMoreHistory: false,
+    staleConversationIds: {},
   };
 }
 

@@ -131,7 +131,7 @@ Bot 启动后会在 `127.0.0.1:{DISCORD_BRIDGE_PORT}` 开启一个 HTTP 服务�
 
 Discord 用户发送音频附件时，适配器会保存附件并调用 Supervisor 的 `/v1/audio/transcribe` 进行转写。后端音频接口统一接入 Mimo ASR。转写成功后，文本会以语音输入模式提交给 Clonoth。
 
-回复中显式标记的 `<tts>...</tts>` 或 `[[tts]]...[[/tts]]` 片段会调用 Supervisor 的 `/v1/audio/synthesize` 合成音频附件。后端音频接口统一接入 Mimo TTS。
+回复中显式标记的 `<tts voice="" instruction="" backend="">...</tts>` 片段（属性均可省略，由 `clonoth_sdk.speech` 解析）会调用 Supervisor 的 `/v1/audio/synthesize` 合成音频附件。Discord 只决定音频格式（`CLONOTH_DISCORD_TTS_FORMAT`），后端与音色默认值在 `data/config.yaml` 的 `audio` 块，见 `docs/web_voice_tts.md`。
 
 ## Docker 注意事项
 

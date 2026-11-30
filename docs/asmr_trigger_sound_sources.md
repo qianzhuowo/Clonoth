@@ -381,7 +381,7 @@ Stable Audio Open 权重开放、体量可控，可以拿收集到的触发音�
 
 ### 与现有 TTS 共存（本机 RTX 4060 8GB 实测）
 
-**当前状态**：`config/runtime.yaml` 的 `local_onnx_tts_provider` 已设为 **`hybrid`**，TTS 模型部分走 GPU，解码器留 CPU。
+**当前状态**：`data/config.yaml` 的 `audio.ryza_onnx.device` 已设为 **`hybrid`**，TTS 模型部分走 GPU，解码器留 CPU。
 
 Ryza ONNX TTS 支持三种 provider 模式：
 
@@ -391,7 +391,7 @@ Ryza ONNX TTS 支持三种 provider 模式：
 | `hybrid` | CUDA | CPU | 占少量显存，**当前配置** |
 | `cuda` | CUDA | CUDA | 占显存最多 |
 
-**`hybrid` 模式的实现**（见 `supervisor/local_onnx_tts.py` 的 `_providers()`）：模型部分走 CUDA，解码器部分走 CPU，以此降低显存峰值。和 Stable Audio Open「解码器吃显存」的处理思路上属于同一类优化。
+**`hybrid` 模式的实现**（见 `supervisor/tts/ryza_onnx.py`）：模型部分走 CUDA，解码器部分走 CPU，以此降低显存峰值。和 Stable Audio Open「解码器吃显存」的处理思路上属于同一类优化。
 
 **实测对照**（RTX 4060 Laptop 8GB，同一段中文文本，输出 5.02s 音频，取稳态值）：
 

@@ -18,10 +18,12 @@ scan_depth: 0
 # Ryza ONNX TTS 运维记录（完整版）
 
 > 记忆里只留摘要，技术细节以本 skill 为准。
+>
+> 2026-11 起：实现在 `supervisor/tts/ryza_onnx.py`（`TtsService` 的一个后端），配置在 `data/config.yaml` 的 `audio.ryza_onnx`（`package_dir`、`device`、`default_voice`、`seed`、`idle_unload_sec`、`validate_hashes`）。下文提到的 `local_onnx_tts_*` 键与 `supervisor/local_onnx_tts.py` 已删除，旧键在启动时自动迁移；Windows DLL 预加载已删除，CUDA/cuDNN 由环境提供。
 
 ## 1. hybrid 模式（已上线 2026-10-06）
 
-`config/runtime.yaml` 的 `local_onnx_tts_provider = "hybrid"`。
+`audio.ryza_onnx.device: hybrid`（原 `local_onnx_tts_provider`）。
 
 component_providers 分配：bert / t2s_encoder / t2s_first / t2s_step 走 `CUDAExecutionProvider`；sovits_decoder 走 `CPUExecutionProvider`。
 
@@ -37,7 +39,7 @@ component_providers 分配：bert / t2s_encoder / t2s_first / t2s_step 走 `CUDA
 ### 修通时踩的两处坑
 
 1. **onnxruntime 目录坏混合态**：`onnxruntime.dll` 是 CPU 版 1.22.0，覆盖了 gpu 版 1.21.1 → `get_available_providers()` 只报 CPU。修复：`pip install --force-reinstall --no-deps onnxruntime-gpu==1.21.1`（对应 CUDA 12.x + cuDNN 9，匹配本机 CUDA v12.4 运行时 DLL）。修后 providers = `['TensorrtExecutionProvider','CUDAExecutionProvider','CPUExecutionProvider']`。
-2. **`supervisor/local_onnx_tts.py` 的 `_preload_cuda_dlls()` 版本检查过严**：原仅接受 cuda 11.x + cudnn 8，torch 2.6.0+cu126 / CUDA 12.6 / cuDNN 9.5 直接抛 RuntimeError。修复：放宽为按 major 接受 CUDA 11.x/12.x + cuDNN 8/9。
+2. **（历史）旧 `_preload_cuda_dlls()` 版本检查过严**：该预加载已随 `local_onnx_tts.py` 删除。
 
 ### 隐患
 
@@ -56,9 +58,9 @@ component_providers 分配：bert / t2s_encoder / t2s_first / t2s_step 走 `CUDA
 
 ## 3. 空闲卸载（已上线）
 
-配置：`config/runtime.yaml` 的 `local_onnx_tts_idle_unload_seconds: 30`（0 或负数 = 永久常驻）。
+配置：`audio.ryza_onnx.idle_unload_sec`（0 = 永久常驻）。
 
-`supervisor/local_onnx_tts.py` 实现要点：
+`supervisor/tts/ryza_onnx.py` 实现要点：模型首次请求时延迟加载；合成串行；每次合成结束用事件循环计时器（`loop.call_later`，不开线程）重新计时，到时且无活跃请求则释放引擎并 `gc.collect()`。以下为旧实现记录：
 
 - `LocalOnnxTtsConfig` 加字段 `idle_unload_seconds`（默认 30.0）
 - `LocalOnnxTts` 加 `_last_used` / `_active_calls` / `_idle_timer`
@@ -77,7 +79,7 @@ component_providers 分配：bert / t2s_encoder / t2s_first / t2s_step 走 `CUDA
 
 所以显存**无法**回到「重启后、从未跑过 TTS」的 0 MiB 状态。
 
-> 澄清：GPU 占用与 Discord 适配器无关 —— dcbot 进程不在 GPU 进程列表里。占用来自 supervisor，因为 TTS 跑在 supervisor 进程内（`app.state.local_onnx_tts`）。
+> 澄清：GPU 占用与 Discord 适配器无关 —— dcbot 进程不在 GPU 进程列表里。占用来自 supervisor，因为 TTS 跑在 supervisor 进程内（`app.state.tts`）。
 
 要彻底回收需把 TTS 拆成**独立子进程**（空闲即杀）。属较大改动，需用户拍板。
 

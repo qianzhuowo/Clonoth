@@ -1,6 +1,6 @@
 ---
 name: discord-voice-reply-policy
-description: Discord 音频消息与 TTS 回复协议。使用现有 <tts> 标记合成语音（支持 ryza_onnx 与 mimo），不要搜索或寻找额外 TTS 工具。
+description: Discord 音频消息与 TTS 回复协议。使用现有 <tts voice instruction backend> 标记合成语音，不要搜索或寻找额外 TTS 工具。
 enabled: true
 strategy: normal
 keywords:
@@ -21,10 +21,13 @@ Discord 适配器已接入音频输入转写与语音输出合成。该能力不
 
 ## 输出
 
-需要发送语音时，将适合朗读的自然语言放在 `<tts ...>` 和 `</tts>` 之间，由 Discord 适配器提取并调用 Supervisor `/v1/audio/synthesize` 发送音频附件：
+需要发送语音时，将适合朗读的自然语言放在 `<tts>` 和 `</tts>` 之间，由 Discord 适配器提取并调用 Supervisor `/v1/audio/synthesize` 发送音频附件。标记内的文字仍会显示在正文里。三个属性均可省略（省略时用配置的默认值）：
 
-- 本地参考音频（Ryza ONNX）：`<tts backend="ryza_onnx" preset="normal_cn">正文</tts>`（`preset` 可选 `normal_cn`、`normal_ja`、`whisper_cn`、`whisper_ja`；`normal_cn`/`whisper_cn` 需使用纯中文文本，不要混入拉丁字母）。
-- Mimo 在线语音：`<tts backend="mimo" voice="音色名">正文</tts>`（`voice` 可省略以使用默认音色，支持 `（温柔）`、`[轻笑]` 等风格标签）。
+- `voice`：音色。本地 Ryza ONNX 可选 `normal_cn`、`normal_ja`、`whisper_cn`、`whisper_ja`（`*_cn` 需使用纯中文文本，不要混入拉丁字母）；Mimo 为音色名，文本中可用 `（温柔）`、`[轻笑]` 等风格标签。
+- `instruction`：演绎提示，仅 Mimo 支持。
+- `backend`：`mimo` 或 `ryza_onnx`，只能用已启用的后端。
+
+示例：`<tts voice="whisper_cn" backend="ryza_onnx">请慢慢放松下来。</tts>`、`<tts backend="mimo" voice="冰糖" instruction="平静地朗读">测试内容。</tts>`。
 
 必须遵守：
 

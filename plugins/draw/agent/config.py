@@ -20,6 +20,7 @@ from .. import characters as character_rules
 from ..paths import drawtools_file
 from ..planner.profile import PlannerProfile, novelai_profile_for_model
 from ..presets import DEFAULT_PRESET, clean_preset, is_v5_model
+from ..taglint import TagRules, load_rules
 from .llm import current_preset, normalize_agent_settings
 
 logger = logging.getLogger(__name__)
@@ -198,6 +199,7 @@ class PlannerConfig:
     characters: list[dict[str, Any]] = field(default_factory=list)
     workspace_root: Path | None = None
     agent: dict[str, Any] = field(default_factory=dict)
+    taglint: TagRules = field(default_factory=TagRules)
 
     @property
     def agent_preset(self) -> dict[str, Any]:
@@ -234,4 +236,5 @@ def load_planner_config(workspace_root: Path | str) -> PlannerConfig:
         characters=load_characters(root),
         workspace_root=root,
         agent=dict(settings["agent"]),
+        taglint=load_rules(root),
     )

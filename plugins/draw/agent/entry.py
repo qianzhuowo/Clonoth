@@ -363,7 +363,7 @@ class DrawAgentEntry:
             try:
                 # 画幅跟着预设走（预设的 override_size + 宽高）；旧的 planner.override_size 已在读预设时并入。
                 compiled = novelai.compile_task(
-                    task, preset=preset, known_characters=cfg.characters, seed=task.get("seed"),
+                    task, preset=preset, known_characters=cfg.characters, seed=task.get("seed"), rules=cfg.taglint,
                 )
                 image = await novelai.generate_image(
                     compiled, api_key=api_key, base_url=base_url, workspace_root=rctx.workspace_root,
@@ -378,10 +378,12 @@ class DrawAgentEntry:
                 logger.exception("draw agent: 生图异常 %s", label)
                 continue
             ok.append(image)
+            record = {"ok": True, "path": image["path"], "seed": image["seed"], "title": image["title"], "prompt": image["prompt"]}
+            if image.get("taglint"):
+                record["taglint"] = image["taglint"]
             self._shadow_write(rctx, node_id, {
                 "role": "tool", "name": SEND_TOOL_NAME, "tool_call_id": f"draw_{uuid4().hex[:8]}",
-                "content": json.dumps({"ok": True, "path": image["path"], "seed": image["seed"], "title": image["title"],
-                                       "prompt": image["prompt"]}, ensure_ascii=False),
+                "content": json.dumps(record, ensure_ascii=False),
             }, MessageType.TOOL_RESULT)
             if send_each and await self._send_image(rctx, node_id, image["path"]):
                 delivered += 1

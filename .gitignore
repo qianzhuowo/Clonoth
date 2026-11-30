@@ -147,6 +147,7 @@ config/nodes/_persona.md
 # drawtools user runtime configs (keep *.example.* templates versioned)
 /tools/drawtools/settings.yaml
 /tools/drawtools/character_tags.yaml
+/tools/drawtools/taglint.yaml
 /tools/drawtools/prompts/novelai/top-system.md
 /tools/drawtools/prompts/novelai/tag-guide.md
 /tools/drawtools/prompts/novelai/tag-guide-v5.md

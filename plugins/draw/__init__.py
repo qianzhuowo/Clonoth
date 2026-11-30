@@ -9,6 +9,7 @@
 - image_gen_inject：draw.image_gen 生图渠道可用性说明（before_prompt_build）。
 - character_tool：save_draw_character 内置工具，聊天里由平台管理员把角色录入角色库（工具自身校验管理员身份）。
 - novelai_prompts：draw.novelai_planner 的 NovelAI 提示词模板（prompt_sections static）。
+- taglint：NovelAI tag 体检（确定性修正 + findings），只在 backends/novelai.compile_task 里调用。
 
 渠道判定只在 channels.py，drawtools 私有/模板文件定位只在 paths.py。
 """

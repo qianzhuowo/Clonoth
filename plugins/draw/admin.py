@@ -648,14 +648,16 @@ async def quick_test(root: Path, body: Mapping[str, Any]) -> dict[str, Any]:
     preset = cfg.preset_for(body.get("preset"))
     # 没选尺寸覆盖、没填 seed 时都按预设来。
     compiled = novelai.compile_task(task, preset=preset, known_characters=cfg.characters,
-                                    seed=body.get("seed"), override_size=body.get("override_size"))
+                                    seed=body.get("seed"), override_size=body.get("override_size"), rules=cfg.taglint)
     if body.get("dry_run"):
         return {"ok": True, "dry_run": True, "payload": compiled["payload"], "prompt": compiled["prompt"],
-                "negative_prompt": compiled["negative_prompt"], "character_prompts": compiled["character_prompts"]}
+                "negative_prompt": compiled["negative_prompt"], "character_prompts": compiled["character_prompts"],
+                "taglint": compiled["taglint"]}
     try:
         image = await novelai.generate_image(compiled, api_key=cfg.api_key, base_url=cfg.base_url,
                                              workspace_root=Path(root), settings=cfg.settings)
     except novelai.NovelAIError as error:
         raise AdminError(error.message, status=502, details={"code": error.code, "status_code": error.status_code})
     return {"ok": True, "path": image["path"], "seed": image["seed"], "width": image["width"], "height": image["height"],
-            "prompt": image["prompt"], "negative_prompt": image["negative_prompt"], "character_prompts": image["character_prompts"]}
+            "prompt": image["prompt"], "negative_prompt": image["negative_prompt"], "character_prompts": image["character_prompts"],
+            "taglint": image["taglint"]}

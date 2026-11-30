@@ -35,6 +35,7 @@ from typing import Any, Mapping, Sequence
 
 from ..planner.contract import find_known_character, to_scene_character_prompt_tag
 from ..presets import V5_MAX_CHARACTERS, V5_QUALITY_TEXT, V5_UC_TEXT, is_v5_model, locked_params
+from ..taglint import TagRules, lint_text
 
 logger = logging.getLogger(__name__)
 
@@ -364,10 +365,18 @@ def build_request_body(*, scene: str, character_prompts: Sequence[Mapping[str, A
 
 
 def compile_task(task: Mapping[str, Any], *, preset: Mapping[str, Any], known_characters: Sequence[Mapping[str, Any]] | None,
-                 seed: Any = None, override_size: Any = None) -> dict[str, Any]:
-    """单张图：场景计划任务 + 预设 → {payload, prompt, negative_prompt, character_prompts, seed, width, height, title, orientation}。"""
+                 seed: Any = None, override_size: Any = None, rules: TagRules | None = None) -> dict[str, Any]:
+    """单张图：场景计划任务 + 预设 → {payload, prompt, negative_prompt, character_prompts, seed, width, height, title,
+    orientation, taglint}。正向提示词（场景、每个角色）在这里过 tag 体检，findings 记入 taglint，不打断出图。"""
+    rules = rules or TagRules()
+    findings: list[dict[str, str]] = []
     character_prompts = assemble_character_prompts(task.get("chars") or [], known_characters)
-    scene = join_tags(preset.get("positive_prefix"), task.get("scene"), task.get("post_prompt"))
+    scene, scene_findings = lint_text(join_tags(preset.get("positive_prefix"), task.get("scene"), task.get("post_prompt")), rules)
+    findings.extend({"field": "scene", **f} for f in scene_findings)
+    for i, character in enumerate(character_prompts):
+        character["prompt"], char_findings = lint_text(character["prompt"], rules)
+        label = f"character:{character.get('name') or i + 1}"
+        findings.extend({"field": label, **f} for f in char_findings)
     negative = str(preset.get("negative_prefix") or "").strip()
     # 画幅：调用方传了 auto 或标准尺寸就用它，否则按预设自己的 override_size。
     size_mode = str(override_size or "").strip().lower()
@@ -388,6 +397,7 @@ def compile_task(task: Mapping[str, Any], *, preset: Mapping[str, Any], known_ch
         "seed": resolved_seed, "width": payload["parameters"]["width"], "height": payload["parameters"]["height"],
         "model": payload["model"], "title": str(task.get("title") or ""), "orientation": task.get("orientation") or "portrait",
         "index": task.get("index"), "transport": "v5" if is_v5_model(payload["model"]) else "json",
+        "taglint": findings,
     }
 
 
@@ -408,7 +418,8 @@ def _size_label(label: Any, settings: Mapping[str, Any]) -> tuple[str, int, int]
     return name, int(opt.get("width") or width), int(opt.get("height") or height)
 
 
-def compile_tool_args(args: Mapping[str, Any], *, preset: Mapping[str, Any], settings: Mapping[str, Any]) -> dict[str, Any]:
+def compile_tool_args(args: Mapping[str, Any], *, preset: Mapping[str, Any], settings: Mapping[str, Any],
+                      rules: TagRules | None = None) -> dict[str, Any]:
     """nai_generate 工具参数 → compile_task。
 
     prompt 原样作场景（调用方自己拼好，不再加预设正向前缀）；negative_prompt 缺省用预设负向前缀；
@@ -436,7 +447,7 @@ def compile_tool_args(args: Mapping[str, Any], *, preset: Mapping[str, Any], set
     compiled = compile_task(
         {"scene": prompt, "chars": chars},
         preset={"positive_prefix": "", "negative_prefix": negative, "override_size": "default", "params": params},
-        known_characters=None, seed=args.get("seed"),
+        known_characters=None, seed=args.get("seed"), rules=rules,
     )
     compiled["size_label"] = label
     return compiled
@@ -654,4 +665,5 @@ async def generate_image(compiled: Mapping[str, Any], *, api_key: str, base_url:
         "prompt": compiled.get("prompt"), "negative_prompt": compiled.get("negative_prompt"),
         "character_prompts": compiled.get("character_prompts"), "model": compiled.get("model"),
         "title": compiled.get("title"), "orientation": compiled.get("orientation"), "index": compiled.get("index"),
+        "taglint": list(compiled.get("taglint") or []),
     }

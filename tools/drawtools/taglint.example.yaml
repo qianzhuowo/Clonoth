@@ -1,0 +1,33 @@
+# NovelAI tag 体检规则（plugins/draw/taglint.py）。
+# 用户规则写在 tools/drawtools/taglint.yaml（不入库）；没有该文件时用本模板。
+#
+# 内置机制（不用配置，始终生效）：
+#   - 含中日韩文字的 tag 删除；
+#   - 同一段提示词（场景 / 每个角色）里重复的 tag 只留第一个；
+#   - 权重语法 n::tags:: 不合法时只记录，不改。
+# 带权重 / 括号语法的 tag（如 1.2::smile::、{long hair}）原样保留，不参与下面的规则。
+# 比较时不分大小写，下划线与空格等价。修正记录写进绘图记录（taglint 字段），不打断出图。
+#
+# 这里只放通用的 danbooru 写法问题；按画风或人设的规则请写在自己的 taglint.yaml 里。
+
+# 互斥组：同一组 tag 只保留最先出现的那个。
+exclusive_groups:
+  - [sfw, nsfw]
+  - [day, night]
+  - [indoors, outdoors]
+  - [open mouth, closed mouth]
+  - [full body, upper body, cowboy shot, portrait]
+
+# 替换表：非 danbooru 写法 → 标准写法；值为 null 表示删除。
+replacements:
+  eyes closed: closed eyes
+  mouth open: open mouth
+  blond hair: blonde hair
+  gray hair: grey hair
+  gray eyes: grey eyes
+  looking at camera: looking at viewer
+  smiling: smile
+  1 girl: 1girl
+  1 boy: 1boy
+  2 girls: 2girls
+  2 boys: 2boys

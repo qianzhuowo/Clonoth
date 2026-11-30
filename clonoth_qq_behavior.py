@@ -103,7 +103,7 @@ class Notices:
 class QQBehavior:
     group_trigger: str = "mention_only"
     trigger_prefixes: tuple[str, ...] = ("!", "！", "/", "，/")
-    preempt: bool = False
+    preempt: bool = False  # group: a member's new message joins their unanswered task; private always joins
     quote_trigger: bool = True  # first reply message quotes (and in groups @) the trigger
     debounce: Debounce = field(default_factory=Debounce)
     split: str = "model"  # model = only [SPLIT]; paragraph = also blank lines; sentence = unformatted text by sentence

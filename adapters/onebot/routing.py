@@ -338,21 +338,34 @@ def _private_inbound_envelope(event: PrivateMessageEvent, blocks: List[str]) -> 
     ])
 
 
+def reply_pending(conversation_key: str) -> bool:
+    """该会话有已提交、最终回复还没发完的消息（trigger 在最终回复发送完成后才被消费）。"""
+    if state._session_state is None:
+        return False
+    return any(t.conversation_key == conversation_key for t in state._session_state.triggers.values())
+
+
+def private_wait_seconds(conversation_key: str, cfg: QQBehavior) -> float:
+    """防抖只是首条前的等待：上一条还没回复时新消息立即并入，不再等窗口。"""
+    return 0.0 if reply_pending(conversation_key) else cfg.debounce.private_seconds
+
+
 async def _try_preempt_running_task(
     *,
     bot: Bot,
     event: Event,
     conversation_key: str,
+    node_id: str,
     inbound_text: str,
     attachments: Optional[List[Dict[str, Any]]],
     is_dm: bool,
     platform_updates: Dict[str, Any],
 ) -> bool:
-    """尝试把 QQ 新消息注入当前会话正在运行的入口任务。"""
-    # 2026-05-03 修改原因：TangQiu 以前每次消息都 submit_inbound，会在同一
-    # 会话已有入口任务运行时并发启动新任务。这里移植 Discord 的 Preempt V2：
-    # 先查询当前 session 的入口任务，再用 preempt_task 注入新消息；目的
-    # 是让同一会话的新指令打断并接续旧任务，而不是重复开任务。
+    """把 QQ 新消息并入本会话还没回复的入口任务（Preempt）：任务带着新消息继续，只回复一次。
+
+    只并入同一入口节点、且本适配器仍持有其 trigger（最终回复尚未发完）的任务；回复已发出、
+    任务已结束或适配器重启后不认识的任务都不并入，新消息照常另起一轮。
+    """
     if state._client is None or state._session_state is None:
         return False
 
@@ -367,21 +380,16 @@ async def _try_preempt_running_task(
         return False
 
     for rt in running_tasks:
-        if not rt.task_id or not rt.is_user_entry:
+        if not rt.task_id or not rt.is_user_entry or rt.node_id != node_id:
             continue
 
         rt_src_seq = rt.source_inbound_seq or 0
         rt_trigger = state._session_state.get_trigger(rt_src_seq) if rt_src_seq else None
-        if not rt_trigger:
-            result = state._session_state.find_trigger_by_session(existing_sid)
-            rt_trigger = result[1] if result else None
+        if rt_trigger is None:
+            continue
 
         if not is_dm:
-            # 2026-05-03 修改原因：群聊里多个用户共享同一个 conversation_key。
-            # 这里必须用旧 trigger 保存的 event.user_id 校验来源；无法确认同一用户
-            # 时不执行 preempt，目的是避免一个群成员打断另一个群成员的任务。
-            if not rt_trigger:
-                continue
+            # 群聊里多个用户共享同一个 conversation_key：只并入同一成员的任务。
             rt_event = rt_trigger.platform_data.get("event")
             if getattr(rt_event, "user_id", None) != getattr(event, "user_id", None):
                 continue
@@ -405,19 +413,8 @@ async def _try_preempt_running_task(
         fresh_platform = dict(platform_updates)
         fresh_platform["last_typing_time"] = time.time()
         fresh_platform[reactions.KEY] = None  # 回执跟随新的触发消息
-        if rt_trigger:
-            rt_trigger.platform_data.update(fresh_platform)
-            fresh_platform = rt_trigger.platform_data
-        elif rt_src_seq:
-            state._session_state.register_trigger(
-                TriggerInfo(
-                    inbound_seq=rt_src_seq,
-                    conversation_key=conversation_key,
-                    session_id=existing_sid,
-                    is_dm=is_dm,
-                    platform_data=fresh_platform,
-                )
-            )
+        rt_trigger.platform_data.update(fresh_platform)
+        fresh_platform = rt_trigger.platform_data
         await reactions.mark(bot, event, fresh_platform, "processing", behavior.current().receipt)
 
         state._session_targets[existing_sid] = dict(fresh_platform)
@@ -453,11 +450,13 @@ async def _submit_or_preempt_inbound(
     if state._client is None or state._session_state is None:
         return False
 
-    if cfg.preempt:
+    # 私聊始终并入；群聊由 qq.preempt 决定（同一成员）。
+    if is_dm or cfg.preempt:
         preempt_ok = await _try_preempt_running_task(
             bot=bot,
             event=event,
             conversation_key=stable_conversation_key,
+            node_id=entry_node_id or ENTRY_NODE_ID,
             inbound_text=inbound_text,
             attachments=attachments or None,
             is_dm=is_dm,

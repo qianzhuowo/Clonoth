@@ -393,7 +393,7 @@ async def _handle_private_agent(bot: Bot, event: PrivateMessageEvent) -> None:
     real_conversation_key = f"qq_private:{user_id}"
     stable_conversation_key = state.ANON.stable_conversation_key(real_conversation_key)
     # 防抖占位必须在任何 await 之前，保证同一私聊的消息按收到顺序进批次。
-    slot = routing.MERGE.begin(stable_conversation_key, cfg.debounce.private_seconds)
+    slot = routing.MERGE.begin(stable_conversation_key, routing.private_wait_seconds(stable_conversation_key, cfg))
     item: state.InboundItem | None = None
     try:
         item = await _private_inbound_item(bot, event, cfg, user_text, real_conversation_key, stable_conversation_key)

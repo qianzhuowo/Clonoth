@@ -90,7 +90,7 @@ export const QQSettingsPage = () => {
             <FieldLabel htmlFor="qq-debounce">私聊防抖（秒）</FieldLabel>
             <TextInput id="qq-debounce" type="number" min={0} max={30} step={0.5} value={value.debounce.private_seconds}
               onChange={(e) => setIn('debounce', { private_seconds: num(e.target.value) })} />
-            <Hint>窗口内同一私聊的连续消息合并成一次提交；0 表示不合并，上限 30。</Hint>
+            <Hint>首条消息前的等待：窗口内的连续消息合并成一次提交；0 表示不等，上限 30。已在处理时新消息不等窗口，直接并入。</Hint>
           </div>
           <div>
             <FieldLabel htmlFor="qq-like">自动点赞次数</FieldLabel>
@@ -100,7 +100,8 @@ export const QQSettingsPage = () => {
           </div>
         </Row>
         <div className="mt-3 space-y-2">
-          <Check label="新消息打断同一会话正在运行的任务（抢占）" checked={value.preempt} onChange={(v) => set('preempt', v)} />
+          <Check label="群聊：同一成员的新消息并入其还没回复的任务" checked={value.preempt} onChange={(v) => set('preempt', v)}
+            hint="私聊始终并入：上一条还没回复时，新消息并入同一任务，只回复一次。" />
           <Check label="首条回复引用触发消息（群聊同时 @ 发送者）" checked={value.quote_trigger} onChange={(v) => set('quote_trigger', v)} />
         </div>
       </Card>

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { SupervisorEvent } from '../types/chat';
 import { createInitialChatState, replaySupervisorEvents } from './eventReducer';
+import { describeAbortReason } from './eventReducerState';
 
 let seq = 0;
 function ev(type: string, payload: Record<string, unknown>): SupervisorEvent {
@@ -53,5 +54,17 @@ describe('llm_request_aborted', () => {
     expect(card.roundComplete).toBe(true);
     expect(card.blocks.length).toBeGreaterThan(0);
     expect(card.blocks.some((b) => 'streaming' in b && (b as { streaming?: boolean }).streaming)).toBe(false);
+  });
+});
+
+describe('作废原因', () => {
+  it('响应被替换时显示替换原因，未知原因不再误称超时', () => {
+    const cards = assistantCards([
+      ev('stream_delta', { llm_request_id: 'r1', type: 'text', content: '不合格' }),
+      ev('llm_request_aborted', { llm_request_id: 'r1', reason: 'reply_quality' }),
+    ]);
+    expect(describeAbortReason(cards[0].aborted!.reason)).toBe('回复未通过检查，已重新生成');
+    expect(describeAbortReason('fallback')).toBe('原渠道失败，已改用备用渠道');
+    expect(describeAbortReason('something_new')).not.toContain('超时');
   });
 });

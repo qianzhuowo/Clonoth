@@ -184,8 +184,9 @@ export interface WsMessage {
   // [2026-06-03] Marks that this card's LLM round has ended (stream_end received).
   // Next stream_delta should start a new card.
   roundComplete?: boolean;
-  // 本次模型请求被截止时间中止（后端 llm_request_aborted）：已流出的内容不完整、
-  // 不会进入历史，界面上标为作废；重试使用新的 llm_request_id，生成新卡片。
+  // 本次模型请求已作废（后端 llm_request_aborted）：被截止时间中止，或其响应被
+  // after_llm_call 替换（回复质量检查、备用渠道）。已流出的内容不会进入历史，界面上
+  // 标为作废；重试/替代请求使用新的 llm_request_id，生成新卡片。
   aborted?: { reason: string };
 }
 

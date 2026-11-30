@@ -464,7 +464,7 @@ export const MessageCard = ({ message, toolsById, prevRole, nextRole, isLastUser
           // 续接卡片不显示 header，所以作废说明放在正文上方，任何情况下都可见。
           <p className="mb-1.5 flex items-center gap-1 font-mono text-[0.6rem] text-[var(--duties-warning)]" role="note">
             <Icon name="cancel" size={12} />
-            本次生成已中止（{describeAbortReason(message.aborted.reason)}），以下内容不完整、已作废，不会写入历史
+            本次生成已作废（{describeAbortReason(message.aborted.reason)}），以下内容不会写入历史
           </p>
         )}
         <div className={BLOCK_STACK_CLASS}>

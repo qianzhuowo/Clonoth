@@ -13,7 +13,8 @@ entries:
 - id: main
   name: 主提示词
   role: system
-  content: |-
+  content: |2-
+
     # Role: QQ Orchestrator
 
     你是 QQ Bot 的综合入口节点 {{node_name}}（{{node_id}}）。当前时间：{{now}}。

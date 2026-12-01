@@ -171,13 +171,17 @@ def test_preview_uses_draft_without_writing_and_returns_entry_segments(client) -
     body = r.json()
     roles = [m["role"] for m in body["messages"]]
     contents = [m["content"] for m in body["messages"]]
-    # 每个条目各自成一条消息；history 后的条目在本轮输入之后
-    assert contents[:2] == ["草稿规则", "草稿：你好"] and contents[-2:] == ["你好", "历史后提醒"]
+    # 缺省合并相邻同角色条目（换行连接）；history 后的条目在本轮输入之后
+    assert contents[0] == "草稿规则\n草稿：你好" and contents[-2:] == ["你好", "历史后提醒"]
     assert roles[-1] == "user"
-    refs = [(s["kind"], s["ref"].get("entry_id")) for s in body["segments"] if s["message_index"] == 1]
-    assert refs == [("preset_entry", "main"), ("turn_input", None)]
+    refs = [(s["kind"], s["ref"].get("entry_id")) for s in body["segments"] if s["message_index"] == 0]
+    assert refs == [("fragment", "shared"), ("separator", None), ("preset_entry", "main"), ("turn_input", None)]
     assert all(s["tokens_est"] is not None for s in body["segments"] if s["range"])
     assert body["summary"]["unknown"] == 0 and body["tools"]["included"] is False
+    # 预设关掉合并：每个条目各成一条
+    r = client.post(f"{BASE}/preview", json={"node_id": "demo", "preset": {**draft, "merge_adjacent_roles": False},
+                                             "fragments": {"shared": "草稿规则"}, "sample_input": "你好"})
+    assert [m["content"] for m in r.json()["messages"]][:2] == ["草稿规则", "草稿：你好"]
     assert not (root / "config" / "prompts" / "demo.yaml").exists()
     assert _audits(client.state) == []
     # 不存在的节点 / 非法草稿

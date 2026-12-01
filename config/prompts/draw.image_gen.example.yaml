@@ -6,11 +6,11 @@ entries:
   name: 通用规则
   role: system
   fragment: shared
-- slot: section:draw.image_tools
 - id: main
   name: 主提示词
   role: system
-  content: |-
+  content: |2-
+
     # Role: 通用生图分析与生成节点
 
     你是 Clonoth 的通用生图节点 {{node_name}}（{{node_id}}）。当前时间：{{now}}。

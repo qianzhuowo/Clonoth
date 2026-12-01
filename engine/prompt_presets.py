@@ -77,6 +77,8 @@ class Preset:
     target: str
     entries: tuple[PresetEntry, ...]
     source: str = ""
+    # 相邻同角色条目合并为一条消息（规则见 engine.prompt.merge_entry_texts）；缺省 true。
+    merge_adjacent_roles: bool = True
 
 
 def prompts_dir(root: Path) -> Path:
@@ -157,6 +159,9 @@ def parse_preset(data: Any, *, preset_id: str, source: str = "") -> Preset:
     raw_entries = data.get("entries")
     if not isinstance(raw_entries, list):
         raise PresetError(f"{where}：entries 必须是列表")
+    merge = data.get("merge_adjacent_roles", True)
+    if not isinstance(merge, bool):
+        raise PresetError(f"{where}：merge_adjacent_roles 必须是 true/false")
     entries = tuple(_parse_entry(raw, f"{where} entries[{i}]") for i, raw in enumerate(raw_entries))
     ids = [e.id for e in entries if not e.is_slot]
     dup = sorted({i for i in ids if ids.count(i) > 1})
@@ -171,7 +176,8 @@ def parse_preset(data: Any, *, preset_id: str, source: str = "") -> Preset:
     for i, e in enumerate(entries):
         if e.section and i > history[0]:
             raise PresetError(f"{where}：section 槽位 {e.slot} 只能放在 history 之前")
-    return Preset(id=pid, name=str(data.get("name") or pid).strip(), target=target, entries=entries, source=source)
+    return Preset(id=pid, name=str(data.get("name") or pid).strip(), target=target, entries=entries, source=source,
+                  merge_adjacent_roles=merge)
 
 
 def load_preset(root: Path, preset_id: str) -> Preset:
@@ -342,11 +348,16 @@ TARGET_SPECS: dict[str, dict[str, Any]] = {
             {"slot": "section:*", "label": "未放置的静态 section", "before": SLOT_HISTORY,
              "note": "按 order 排在 history 前（自动位置）"},
         ],
+        "preset_fields": [
+            {"key": "merge_adjacent_roles", "label": "合并相邻同角色条目", "type": "bool", "default": True,
+             "note": "相邻（中间没有槽位）、同角色的静态条目合并为一条消息，原文以一个换行连接；"
+                     "dynamic 条目与 history 后带 depth 的条目不参与也不打断合并"},
+        ],
         "entry": {
             "id_pattern": ENTRY_ID_RE.pattern,
             "fields": ["id", "name", "role", "enabled", "content|fragment", "depth", "scope"],
             "rules": ["content 与 fragment 二选一", "depth 为非负整数，只用于 history 之后的静态条目",
-                      "scope: dynamic 的条目不能设 depth", "相邻同角色条目不合并，各成一条消息"],
+                      "scope: dynamic 的条目不能设 depth"],
         },
     },
 }

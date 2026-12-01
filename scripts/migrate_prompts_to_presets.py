@@ -6,7 +6,8 @@
 
 做什么：
 1. config/nodes/*.yaml（含 .local.yaml）以及插件包内 nodes/*.yaml 里的 prompt：
-   按 {{include:X}} 切成片段条目与文本条目（全部 system，相邻不合并），
+   按 {{include:X}} 切成片段条目与文本条目（全部 system；拼装时相邻合并成一条，文字条目保留
+   与相邻条目之间除一个换行外的原样空白），
    `# %%DYNAMIC%%` 之后的部分变成 `scope: dynamic` 条目，末尾补 `slot: history`。
    X.yaml → config/prompts/X.example.yaml；X.local.yaml → config/prompts/X.yaml（私有）；
    插件节点 → 插件包内 prompts/<id>.yaml（需在 PLUGIN_META 声明 prompts）。
@@ -16,7 +17,7 @@
    fragments/X.example.md；_X.example.md → fragments/X.example.md。逐字节复制，校验后删除原文件。
 3. 自检：对每个节点，用本脚本内冻结的旧拼装逻辑（include 展开、unicode_escape 解码、%%DYNAMIC%%
    拆分、变量替换）与新引擎 engine.prompt.assemble_prompt 各渲染一次固定输入，按顺序拼接各条消息
-   正文比较（只允许条目切分点两侧的空白不同），静态与动态部分分别比较；任何不一致、无法解析的
+   正文比较：静态部分必须是逐字一致的一条 system；动态部分（各条进本轮动态上下文）只允许切分点空白不同；任何不一致、无法解析的
    include、含转义的共享片段都使整次运行失败，不写任何文件。prompt 含转义序列的节点单独列出。
 
 幂等：目标文件已存在且内容相同视为已完成；内容不同则报错不覆盖。写入只经 clonoth_fs。
@@ -185,36 +186,64 @@ def build_entries(prompt: str) -> tuple[list[dict[str, Any]], set[str]]:
         ids.add(eid)
         return eid
 
-    def add_part(text: str, scope: str) -> None:
+    def decode(text: str) -> str:
+        try:
+            return _decode_escapes(text)
+        except UnicodeDecodeError:
+            return text
+
+    def fragment_entry(inc: str, scope: str) -> dict[str, Any]:
+        includes.add(inc)
+        name = fragment_name(inc)
+        entry = {"id": new_id(name.replace("/", "-")), "name": FRAGMENT_NAMES.get(name, name), "role": "system", "fragment": name}
+        if scope == "dynamic":
+            entry["scope"] = "dynamic"
+        return entry
+
+    def add_static(text: str) -> None:
+        """静态部分合并为一条 system（merge_adjacent_roles 缺省 true）：引擎把条目原文以一个换行连接。
+        所以文字条目 = 两侧 include 之间的原文去掉与相邻条目之间的那一个换行，其余空白原样保留。"""
+        cuts = list(LEGACY_INCLUDE_RE.finditer(text))
+        literals = [text[(cuts[i - 1].end() if i else 0):(cuts[i].start() if i < len(cuts) else len(text))]
+                    for i in range(len(cuts) + 1)]
+        for i, literal in enumerate(literals):
+            has_prev, has_next = i > 0, i < len(cuts)
+            body = literal
+            if (has_prev and has_next and body == "\n") or (not has_prev and not body):
+                body = ""
+            else:
+                if has_prev:
+                    if body and not body.startswith("\n"):
+                        raise ValueError("include 之后不是换行，无法按「以换行连接」逐字还原，需手工迁移")
+                    body = body[1:]
+                if has_next:
+                    if not body.endswith("\n"):
+                        raise ValueError("include 之前不是换行，无法按「以换行连接」逐字还原，需手工迁移")
+                    body = body[:-1]
+            body = decode(body)
+            if body.strip():
+                entries.append({"id": new_id("main"), "name": "主提示词", "role": "system", "content": body})
+            elif body:
+                raise ValueError("include 之间只有空白，无法按「以换行连接」逐字还原，需手工迁移")
+            if has_next:
+                entries.append(fragment_entry(cuts[i].group(1).strip(), "static"))
+
+    def add_dynamic(text: str) -> None:
         pos = 0
         for m in LEGACY_INCLUDE_RE.finditer(text):
-            add_text(text[pos:m.start()], scope)
-            inc = m.group(1).strip()
-            includes.add(inc)
-            name = fragment_name(inc)
-            entry = {"id": new_id(name.replace("/", "-")), "name": FRAGMENT_NAMES.get(name, name), "role": "system", "fragment": name}
-            if scope == "dynamic":
-                entry["scope"] = "dynamic"
-            entries.append(entry)
+            add_dynamic_text(text[pos:m.start()])
+            entries.append(fragment_entry(m.group(1).strip(), "dynamic"))
             pos = m.end()
-        add_text(text[pos:], scope)
+        add_dynamic_text(text[pos:])
 
-    def add_text(text: str, scope: str) -> None:
-        try:
-            decoded = _decode_escapes(text)
-        except UnicodeDecodeError:
-            decoded = text
-        body = decoded.strip()
-        if not body:
-            return
-        if scope == "dynamic":
+    def add_dynamic_text(text: str) -> None:
+        body = decode(text).strip()
+        if body:
             entries.append({"id": new_id("dynamic"), "name": "动态提示（每轮）", "role": "system", "scope": "dynamic", "content": body})
-        else:
-            entries.append({"id": new_id("main"), "name": "主提示词", "role": "system", "content": body})
 
-    add_part(static, "static")
+    add_static(static)
     if at >= 0:
-        add_part(dynamic, "dynamic")
+        add_dynamic(dynamic)
     entries.append({"slot": "history"})
     return entries, includes
 
@@ -357,11 +386,14 @@ def plan_node(plan: Plan, root: Path, path: Path, nid: str, target: Path) -> Non
         return
     new_static = [str(m["content"]) for m in items if "content" in m and not m.get(PROMPT_DYNAMIC_KEY)]
     new_dynamic = [str(m["content"]) for m in items if m.get(PROMPT_DYNAMIC_KEY)]
-    if not same_modulo_cuts(old_static, new_static) or not same_modulo_cuts(old_dynamic, new_dynamic):
-        plan.errors.append(f"{nid}：自检失败，迁移前后拼接文本不一致")
+    if new_static != ([old_static] if old_static else []):
+        plan.errors.append(f"{nid}：自检失败，静态提示词与迁移前不是逐字一致的一条 system")
         return
-    plan.checked.append(f"{nid}：静态 {len(new_static)} 条" + (f" + 动态 {len(new_dynamic)} 条" if new_dynamic else "")
-                        + f"，拼接文本一致（{len(old_static) + len(old_dynamic)} 字）")
+    if not same_modulo_cuts(old_dynamic, new_dynamic):
+        plan.errors.append(f"{nid}：自检失败，动态提示与迁移前拼接文本不一致")
+        return
+    plan.checked.append(f"{nid}：静态 1 条，与迁移前逐字一致" + (f"；动态 {len(new_dynamic)} 条" if new_dynamic else "")
+                        + f"（{len(old_static) + len(old_dynamic)} 字）")
     if target.is_file():
         if target.read_text(encoding="utf-8") != body:
             plan.errors.append(f"{_rel(target)} 已存在且内容不同，不覆盖")

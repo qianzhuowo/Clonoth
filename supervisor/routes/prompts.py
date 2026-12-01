@@ -398,7 +398,8 @@ def preview(
     ]
     return {
         "node_id": node.id,
-        "preset": {"id": draft.id, "name": draft.name, "draft": payload.preset is not None or payload.raw is not None},
+        "preset": {"id": draft.id, "name": draft.name, "draft": payload.preset is not None or payload.raw is not None,
+                   "merge_adjacent_roles": draft.merge_adjacent_roles},
         "session_id": session_id,
         "messages": messages,
         "segments": _segment_rows(assembly.messages, assembly.segments),
@@ -431,7 +432,7 @@ def get_preset(preset_id: str, workspace_root: Path = Depends(get_workspace_root
                            "bound_nodes": _bound_nodes(_bindings(workspace_root), pid)}
     try:
         preset = load_preset(workspace_root, pid)
-        row.update(name=preset.name, target=preset.target, error=None,
+        row.update(name=preset.name, target=preset.target, error=None, merge_adjacent_roles=preset.merge_adjacent_roles,
                    missing_fragments=_missing_fragments(workspace_root, preset), warnings=_section_warnings(preset))
     except PresetError as exc:
         row.update(name=pid, target="", error=str(exc), missing_fragments=[], warnings=[])

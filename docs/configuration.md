@@ -187,6 +187,7 @@ AI 节点的提示词只来自预设文件，节点按 id 绑定（`preset` 字�
 id: qq.orchestrator
 name: QQ 综合入口
 target: node
+merge_adjacent_roles: true   # 缺省 true：相邻同角色条目合并成一条消息
 entries:
   - {id: shared, name: 通用规则, role: system, fragment: shared}
   - {id: persona, name: 人设, role: system, fragment: persona}
@@ -202,7 +203,7 @@ entries:
 ```
 
 - 文本条目：`id`（预设内唯一，`[A-Za-z0-9_-]{1,64}`）、`name`、`role`、`enabled`（默认 true）、`content` 与 `fragment` 二选一、可选 `depth`（从末尾倒数第 N 条处插入）、可选 `scope: dynamic`（不放在前缀里，而是进本轮动态上下文，按内容去重；不能设 depth）。内容与片段都渲染 `{{变量}}`（`node_id node_name now instruction workspace_root os_name …`），片段内不再支持嵌套引用。
-- 每个启用的文本条目各自成一条消息，相邻同角色条目不合并。
+- `merge_adjacent_roles`（预设级，缺省 `true`）：相邻、同角色的静态条目合并成一条消息。条目原文按顺序以**一个换行**连接，再去掉整条首尾空白；条目原文不去空白，所以片段文件末尾的换行会留下，形成空行（与旧版 `{{include}}` 内联展开的单条 system 逐字一致，也与 SillyTavern 的 squash system messages 用同一连接符）。槽位（`history`、`section:<name>`）打断合并；`scope: dynamic` 条目、停用条目、history 后带 `depth` 的条目不参与也不打断合并。设为 `false` 时每个启用的文本条目各自成一条消息（去掉自身首尾空白）。
 - 槽位：`history`（必须一次；其后的条目在本轮输入与动态上下文之后，带 depth 的倒插）、`section:<name>`（只能在 history 前、不能停用）。没被槽位放置的 static section 按注册 order 排在 history 前。动态 section 与本轮输入固定紧跟历史，不能放置。
 - 预设或片段缺失、校验失败时节点运行报错，`scripts/doctor.py` 用同一套解析检查（片段用模板代替报 warn）。
 

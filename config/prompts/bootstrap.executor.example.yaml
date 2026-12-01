@@ -9,7 +9,8 @@ entries:
 - id: main
   name: 主提示词
   role: system
-  content: |-
+  content: |2-
+
     # Role: Executor
 
     你是执行节点 {{node_name}}（{{node_id}}）。你负责根据调用方委派的指令进行实际执行。

@@ -9,7 +9,8 @@ entries:
 - id: main
   name: 主提示词
   role: system
-  content: |-
+  content: |2-
+
     # Role: NovelAI Scene Planner
 
     你是 Clonoth 的专用 NovelAI 绘图分析节点。当前时间：{{now}}。

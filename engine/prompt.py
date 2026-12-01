@@ -7,12 +7,13 @@ import logging
 # using the stdlib API while avoiding confusion with project-local modules.
 import platform as _stdlib_platform
 import re
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from .node import Node
-from .prompt_presets import Preset, load_preset, read_fragment
+from .prompt_presets import SLOT_HISTORY, Preset, PresetEntry, load_preset, read_fragment
 from .prompt_segments import SegmentedText
 
 logger = logging.getLogger(__name__)
@@ -20,6 +21,8 @@ logger = logging.getLogger(__name__)
 INSTRUCTION_VAR = "{{instruction}}"
 # 渲染后条目消息上的内部键：scope: dynamic 的条目不放在前缀里，而是进本轮 Dynamic_N（message_assembly）。
 PROMPT_DYNAMIC_KEY = "_prompt_dynamic"
+# 合并相邻同角色条目时的连接符（见 merge_entry_texts）。
+MERGE_JOINER = "\n"
 
 
 def node_preset_id(node: Node) -> str:
@@ -79,8 +82,9 @@ def assemble_prompt(
 ) -> list[dict[str, Any]]:
     """渲染节点绑定的预设，返回按条目顺序的版式列表（message_assembly 消费）。
 
-    - 每个启用的文本条目各自成一条消息（相邻同角色不合并），带 ``_segments``，
-      ref = {preset, entry_id}；片段条目另带 fragment/file/private；可带 ``depth``。
+    - 启用的文本条目各自成一条消息；预设 ``merge_adjacent_roles``（缺省 true）时，相邻同角色的
+      静态条目合并为一条（见 merge_entry_texts）。消息带 ``_segments``，ref = {preset, entry_id}，
+      片段条目另带 fragment/file/private；history 之后的条目可带 ``depth``。
     - ``scope: dynamic`` 的条目带 PROMPT_DYNAMIC_KEY=<entry_id>，由拼装放进本轮 Dynamic_N。
     - 槽位原样输出为 ``{"slot": "history"}`` / ``{"slot": "section:<name>"}``。
 
@@ -90,9 +94,40 @@ def assemble_prompt(
     preset = preset or load_preset(workspace_root, node_preset_id(node))
     merged = _build_variables(workspace_root, node, variables)
     out: list[dict[str, Any]] = []
+    for item in merge_entry_texts(_entry_texts(workspace_root, preset, fragments), merge=preset.merge_adjacent_roles):
+        if isinstance(item, PresetEntry):
+            out.append({"slot": item.slot})
+            continue
+        group = item
+        rendered = _render_pieces(group.text, merged, scope=group.scope)
+        if not rendered.text.strip():
+            continue
+        message = rendered.message(group.role)
+        if group.dynamic_id:
+            message[PROMPT_DYNAMIC_KEY] = group.dynamic_id
+        if group.depth is not None:
+            message["depth"] = group.depth
+        out.append(message)
+    return out
+
+
+@dataclass
+class EntryText:
+    """一条（或合并后的一组）条目的未渲染文本：已按来源分片，首尾空白已去掉。"""
+
+    role: str
+    text: SegmentedText
+    scope: str = "static"
+    dynamic_id: str = ""
+    depth: int | None = None
+
+
+def _entry_texts(root: Path, preset: Preset, fragments: dict[str, str] | None) -> list[PresetEntry | tuple[PresetEntry, SegmentedText]]:
+    """预设条目 → 槽位或 (条目, 原文分片)；停用与空白条目略去。文本保持文件原样（不去空白）。"""
+    out: list[PresetEntry | tuple[PresetEntry, SegmentedText]] = []
     for entry in preset.entries:
         if entry.is_slot:
-            out.append({"slot": entry.slot})
+            out.append(entry)
             continue
         if not entry.enabled:
             continue
@@ -103,19 +138,61 @@ def assemble_prompt(
                 text = fragments[entry.fragment]
                 ref.update(fragment=entry.fragment, draft=True)
             else:
-                res, text = read_fragment(workspace_root, entry.fragment)
+                res, text = read_fragment(root, entry.fragment)
                 ref.update(fragment=entry.fragment, file=str(res.path), private=not res.from_template)
         else:
             kind, text = "preset_entry", entry.content or ""
-        raw = SegmentedText()
-        raw.add(kind, text.strip(), label=entry.name, owner=preset.id, ref=ref)
-        rendered = _render_pieces(raw, merged, scope=entry.scope)
-        if not rendered.text.strip():
+        if not text.strip():
             continue
-        message = rendered.message(entry.role)
+        raw = SegmentedText()
+        raw.add(kind, text, label=entry.name, owner=preset.id, ref=ref)
+        out.append((entry, raw))
+    return out
+
+
+def merge_entry_texts(
+    items: list[PresetEntry | tuple[PresetEntry, SegmentedText]], *, merge: bool,
+) -> list[PresetEntry | EntryText]:
+    """相邻同角色条目合并（预设 merge_adjacent_roles）。规则只在这里实现一处：
+
+    - 合并的是 history 前、或 history 后不带 depth 的静态条目；相邻 = 中间没有槽位
+      （history、section 槽位都打断合并）。dynamic 条目进本轮动态区、history 后带 depth
+      的条目被倒插到别处，它们不参与合并、也不打断两侧的合并。
+    - 合并文本 = 各条目原文按顺序以一个换行（MERGE_JOINER，分隔符段 separator）连接，再去掉
+      整条首尾空白；条目原文不去空白，所以片段文件末尾的换行会留在合并结果里。
+      这与旧版单条 system 提示词（{{include}} 内联展开）逐字一致，也与 SillyTavern
+      squash_system_messages 的连接符相同。
+    - 不合并时每个条目单独成一条，去掉自身首尾空白。
+    """
+    out: list[PresetEntry | EntryText] = []
+    open_group: EntryText | None = None
+    after_history = False
+
+    def close() -> None:
+        nonlocal open_group
+        if open_group is not None:
+            open_group.text = open_group.text.strip()
+            out.append(open_group)
+            open_group = None
+
+    for item in items:
+        if isinstance(item, PresetEntry):
+            close()
+            out.append(item)
+            after_history = after_history or item.slot == SLOT_HISTORY
+            continue
+        entry, raw = item
         if entry.scope == "dynamic":
-            message[PROMPT_DYNAMIC_KEY] = entry.id
-        if entry.depth is not None:
-            message["depth"] = entry.depth
-        out.append(message)
+            out.append(EntryText(entry.role, raw.strip(), scope="dynamic", dynamic_id=entry.id))
+            continue
+        if after_history and entry.depth is not None:
+            out.append(EntryText(entry.role, raw.strip(), depth=entry.depth))
+            continue
+        if merge and open_group is not None and open_group.role == entry.role:
+            open_group.text.add("separator", MERGE_JOINER)
+            open_group.text.extend(raw)
+            continue
+        close()
+        open_group = EntryText(entry.role, SegmentedText(pieces=list(raw.pieces)))
+    close()
     return out

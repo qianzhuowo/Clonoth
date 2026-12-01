@@ -53,7 +53,7 @@ def test_preset_assembly_is_fully_attributed(tmp_path: Path):
         {"id": "main", "content": "Static tail"},
         {"slot": "history"},
         {"id": "dyn", "scope": "dynamic", "content": "Before {{instruction}} after"},
-    ], {"persona.example.md": "PERSONA {{node_name}}"})
+    ], {"persona.example.md": "PERSONA {{node_name}}\n"})
     node = _node()
     system_prompt = assemble_prompt(tmp_path, node, variables={"instruction": "hello"})
 
@@ -84,8 +84,10 @@ def test_preset_assembly_is_fully_attributed(tmp_path: Path):
             "runtime", "separator"} <= kinds
     fragment = next(s for s in segments if s.kind == "fragment")
     assert fragment.ref["fragment"] == "persona" and fragment.ref["private"] is False
-    assert fragment.ref["entry_id"] == "persona" and messages[0]["content"] == "PERSONA Seg"
-    entry = next(s for s in segments if s.kind == "preset_entry" and s.message_index == 1)
+    # 相邻同角色条目缺省合并：片段原文（含末尾换行）+ 一个换行分隔符 + 下一条目
+    assert fragment.ref["entry_id"] == "persona" and messages[0]["content"] == "PERSONA Seg\n\nStatic tail"
+    assert [s.kind for s in segments if s.message_index == 0] == ["fragment", "separator", "preset_entry"]
+    entry = next(s for s in segments if s.kind == "preset_entry" and s.message_index == 0)
     assert entry.ref == {"preset": "seg.node", "entry_id": "main"}
     dynamic = next(m for m in messages if m.get("_dynamic"))
     dyn_kinds = [s["kind"] for s in dynamic[SEGMENTS_KEY]]

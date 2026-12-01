@@ -5,7 +5,7 @@ entries:
 - id: main
   name: 主提示词
   role: system
-  content: |-
+  content: |+
     You are a professional programming assistant, proficient in multiple programming languages and frameworks.
 
     ====
@@ -40,6 +40,7 @@ entries:
     - Do not expose internal protocol markers (e.g. CLONOTH_TOOL_TRACE) to the user.
     - If a task fails, clearly state the failure reason. Do not fabricate success.
     - When a task requires an action, you must actually execute it via tool call.
+
 - id: dynamic
   name: 动态提示（每轮）
   role: system

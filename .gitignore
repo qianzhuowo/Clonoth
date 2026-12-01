@@ -1,3 +1,9 @@
+# 仓库通用忽略规则。只属于某个子目录的规则放在该目录自己的 .gitignore：
+#   adapters/web/frontend/.gitignore            前端构建缓存与部署中转产物
+#   adapters/onebot/napcat-security/.gitignore  NapCat 加固实验的本地报告
+#   config/.gitignore                           含现场信息的本地配置（*.example.* 模板入库）
+#   tools/drawtools/.gitignore                  drawtools 用户配置（*.example.* 模板入库）
+
 # Python bytecode and tool caches
 __pycache__/
 *.py[cod]
@@ -8,14 +14,10 @@ __pycache__/
 .pyre/
 .pytype/
 .dmypy.json
-.coverage
-.coverage.*
-*.cover
-htmlcov/
 .ipynb_checkpoints/
+.cache/
 
-# Virtual environments and local Python packaging output
-.venv/
+# Virtual environments and packaging output (build/ dist/ also cover the web frontend dist/)
 .venv*/
 venv/
 env/
@@ -28,17 +30,10 @@ dist/
 *.whl
 pip-wheel-metadata/
 
-# Node and frontend generated output
+# Node dependencies and logs (adapters/web/frontend, plugins/ide/vendor-src)
 node_modules/
-**/node_modules/
 .npm/
 .pnpm-store/
-adapters/web/frontend/dist/
-adapters/web/frontend/.vite/
-**/coverage/
-*.tsbuildinfo
-.eslintcache
-vite.config.*.timestamp-*
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -51,136 +46,115 @@ pnpm-debug.log*
 .env.*
 !.env.example
 *.local
+*.local.yaml
 *.secret
 *.secrets
 *.pem
 *.key
+.admin_token
+web_auth.json
 
-# Runtime state and local data
+# Runtime state and local data (live config lives in data/config.yaml, data/policy.yaml)
 /data/
 /logs/
 /tmp/
 /temp/
+/TEMP/
+/config.yaml
+/policy.yaml
+llm_audits/
 *.log
 *.pid
 *.sock
-# Live config belongs in data/ (data/config.yaml, data/policy.yaml); stray root copies stay local
-/config.yaml
-/policy.yaml
+*.sqlite3
+*.sqlite3-journal
+*.db
+*.db-wal
+*.db-shm
 
-# Local-only tools, plans, and editor state
+# Test results, coverage and profiling output (real tests and fixtures live in tests/)
+.tox/
+.nox/
+.hypothesis/
+.benchmarks/
+.coverage
+.coverage.*
+*.cover
+htmlcov/
+coverage/
+.nyc_output/
+*.lcov
+lcov.info
+coverage.xml
+junit*.xml
+nosetests.xml
+report.xml
+pytest-report*.*
+pytest-of-*/
+/.pytest-tmp/
+test-results/
+test-reports/
+test-output/
+playwright-report/
+# scripts write local check/scan reports here
+/outputs/
+/reports/
+/check-reports/
+*.prof
+*.lprof
+profile*.out
+*.speedscope.json
+
+# Ad-hoc scripts, screenshots and dumps at the repo root
+/test_*.py
+/*_test.py
+/debug_*.py
+/scratch*.py
+/scratch*/
+/sigtest*.py
+/roletest*.py
+/scripts/test_*.py
+/scripts/debug_*.py
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp
+/*.out
+/*.har
+/py-spy*.svg
+/flamegraph*.svg
+/stop-diag-*.txt
+
+# Deploy bundles and backups
+/*.tgz
+/*.tar.gz
+/*.zip
+*.bundle
+*.bak
+*.bak[-._]*
+
+# Editor / merge leftovers
+*.orig
+*.rej
+*.tmp
+*~
+*.swp
+*.swo
+
+# Local-only tools, plans, docs and editor state
 .limcode/
 .claude/
 .codex/
 secret_skills/
-docs/migration/
-# Local-only development docs (roadmap, designs, pre-push checklist and its helper scripts)
 docs/dev/
+docs/migration/
 .idea/
 .vscode/
 .vs/
 *.code-workspace
-*.swp
-*.swo
 
 # OS files
 .DS_Store
 Thumbs.db
 desktop.ini
 $RECYCLE.BIN/
-
-/TEMP/
-*.local.yaml
-
-# Test results and reports
-.tox/
-.nox/
-.hypothesis/
-coverage.xml
-junit*.xml
-pytest-report*.*
-report.xml
-test-results/
-test-reports/
-test-output/
-playwright-report/
-# Local check/scan outputs (scripts write reports here; never commit them)
-/outputs/
-/reports/
-/check-reports/
-nosetests.xml
-.cache/
-# pytest/coverage scratch output (pytest --basetemp, lcov exports)
-/.pytest-tmp/
-pytest-of-*/
-*.lcov
-lcov.info
-
-# Local runtime databases outside /data
-*.sqlite3
-*.sqlite3-journal
-*.db-wal
-*.db-shm
-
-# Runtime secrets/state that must never leave the host, even outside /data
-**/.admin_token
-**/web_auth.json
-**/llm_audits/
-
-# Ad-hoc deploy bundles at the repo root
-/*.tgz
-/*.tar.gz
-/*.zip
-# git bundles used for offline deploys
-*.bundle
-
-# Frontend test coverage (JS)
-.nyc_output/
-
-# Migration: site-specific artifacts that must stay local
-adapters/onebot/napcat-security/local-reports/
-config/qq_user_profiles.yaml
-config/qq_custom_faces.txt
-config/qq_custom_faces.json
-config/nodes/_persona.md
-config/reply_quality.yaml
-
-# drawtools user runtime configs (keep *.example.* templates versioned)
-/tools/drawtools/settings.yaml
-/tools/drawtools/character_tags.yaml
-/tools/drawtools/taglint.yaml
-/tools/drawtools/prompts/novelai/top-system.md
-/tools/drawtools/prompts/novelai/tag-guide.md
-/tools/drawtools/prompts/novelai/tag-guide-v5.md
-/tools/drawtools/prompts/novelai/scene-rules.md
-
-# Editor / merge leftovers and scratch files
-*.bak
-*.orig
-*.rej
-*.tmp
-*~
-/scratch*/
-/scratch*.py
-
-# Ad-hoc test scripts and outputs outside tests/ (real tests live in tests/)
-/test_*.py
-/*_test.py
-/debug_*.py
-/scripts/test_*.py
-/scripts/debug_*.py
-.benchmarks/
-*.prof
-*.lprof
-profile*.out
-*.speedscope.json
-/py-spy*.svg
-/flamegraph*.svg
-/stop-diag-*.txt
-/*.har
-# Local UI check screenshots, probe scripts and their output at the repo root
-/*.png
-/*.jpg
-/*.out
-/sigtest*.py
-/roletest*.py

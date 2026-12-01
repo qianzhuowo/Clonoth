@@ -1,0 +1,7 @@
+# 含现场信息的本地配置；入库的是同目录的 *.example.* 模板
+/qq_user_profiles.yaml
+/reply_quality.yaml
+/nodes/_persona.md
+# 由 QQ 适配器在运行时维护的收藏表情清单（adapters/onebot/emoji_handler.py）
+/qq_custom_faces.txt
+/qq_custom_faces.json

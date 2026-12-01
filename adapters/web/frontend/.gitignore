@@ -1,28 +1,10 @@
-# Dependencies
-node_modules/
+# Web 前端专属规则；node_modules/、dist/、coverage/、test-results/、.env*、*.local、
+# npm 日志与系统文件由仓库根 .gitignore 统一覆盖。
 
-# Build output and caches
-dist/
 # 部署时保留的上一版/待切换产物（dist.prev、dist.new 等）
 dist.*/
+# Vite / TypeScript / ESLint 缓存
 .vite/
-coverage/
 *.tsbuildinfo
 .eslintcache
 vite.config.*.timestamp-*
-test-results/
-playwright-report/
-
-# Local environment overrides
-.env
-.env.*
-!.env.example
-*.local
-
-# Logs and OS files
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-.DS_Store
-Thumbs.db

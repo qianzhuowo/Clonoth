@@ -1,0 +1,8 @@
+# drawtools 用户配置；入库的是同目录的 *.example.* 模板
+/settings.yaml
+/character_tags.yaml
+/taglint.yaml
+/prompts/novelai/top-system.md
+/prompts/novelai/tag-guide.md
+/prompts/novelai/tag-guide-v5.md
+/prompts/novelai/scene-rules.md

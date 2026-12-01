@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from clonoth_runtime import example_template_path, local_or_template
+
 from .node import Node
 
 logger = logging.getLogger(__name__)
@@ -41,25 +43,20 @@ class IncludeResolution:
         return self.path is not None and self.path != self.requested
 
 
-def example_template_path(path: Path) -> Path:
-    """本地配置 ``foo.ext`` 对应的入库模板 ``foo.example.ext``（同目录）。"""
-    return path.with_name(f"{path.stem}.example{path.suffix}")
-
-
 def resolve_include(nodes_dir: Path, name: str) -> IncludeResolution:
-    """定位 include 目标：本地文件优先，缺失时用同目录 example 模板；不能逃逸出 nodes_dir。"""
+    """定位 include 目标：本地文件优先，缺失时用同目录 example 模板（clonoth_runtime.local_or_template）；
+    不能逃逸出 nodes_dir。"""
     root = nodes_dir.resolve()
     requested = (root / name).resolve()
     try:
         requested.relative_to(root)
     except ValueError:
         return IncludeResolution(name, requested, None, f"路径逃逸出 {root}")
-    if requested.is_file():
-        return IncludeResolution(name, requested, requested)
-    template = example_template_path(requested)
-    if template.is_file():
-        return IncludeResolution(name, requested, template)
-    return IncludeResolution(name, requested, None, f"{requested} 与模板 {template} 都不存在")
+    found = local_or_template(requested)
+    if found is not None:
+        return IncludeResolution(name, requested, found)
+    return IncludeResolution(
+        name, requested, None, f"{requested} 与模板 {example_template_path(requested)} 都不存在")
 
 
 _logged_includes: set[tuple[str, str, str]] = set()

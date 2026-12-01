@@ -25,6 +25,7 @@ import yaml
 import clonoth_channels as chn
 from clonoth_fs import atomic_write_text, atomic_write_yaml, remove_file
 import clonoth_model_list
+from clonoth_runtime import example_template_path
 
 from . import characters as character_rules
 from . import presets as preset_rules
@@ -458,8 +459,7 @@ def import_characters(root: Path, body: Mapping[str, Any]) -> dict[str, Any]:
 # ---- prompts ----
 
 def _example_text(root: Path, rel: str) -> str:
-    private = _private_path(root, rel)
-    example = private.with_name(f"{private.stem}.example{private.suffix}")
+    example = example_template_path(_private_path(root, rel))
     return example.read_text(encoding="utf-8") if example.is_file() else ""
 
 

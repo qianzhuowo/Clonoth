@@ -13,6 +13,7 @@ from uuid import uuid4
 from ..attachments import build_multimodal_content
 from ..compact import record_compact_success
 from ..conversation_store import Message
+from ..prompt_segments import whole
 from ..signals import Signal, get_bus
 from .message_model import MessageMeta, set_message_meta
 from .tool_format import ParsedToolCall
@@ -340,7 +341,8 @@ def _apply_output_rejected(
         # Hybrid 模式隐式 finish 或无 finish call_id：
         # 以 user 角色注入 reject，追加到 messages 末尾。
         # reject 作为当前指令应该在动态上下文（背景信息）之后。
-        _rej_user_msg = {"role": "user", "content": _rej_line}
+        _rej_user_msg = whole({"role": "user", "content": _rej_line}, "runtime", label="输出被拒绝",
+                              owner="output_rejected", ref={"owner": "output_rejected"})
         set_message_meta(_rej_user_msg, MessageMeta(
             message_type="output_rejected",
         ))

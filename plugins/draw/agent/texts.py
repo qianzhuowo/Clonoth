@@ -1,4 +1,4 @@
-"""规划请求的内置块原文与提交工具：实际规划（entry._plan）与面板预览（admin.preview_chain）共用这一处。"""
+"""规划请求的内置块原文与提交工具：实际规划（entry._plan）与面板预览（admin.preview）共用这一处。"""
 from __future__ import annotations
 
 from typing import Any, Mapping

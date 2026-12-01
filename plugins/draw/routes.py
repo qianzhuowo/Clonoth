@@ -174,10 +174,10 @@ def build_api_router() -> Any:
     async def _preview(request: Request) -> JSONResponse:
         body = await _body(request)
         try:
-            chain = admin.preview_chain(_root(request), layout=body.get("layout"), texts_override=body.get("texts"))
+            result = admin.preview(_root(request), layout=body.get("layout"), texts_override=body.get("texts"))
         except admin.AdminError as error:
             return _fail(error)
-        return _ok({"chain": chain})
+        return _ok(result)
 
     # ---- images ----
     @api.get("/images")

@@ -26,7 +26,7 @@ from plugins.draw.finish_requires_tool import (
     FinishSuccessRecorder,
 )
 from plugins.draw.gating import image_gen_visibility
-from plugins.draw.image_gen_inject import PLACEHOLDER, ImageGenAvailabilityInjector
+from plugins.draw.image_gen_inject import render_image_tools
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 def _image_slots(root: Path, *slots: str) -> None:
@@ -222,41 +222,16 @@ def test_build_node_tool_specs_applies_visibility(tmp_path, monkeypatch):
         assert "draw.novelai_planner" in str(dispatch)
 
 
-# ------------------------------------------------------------- injections
 
-
-def _write_drawtools(root: Path, rel: str, text: str) -> None:
-    path = root / "tools" / "drawtools" / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-
-
-def _prompt_ctx(root: Path, node_id: str, *, instruction="", messages=None):
-    return HookContext(
-        messages=list(messages or [{"role": "system", "content": "SYS"}, {"role": "user", "content": instruction}]),
-        tools=[], node=_node(node_id), provider=None, rctx=SimpleNamespace(workspace_root=root),
-        extra={"instruction_text": instruction, "history": []},
-    )
-
-
-def test_image_gen_inject_replaces_placeholder(tmp_path, monkeypatch):
+def test_image_gen_section_reports_configured_channels(tmp_path):
     _image_slots(tmp_path, "image_gpt")
-    ctx = _prompt_ctx(tmp_path, "draw.image_gen", messages=[{"role": "system", "content": f"A {PLACEHOLDER} B"}])
-    result = _run(ImageGenAvailabilityInjector().handle(ctx))
-    content = ctx.messages[0]["content"]
-    assert result is not None and PLACEHOLDER not in content
-    assert "gpt_image_2：【可用】" in content and "gemini_image：【未配置" in content
+    msg = render_image_tools(PromptSectionContext(workspace_root=tmp_path, node=_node("draw.image_gen")))
+    assert msg["role"] == "system"
+    assert "gpt_image_2：【可用】" in msg["content"] and "gemini_image：【未配置" in msg["content"]
 
 
-def test_image_gen_inject_ignores_other_nodes(tmp_path):
-    ctx = _prompt_ctx(tmp_path, "qq.orchestrator", messages=[{"role": "system", "content": PLACEHOLDER}])
-    assert _run(ImageGenAvailabilityInjector().handle(ctx)) is None
-    assert ctx.messages[0]["content"] == PLACEHOLDER
-
-
-def test_draw_image_gen_node_carries_placeholder():
-    text = (REPO_ROOT / "config" / "nodes" / "draw.image_gen.yaml").read_text(encoding="utf-8")
-    assert PLACEHOLDER in text
+def test_image_gen_section_ignores_other_nodes(tmp_path):
+    assert render_image_tools(PromptSectionContext(workspace_root=tmp_path, node=_node("qq.orchestrator"))) is None
 
 
 def test_channel_check_is_single_source():

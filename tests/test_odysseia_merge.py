@@ -393,7 +393,7 @@ def test_dynamic_tail_alignment_uau_uas_prefill_guard_and_prompt_static_isolatio
     assert "hello # %%DYNAMIC%% world" in prompt_msgs[1]["content"]
 
     # Scheme C: history -> instruction -> dynamic; tool steps only append afterward.
-    str_msgs, is_block = assemble_messages_with_injections(
+    str_msgs, is_block, _skipped = assemble_messages_with_injections(
         system_prompt=prompt_msgs,
         skill_static=[],
         skill_dynamic=[],

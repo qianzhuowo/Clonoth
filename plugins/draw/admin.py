@@ -534,15 +534,24 @@ def get_field_descriptions(root: Path) -> dict[str, Any]:
     return {"fields": list_field_descriptions(tool), "defaults": defaults, "overrides": dict(overrides)}
 
 
-def preview_chain(root: Path, *, layout: Any = None, texts_override: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
+def preview(root: Path, *, layout: Any = None, texts_override: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """面板预览：chain 是按消息/块的展示结构；segments 是同一份规划请求（原生协议）按来源切的段。"""
+    from engine.prompt_segments import flatten, summarize
+
     from .agent.config import load_planner_config
     from .agent.texts import builtin_texts, submit_tool
+    from .planner.assembly import build_planner_messages
 
     cfg = load_planner_config(Path(root))
     texts = builtin_texts(cfg, character_info="", draw_request="{{drawRequest}}", drafts=texts_override)
     tool = submit_tool(cfg)
-    return build_chain_preview(layout if layout is not None else cfg.planner.get("layout"), texts,
-                               tool=tool, field_descriptions=list_field_descriptions(tool))
+    chosen = layout if layout is not None else cfg.planner.get("layout")
+    segments = flatten(build_planner_messages(chosen, texts))
+    return {
+        "chain": build_chain_preview(chosen, texts, tool=tool, field_descriptions=list_field_descriptions(tool)),
+        "segments": [seg.to_dict() for seg in segments],
+        "segment_summary": summarize(segments),
+    }
 
 
 # ---- images ----

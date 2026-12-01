@@ -1,0 +1,122 @@
+"""提示词来源段（engine/prompt_segments.py）的拼装不变式。
+
+覆盖：每条消息的段 range 升序、不重叠、覆盖全文；没有 unknown；{{instruction}} 切成
+preset_entry / turn_input / preset_entry 三段；发给模型的请求体不含 _segments；
+绘图规划消息同样满足；workspace_context section 按工作区绑定去重。
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+
+from engine.faces.prompt_sections import PromptSectionContext, prompt_section_registry
+from engine.inference.message_assembly import assemble_messages_with_injections
+from engine.inference.tool_format import build_llm_messages, create_tool_formatter
+from engine.node import Node
+from engine.prompt import assemble_prompt
+from engine.prompt_segments import SEGMENTS_KEY, flatten, message_text, summarize
+
+
+def _assert_covering(messages):
+    segments = flatten(messages)
+    for index, message in enumerate(messages):
+        text = message_text(message)
+        pos = 0
+        for seg in (s for s in segments if s.message_index == index):
+            assert seg.range[0] == pos, (index, seg)
+            assert seg.range[1] - seg.range[0] == seg.chars
+            pos = seg.range[1]
+        assert pos == len(text), (index, pos, len(text))
+    assert summarize(segments)["unknown"] == 0
+    assert not [s for s in segments if s.kind == "unknown"]
+    return segments
+
+
+def _node(prompt, **extra):
+    return Node(id="seg.node", name="Seg", type="ai", prompt=prompt, tool_mode="native", extra=extra)
+
+
+def test_string_prompt_assembly_is_fully_attributed(tmp_path: Path):
+    nodes = tmp_path / "config" / "nodes"
+    nodes.mkdir(parents=True)
+    (nodes / "persona.example.md").write_text("PERSONA {{node_name}}", encoding="utf-8")
+    node = _node("Static {{include:persona.md}} tail\n# %%DYNAMIC%%\nBefore {{instruction}} after")
+    system_prompt = assemble_prompt(tmp_path, node, variables={"instruction": "hello"})
+
+    def static_section(_ctx):
+        return {"role": "system", "content": "STATIC SECTION"}
+
+    def dynamic_section(_ctx):
+        return "DYNAMIC SECTION"
+
+    dispose = [prompt_section_registry.register_section("test.static", static_section, scope="static"),
+               prompt_section_registry.register_section("test.dynamic", dynamic_section, scope="dynamic")]
+    try:
+        history = [{"role": "user", "content": "old", "id": "m1"},
+                   {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function",
+                                                                       "function": {"name": "x", "arguments": "{}"}}]},
+                   {"role": "tool", "content": "result", "tool_call_id": "c1"}]
+        messages, _block, _skipped = assemble_messages_with_injections(
+            workspace_root=tmp_path, system_prompt=system_prompt, history=history, instruction="hello",
+            section_context=PromptSectionContext(workspace_root=tmp_path, node=node, history=history, instruction="hello"),
+        )
+    finally:
+        for d in dispose:
+            d()
+
+    segments = _assert_covering(messages)
+    kinds = {s.kind for s in segments}
+    assert {"preset_entry", "fragment", "slot_section", "history", "turn_input", "dynamic_section",
+            "runtime", "separator"} <= kinds
+    fragment = next(s for s in segments if s.kind == "fragment")
+    assert fragment.ref["fragment"] == "persona.md" and fragment.ref["private"] is False
+    dynamic = next(m for m in messages if m.get("_dynamic"))
+    dyn_kinds = [s["kind"] for s in dynamic[SEGMENTS_KEY]]
+    cut = dyn_kinds.index("turn_input")
+    assert dyn_kinds[cut - 1] == "preset_entry" and dyn_kinds[cut + 1] == "preset_entry"
+    start, end = dynamic[SEGMENTS_KEY][cut]["range"]
+    assert dynamic["content"][start:end] == "hello"
+
+    body = build_llm_messages(messages, create_tool_formatter("native"))
+    assert all(SEGMENTS_KEY not in m for m in body)
+    assert SEGMENTS_KEY not in repr(body)
+
+
+def test_block_prompt_and_default_prompt_are_attributed(tmp_path: Path):
+    node = _node([{"role": "system", "content": "SYS {{instruction}}"}, {"role": "history"},
+                  {"role": "assistant", "content": "PREFILL"}])
+    system_prompt = assemble_prompt(tmp_path, node, variables={"instruction": "hi"})
+    messages, is_block, _ = assemble_messages_with_injections(
+        workspace_root=tmp_path, system_prompt=system_prompt, history=[], instruction="hi")
+    assert is_block
+    _assert_covering(messages)
+    assert [s["kind"] for s in messages[0][SEGMENTS_KEY]] == ["preset_entry", "turn_input"]
+    _assert_covering(assemble_prompt(tmp_path, _node("")))
+
+
+def test_draw_planner_messages_are_attributed():
+    from plugins.draw.planner.assembly import build_planner_messages
+
+    texts = {"opening": "OPEN", "frame": "FRAME", "content": "CONTENT", "guide": "GUIDE", "rules": "RULES", "limits": "LIM"}
+    for protocol in (None, "TOOLS TEXT"):
+        messages = build_planner_messages(None, texts, tool_protocol_text=protocol)
+        segments = _assert_covering(messages)
+        assert any(s.kind == "fragment" and s.ref["fragment"] == "draw.opening" for s in segments)
+        assert any(s.kind == "slot_section" and s.ref["section"] == "draw.stage.approval" for s in segments)
+        assert any(s.ref.get("section") == "draw.tool_protocol" for s in segments) is bool(protocol)
+
+
+def test_workspace_context_section_dedups_by_binding(tmp_path: Path):
+    from engine.builtin.workspace_context import SECTION_NAME, render_workspace_context
+
+    (tmp_path / "a.txt").write_text("x", encoding="utf-8")
+    node = SimpleNamespace(extra={"workspace_context": True})
+    ctx = PromptSectionContext(workspace_root=tmp_path, node=node, workspace=tmp_path, workspace_name="w")
+    first = render_workspace_context(ctx)
+    assert "a.txt" in first["content"]
+    injected = {"role": "user", "content": first["content"], "_dynamic": True,
+                "_meta": {"injected_hashes": first["_injected_hashes"]}}
+    ctx.history = [injected]
+    assert render_workspace_context(ctx) is None
+    ctx.workspace_name = "other"
+    assert render_workspace_context(ctx)["_injected_hashes"].keys() == {SECTION_NAME}

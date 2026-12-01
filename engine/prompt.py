@@ -15,6 +15,7 @@ from typing import Any, Callable
 from clonoth_runtime import example_template_path, local_or_template
 
 from .node import Node
+from .prompt_segments import SegmentedText
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,7 @@ DEFAULT_PROMPT = "你是一个 AI 节点。请根据指令完成处理。\n"
 
 INCLUDE_RE = re.compile(r'\{\{include:([^}]+)\}\}')
 INCLUDE_MAX_DEPTH = 3
+INSTRUCTION_VAR = "{{instruction}}"
 
 
 @dataclass(frozen=True)
@@ -76,6 +78,26 @@ def _log_include(res: IncludeResolution) -> None:
         logger.warning("{{include:%s}} 的本地文件 %s 不存在，改用模板 %s", res.name, res.requested, res.path)
 
 
+def _include_text(name: str, nodes_dir: Path, on_resolve: Callable[[IncludeResolution], None],
+                  depth: int) -> tuple[IncludeResolution, str]:
+    """解析一条 include 并读取、递归展开其内容；无法解析时文本为空。"""
+    if depth > INCLUDE_MAX_DEPTH:
+        res = IncludeResolution(name, nodes_dir / name, None, f"嵌套超过 {INCLUDE_MAX_DEPTH} 层（可能循环引用）")
+    else:
+        res = resolve_include(nodes_dir, name)
+    content = ""
+    if res.path is not None:
+        try:
+            content = res.path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            res = IncludeResolution(name, res.requested, None, f"读取 {res.path} 失败：{exc}")
+    on_resolve(res)
+    if res.path is None:
+        return res, ""
+    # 递归展开被包含文件中的 include
+    return res, expand_includes(content, nodes_dir, on_resolve=on_resolve, _depth=depth + 1)
+
+
 def expand_includes(
     text: str,
     nodes_dir: Path,
@@ -94,23 +116,72 @@ def expand_includes(
         name = m.group(1).strip()
         if not name:
             return m.group(0)
-        if _depth > INCLUDE_MAX_DEPTH:
-            res = IncludeResolution(name, nodes_dir / name, None, f"嵌套超过 {INCLUDE_MAX_DEPTH} 层（可能循环引用）")
-        else:
-            res = resolve_include(nodes_dir, name)
-        content = ""
-        if res.path is not None:
-            try:
-                content = res.path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError) as exc:
-                res = IncludeResolution(name, res.requested, None, f"读取 {res.path} 失败：{exc}")
-        on_resolve(res)
-        if res.path is None:
-            return ""
-        # 递归展开被包含文件中的 include
-        return expand_includes(content, nodes_dir, on_resolve=on_resolve, _depth=_depth + 1)
+        return _include_text(name, nodes_dir, on_resolve, _depth)[1]
 
     return INCLUDE_RE.sub(_repl, text)
+
+
+def _template_pieces(text: str, nodes_dir: Path, *, label: str, owner: str, ref: dict[str, Any]) -> SegmentedText:
+    """模板按来源切片：字面文字是 preset_entry，每条 include 是一整段 fragment（嵌套 include 并入其中）。"""
+    out = SegmentedText()
+    pos = 0
+    for m in INCLUDE_RE.finditer(text):
+        out.add("preset_entry", text[pos:m.start()], label=label, owner=owner, ref=ref)
+        pos = m.end()
+        name = m.group(1).strip()
+        if not name:
+            out.add("preset_entry", m.group(0), label=label, owner=owner, ref=ref)
+            continue
+        res, body = _include_text(name, nodes_dir, _log_include, 0)
+        out.add("fragment", body, label=name, owner=owner,
+                ref={"fragment": name, "file": str(res.path or res.requested), "private": not res.from_template})
+    out.add("preset_entry", text[pos:], label=label, owner=owner, ref=ref)
+    return out
+
+
+def _map_pieces(src: SegmentedText, fn: Callable[[str], str]) -> SegmentedText:
+    out = SegmentedText(scope=src.scope)
+    for p in src.pieces:
+        out.add(p.kind, fn(p.text), label=p.label, owner=p.owner, ref=p.ref)
+    return out
+
+
+def _render_pieces(src: SegmentedText, variables: dict[str, str], *, scope: str) -> SegmentedText:
+    """逐片替换变量；``{{instruction}}`` 把所在片切成「前文 / turn_input / 后文」三段（变量存在时）。"""
+    out = SegmentedText(scope=scope)
+    instruction = variables.get("instruction")
+    for p in src.pieces:
+        chunks = p.text.split(INSTRUCTION_VAR) if instruction is not None else [p.text]
+        for i, chunk in enumerate(chunks):
+            if i:
+                out.add("turn_input", instruction, label="本轮输入", owner=p.owner, ref={})
+            out.add(p.kind, _render_variables(chunk, variables), label=p.label, owner=p.owner, ref=p.ref)
+    return out
+
+
+def _split_marker(src: SegmentedText, marker: str) -> tuple[SegmentedText, SegmentedText] | None:
+    for i, p in enumerate(src.pieces):
+        at = p.text.find(marker)
+        if at < 0:
+            continue
+        before = SegmentedText(pieces=list(src.pieces[:i]))
+        before.add(p.kind, p.text[:at], label=p.label, owner=p.owner, ref=p.ref)
+        after = SegmentedText()
+        after.add(p.kind, p.text[at + len(marker):], label=p.label, owner=p.owner, ref=p.ref)
+        for q in src.pieces[i + 1:]:
+            after.add(q.kind, q.text, label=q.label, owner=q.owner, ref=q.ref)
+        return before, after
+    return None
+
+
+def _decode_escapes(text: str) -> str:
+    return text.encode('raw_unicode_escape').decode('unicode_escape')
+
+
+def _default_prompt(node: Node) -> list[dict[str, Any]]:
+    msg = SegmentedText()
+    msg.add("preset_entry", DEFAULT_PROMPT, label="默认提示词", owner=node.id, ref={"preset": node.id, "entry_id": "default"})
+    return [msg.message("system")]
 
 
 def _render_variables(text: str, variables: dict[str, str]) -> str:
@@ -152,13 +223,13 @@ def _assemble_block_prompt(
 
     Each block: {role, content?, depth?}
     Special role "history" marks the conversation history insertion point.
-    Returns processed block list for ai_step to consume.
+    Returns processed block list for ai_step to consume; each block carries ``_segments``.
     """
     nodes_dir = workspace_root / "config" / "nodes"
     merged = _build_variables(workspace_root, node, variables)
 
     result: list[dict[str, Any]] = []
-    for block in blocks:
+    for index, block in enumerate(blocks):
         if not isinstance(block, dict):
             continue
 
@@ -180,10 +251,9 @@ def _assemble_block_prompt(
             continue
 
         # Expand includes and render variables
-        content = expand_includes(content, nodes_dir)
-        content = _render_variables(content, merged)
-
-        entry: dict[str, Any] = {"role": role, "content": content}
+        pieces = _template_pieces(content, nodes_dir, label=node.name or node.id, owner=node.id,
+                                  ref={"preset": node.id, "entry_id": f"block:{index}"})
+        entry = _render_pieces(pieces, merged, scope="static").message(role)
 
         # Optional depth (parsed for forward-compat; used by ai_step)
         raw_depth = block.get("depth")
@@ -199,7 +269,7 @@ def _assemble_block_prompt(
     if not any(isinstance(b, dict) and b.get("role") == "history" for b in result):
         result.append({"role": "history"})
 
-    return result if result else [{"role": "system", "content": DEFAULT_PROMPT}]
+    return result if result else _default_prompt(node)
 
 
 def assemble_prompt(
@@ -208,7 +278,7 @@ def assemble_prompt(
     *,
     variables: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
-    """渲染节点的 prompt 模板，返回消息列表。
+    """渲染节点的 prompt 模板，返回消息列表（每条带 ``_segments``，见 engine/prompt_segments.py）。
 
     字符串模式（prompt 为 str）：
       返回 list[{"role": "system", "content": str}]（1-2 条）。
@@ -227,10 +297,11 @@ def assemble_prompt(
     # String mode (existing behavior)
     raw_str = raw.strip() if raw else ""
     if not raw_str:
-        return [{"role": "system", "content": DEFAULT_PROMPT}]
+        return _default_prompt(node)
 
     nodes_dir = workspace_root / "config" / "nodes"
-    expanded = expand_includes(raw_str, nodes_dir)
+    pieces = _template_pieces(raw_str, nodes_dir, label=node.name or node.id, owner=node.id,
+                              ref={"preset": node.id, "entry_id": "prompt"})
 
     # [2026-09-14] Why: 转义解码原先在变量替换之后执行，dispatch 指令作为
     # {{instruction}} 注入模板后一同被 unicode_escape 解码，指令含字面反斜杠
@@ -238,27 +309,29 @@ def assemble_prompt(
     # 崩掉整个引擎步骤。How: 把转义解码提前到变量替换之前，模板作者的转义
     # 仍然生效，变量值作为字面数据不再参与解码；模板自身含非法转义时保留
     # 原样而不是崩溃。Purpose: 模板能力不变，动态内容不再引爆渲染。
+    # 是否解码按整份模板判定，再逐片解码（片边界只在 include 指令处，不会切开转义序列）。
     try:
-        expanded = expanded.encode('raw_unicode_escape').decode('unicode_escape')
+        _decode_escapes(pieces.text)
+        pieces = _map_pieces(pieces, _decode_escapes)
     except UnicodeDecodeError:
         pass
 
     merged = _build_variables(workspace_root, node, variables)
 
     # 拆分静态/动态段
-    marker = "# %%DYNAMIC%%"
-    if marker in expanded:
-        raw_static, raw_dynamic = expanded.split(marker, 1)
+    split = _split_marker(pieces, "# %%DYNAMIC%%")
+    if split is not None:
+        raw_static, raw_dynamic = split
         static_variables = _build_variables(workspace_root, node, None)
         static_variables.pop("now")
-        static_part = _render_variables(raw_static, static_variables).strip()
-        dynamic_part = _render_variables(raw_dynamic, merged).strip()
+        static_part = _render_pieces(raw_static, static_variables, scope="static").strip()
+        dynamic_part = _render_pieces(raw_dynamic, merged, scope="dynamic").strip()
         msgs: list[dict[str, Any]] = []
-        if static_part:
-            msgs.append({"role": "system", "content": static_part})
-        if dynamic_part:
-            msgs.append({"role": "system", "content": dynamic_part})
-        return msgs if msgs else [{"role": "system", "content": ""}]
+        if static_part.text:
+            msgs.append(static_part.message("system"))
+        if dynamic_part.text:
+            msgs.append(dynamic_part.message("system"))
+        return msgs if msgs else [SegmentedText().message("system")]
 
     # 没有标记，整体作为一条 system 消息
-    return [{"role": "system", "content": _render_variables(expanded, merged)}]
+    return [_render_pieces(pieces, merged, scope="static").message("system")]

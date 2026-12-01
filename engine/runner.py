@@ -344,8 +344,6 @@ def _message_to_history_dict(msg: Message, *, current_task_id: str = "") -> dict
         d["message_type"] = MessageType.DYNAMIC_CONTEXT
         _meta["_dynamic"] = True
         _meta["message_type"] = MessageType.DYNAMIC_CONTEXT
-        if _meta.get("_workspace_context"):
-            d["_workspace_context"] = True
     if _meta:
         d["_meta"] = _meta
     if msg.tool_calls:

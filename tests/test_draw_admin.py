@@ -132,14 +132,15 @@ def test_layout_fields_and_preview(tmp_path: Path):
     admin.update_settings(root, {"planner": {"field_descriptions": {"tool": "自定义说明"}}})
     assert admin.get_field_descriptions(root)["fields"][0]["description"] == "自定义说明"
 
-    chain = admin.preview_chain(root)
+    preview = admin.preview(root)
+    chain = preview["chain"]
     roles = [m["role"] for m in chain]
     assert roles[0] == "system" and roles[-1] == "tools"
     joined = "\n".join(s["content"] for m in chain for s in m.get("sections", []))
     assert "EX-OPENING" in joined and "EX-RULES" in joined and "{{drawRequest}}" in joined
     assert chain[-1]["tool"]["function"]["name"] == "submit_scene_plan"
     # 预览可用未保存的文本覆盖
-    chain2 = admin.preview_chain(root, texts_override={"opening": "DRAFT"})
+    chain2 = admin.preview(root, texts_override={"opening": "DRAFT"})["chain"]
     assert "DRAFT" in chain2[0]["sections"][0]["content"]
 
 

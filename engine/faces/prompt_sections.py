@@ -52,7 +52,18 @@ class PromptSectionContext:
     # declarative surface self-contained.
     runtime_cfg: dict[str, Any] = field(default_factory=dict)
     workspace_name: str = ""
+    # 会话绑定的工作目录（RunContext.workspace）；None = 未绑定，工具回落到 workspace_root。
+    workspace: Path | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+
+
+def _slot_segment(message: dict[str, Any], name: str, hashes: Any, scope: str) -> dict[str, Any]:
+    from engine.prompt_segments import whole
+
+    ref: dict[str, Any] = {"section": name}
+    if isinstance(hashes, dict) and hashes:
+        ref["item"] = next(iter(hashes))
+    return whole(message, "slot_section", label=name, owner=name, ref=ref, scope=scope)
 
 
 @dataclass
@@ -155,19 +166,19 @@ class PromptSectionRegistry:
         message-boundary use cases.
         """
         messages: list[dict[str, Any]] = []
-        for item in self._render_items(scope, ctx):
+        for name, item in self._render_named_items(scope, ctx):
             if isinstance(item, dict):
                 if str(item.get("content") or "").strip():
                     msg = dict(item)
                     msg["_section"] = True
-                    messages.append(msg)
+                    messages.append(_slot_segment(msg, name, item.get("_injected_hashes"), scope))
             elif isinstance(item, str) and item.strip():
-                messages.append({"role": "user", "content": item.strip(), "_section": True})
+                messages.append(_slot_segment({"role": "user", "content": item.strip(), "_section": True}, name, None, scope))
         return messages
 
-    def render_dynamic_entries(self, ctx: PromptSectionContext) -> list[tuple[str, dict[str, str]]]:
-        """Render dynamic units with stable section or provider-supplied keys."""
-        entries: list[tuple[str, dict[str, str]]] = []
+    def render_dynamic_entries(self, ctx: PromptSectionContext) -> list[tuple[str, str, dict[str, str]]]:
+        """Render dynamic units as (section name, text, hashes) with stable section or provider-supplied keys."""
+        entries: list[tuple[str, str, dict[str, str]]] = []
         counts: dict[str, int] = {}
         for name, item in self._render_named_items("dynamic", ctx):
             if isinstance(item, dict):
@@ -184,7 +195,7 @@ class PromptSectionRegistry:
                 counts[name] = idx + 1
                 key = f"section:{name}" if idx == 0 else f"section:{name}#{idx}"
                 hashes = {key: content_sha1(text)}
-            entries.append((text, hashes))
+            entries.append((name, text, hashes))
         return entries
 
     def _render_items(self, scope: str, ctx: PromptSectionContext) -> list[Any]:

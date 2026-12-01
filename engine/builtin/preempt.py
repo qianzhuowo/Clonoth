@@ -9,6 +9,7 @@ from engine.attachments import build_multimodal_content
 from .result import hook_result
 from engine.inference.message_assembly import rebuild_dynamic_context
 from engine.protocol import ACTION_CANCELLED, ACTION_PREEMPTED, TaskAction
+from engine.prompt_segments import whole
 
 
 # Why: the built-in loader discovers handlers from per-file metadata.
@@ -265,7 +266,7 @@ async def _inject_preempt_message(ctx: Any, ls: Any) -> None:
         _in_mem_meta["source_task_id"] = _cur_tid
     if new_attachments:
         _in_mem_meta["attachments"] = list(new_attachments)
-        ls.messages.append({
+        ls.messages.append(whole({
             "role": "user",
             "content": build_multimodal_content(
                 new_instruction,
@@ -274,14 +275,14 @@ async def _inject_preempt_message(ctx: Any, ls: Any) -> None:
             ),
             "message_type": "user_input",
             "_meta": _in_mem_meta,
-        })
+        }, "turn_input", label="插话输入", owner="preempt", ref={"attachment": True}))
     else:
-        ls.messages.append({
+        ls.messages.append(whole({
             "role": "user",
             "content": new_instruction,
             "message_type": "user_input",
             "_meta": _in_mem_meta,
-        })
+        }, "turn_input", label="插话输入", owner="preempt"))
 
     # [Fork/Merge 2026-05-12] Persist the injected preempt user message to ConversationStore.
     # Why: before this hook was extracted, preempt injection only mutated the in-memory prompt,
@@ -347,6 +348,7 @@ async def _inject_preempt_message(ctx: Any, ls: Any) -> None:
         session_id=ls.rctx.session_id or "",
         workspace_name=ls.rctx.workspace_name or "",
         task_context=ls.rctx.task_context,
+        workspace=ls.rctx.workspace,
     )
 
     # [2026-09-13] 携带实际消费内容：注入到清空之间并发追加的消息不会被误删。

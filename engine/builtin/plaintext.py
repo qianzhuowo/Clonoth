@@ -11,6 +11,7 @@ from .result import hook_result
 from engine.inference.loop_state import _persist_ctx, _short
 from engine.inference.message_model import MessageMeta, set_message_meta
 from engine.protocol import ACTION_FAIL, ACTION_FINISH, ACTION_PREEMPTED, TaskAction
+from engine.prompt_segments import whole
 
 
 # Why: the built-in loader discovers handlers from per-file metadata.
@@ -81,11 +82,11 @@ class PlaintextRetryHandler:
         ls.plaintext_retry_count += 1
         if ls.plaintext_retry_count <= ls.plaintext_retry_max:
             retry_hint = ls.formatter.build_retry_hint()
-            ls.messages.append({
+            ls.messages.append(whole({
                 "role": "user",
                 "content": retry_hint,
                 "_retry_hint": True,
-            })
+            }, "runtime", label="纯文本重试提示", owner="plaintext", ref={"owner": "plaintext"}))
             ls.use_stream = ls.streaming
             return hook_result(modified=True)
 

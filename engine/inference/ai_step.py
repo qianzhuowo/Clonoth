@@ -26,6 +26,7 @@ from .async_tools import _execute_registry_tool_with_span, _snapshot_tool_contex
 
 from ..context_store import load_context_snapshot
 from ..attachments import build_multimodal_content
+from ..prompt_segments import whole
 # Phase 1 (Session Conversation Store): 导入 Message 模型用于影子写入。
 # ai_step 在每次 append assistant/tool_result 消息后，best-effort 写入 ConversationStore。
 from ..conversation_store import Message, MessageType, is_dynamic_context
@@ -1215,16 +1216,17 @@ async def run_ai_node(
             f"Task Instruction:\n{instruction}"
         )
         if attachments:
-            messages.append({"role": "user", "content": build_multimodal_content(_worker_task_prompt, attachments, workspace_root=rctx.workspace_root)})
+            messages.append(whole({"role": "user", "content": build_multimodal_content(_worker_task_prompt, attachments, workspace_root=rctx.workspace_root)},
+                                  "turn_input", label="子任务指令", owner="cache_warm_fork", ref={"attachment": True}))
         else:
-            messages.append({"role": "user", "content": _worker_task_prompt})
+            messages.append(whole({"role": "user", "content": _worker_task_prompt}, "turn_input", label="子任务指令", owner="cache_warm_fork"))
         if isinstance(_fork_snap_data.get("openai_tools"), list):
             _cache_warm_fork_tools = list(_fork_snap_data["openai_tools"])
     elif snapshot and isinstance(snapshot.get("messages"), list):
         messages = list(snapshot.get("messages") or [])
         step_count = int(snapshot.get("step_count") or 0)
     else:
-        messages, _is_block_mode, system_prompt = assemble_initial_messages(
+        _assembly = assemble_initial_messages(
             workspace_root=rctx.workspace_root,
             runtime_cfg=runtime_cfg,
             node=node,
@@ -1234,7 +1236,9 @@ async def run_ai_node(
             session_id=rctx.session_id,
             attachments=attachments,
             workspace_name=rctx.workspace_name,
+            workspace=rctx.workspace,
         )
+        messages, _is_block_mode, system_prompt = _assembly.messages, _assembly.is_block_mode, _assembly.system_prompt
         if resume_data and not instruction:
             messages = [message for message in messages if not (is_dynamic_context(message) and not message.get("id") and not message.get("_persisted_dynamic"))]
         _assembled_fresh = True
@@ -1332,7 +1336,7 @@ async def run_ai_node(
                 ls.messages, workspace_root=rctx.workspace_root, node=node, runtime_cfg=runtime_cfg,
                 instruction=rctx.user_text or instruction, is_block_mode=_is_block_mode,
                 system_prompt=system_prompt, session_id=rctx.session_id,
-                workspace_name=rctx.workspace_name, task_context=rctx.task_context,
+                workspace_name=rctx.workspace_name, task_context=rctx.task_context, workspace=rctx.workspace,
             )
 
     _persist_dynamic_messages(ls)

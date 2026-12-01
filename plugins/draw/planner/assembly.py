@@ -13,9 +13,13 @@ from typing import Any, Mapping
 
 from .handoff import SCENE_PLANNER_ACTION, build_exchange, render_message
 from .layout import BUILTIN_BY_ID, is_builtin_id, project_layout
+from engine.prompt_segments import SEGMENTS_KEY, SegmentedText, whole
 
 SEPARATOR = "\n\n"
 TOOL_PROTOCOL_MARKER = "\u2063CLONOTH_DRAW_TOOL_PROTOCOL\u2063"
+LAYOUT_PRESET = "draw.planner_layout"
+# 内置块中用户可编辑的文本（面板模板页）是 fragment；其余由配置/协议生成，是 slot_section。
+FRAGMENT_BLOCKS = frozenset({"opening", "content", "guide", "rules"})
 
 
 def _remove_marker(text: Any) -> str:
@@ -31,8 +35,22 @@ def _block_text(block: Mapping[str, Any], builtin_texts: Mapping[str, Any]) -> s
     return _remove_marker(block.get("content")).strip()
 
 
+def _block_source(block: Mapping[str, Any]) -> tuple[str, str, dict[str, Any]]:
+    bid = str(block.get("id"))
+    if not is_builtin_id(bid):
+        return "preset_entry", str(block.get("name") or bid), {"preset": LAYOUT_PRESET, "entry_id": bid}
+    label = BUILTIN_BY_ID[bid].label
+    if bid in FRAGMENT_BLOCKS:
+        return "fragment", label, {"fragment": f"draw.{bid}"}
+    if bid == "tools":
+        return "slot_section", label, {"section": "draw.tool_protocol"}
+    return "slot_section", label, {"section": f"draw.{bid}"}
+
+
 def plan_messages(layout: Any, builtin_texts: Mapping[str, Any] | None) -> list[dict[str, Any]]:
-    """返回模板项列表：{role, template, blockIds, tool_calls?, tool_call_id?, approved?, stageId?}。"""
+    """返回模板项列表：{role, template, blockIds, pieces?, tool_calls?, tool_call_id?, approved?, stageId?}。
+
+    pieces（SegmentedText）按来源记录块拼成的模板，render_messages 据此产出 content 与 _segments。"""
     texts: Mapping[str, Any] = builtin_texts if isinstance(builtin_texts, Mapping) else {}
     templates: list[dict[str, Any]] = []
 
@@ -42,12 +60,17 @@ def plan_messages(layout: Any, builtin_texts: Mapping[str, Any] | None) -> list[
         if not template or (not builtin and block.get("enabled") is False):
             return
         role = BUILTIN_BY_ID[block["id"]].role if builtin else block.get("role", "user")
+        kind, label, ref = _block_source(block)
         last = templates[-1] if templates else None
         if last is not None and last["role"] == role and last["blockIds"] and not last.get("tool_calls"):
             last["template"] += SEPARATOR + template
             last["blockIds"].append(block["id"])
+            last["pieces"].add("separator", SEPARATOR)
+            last["pieces"].add(kind, template, label=label, owner="draw", ref=ref)
         else:
-            templates.append({"role": role, "template": template, "blockIds": [block["id"]]})
+            pieces = SegmentedText()
+            pieces.add(kind, template, label=label, owner="draw", ref=ref)
+            templates.append({"role": role, "template": template, "blockIds": [block["id"]], "pieces": pieces})
 
     stages = project_layout(layout)
     for stage in stages:
@@ -76,22 +99,44 @@ def plan_messages(layout: Any, builtin_texts: Mapping[str, Any] | None) -> list[
     return templates
 
 
-def _strip_marker_from_text(text: str, tool_protocol_text: str | None) -> str:
-    if tool_protocol_text:
-        return text.replace(TOOL_PROTOCOL_MARKER, tool_protocol_text)
-    parts = [p.strip() for p in text.split(TOOL_PROTOCOL_MARKER)]
-    return SEPARATOR.join(p for p in parts if p)
+def _resolve_protocol(pieces: SegmentedText, tool_protocol_text: str | None) -> SegmentedText:
+    """tools 标记：文本协议时替换成工具说明；原生协议时连同它与相邻块之间的分隔一起删掉。"""
+    kept: list[tuple[str, str, str, dict[str, Any]]] = []
+    for p in pieces.pieces:
+        if p.text == TOOL_PROTOCOL_MARKER:
+            if tool_protocol_text:
+                kept.append((p.kind, tool_protocol_text, p.label, p.ref))
+            continue
+        if p.kind == "separator" and (not kept or kept[-1][0] == "separator"):
+            continue
+        kept.append((p.kind, p.text, p.label, p.ref))
+    while kept and kept[-1][0] == "separator":
+        kept.pop()
+    out = SegmentedText()
+    for kind, text, label, ref in kept:
+        out.add(kind, text, label=label, owner="" if kind == "separator" else "draw", ref=ref)
+    return out
 
 
 def render_messages(templates: list[dict[str, Any]], *, tool_protocol_text: str | None = None) -> list[dict[str, Any]]:
-    """模板 → 实际消息。tool_protocol_text 为空（原生协议）时 tools 标记整段删除；
+    """模板 → 实际消息（带 _segments）。tool_protocol_text 为空（原生协议）时 tools 标记整段删除；
     文本协议时替换成工具说明。非 tool 角色且内容为空的消息被丢弃。"""
     messages: list[dict[str, Any]] = []
     for item in templates:
-        content = _strip_marker_from_text(str(item.get("template") or ""), tool_protocol_text)
+        pieces = item.get("pieces")
+        body = _resolve_protocol(pieces, tool_protocol_text) if pieces is not None else None
+        content = body.text if body is not None else str(item.get("template") or "")
         if item["role"] != "tool" and not content.strip() and not item.get("tool_calls"):
             continue
-        messages.append(render_message(item, content))
+        message = render_message(item, content)
+        if body is not None and message["content"] == content:
+            message[SEGMENTS_KEY] = body.segments(item["role"])
+        else:
+            # 预置交换（调用 + JSON 包装的返回）与 REQUIRED ACTION 是协议文本，按阶段整条登记。
+            stage = item.get("stageId") or "action"
+            whole(message, "slot_section", label=f"阶段 {stage}", owner="draw",
+                  ref={"section": f"draw.stage.{stage}", "blocks": list(item.get("blockIds") or [])}, scope="static")
+        messages.append(message)
     return messages
 
 

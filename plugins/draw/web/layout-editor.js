@@ -12,7 +12,8 @@
  *   - 固定消息原文与内置块预览不在前端写死，取自后端 POST /preview 的组装结果；
  *   - 内置块的就地编辑表单由本文件创建（原版由宿主页面提供），读写经 options.prompts。
  *
- * 用法：window.DrawLayoutEditor.mount(container, { api, say, confirm?, prompts?, onChange?, collapseId? })
+ * 用法：window.DrawLayoutEditor.configure(contract) 后 mount(container, { api, say, confirm?, prompts?, onChange?, collapseId? })
+ *   contract                   GET /layout 返回的 contract（planner/layout.py layout_contract）
  *   api(path, body)            面板的请求函数；只用来调 '/preview'
  *   say(text, kind)            面板的提示条；只用来报错
  *   prompts.get(key)           → { content, default, is_default } | undefined（同步，已保存的值）
@@ -23,33 +24,36 @@
 'use strict';
 
 /* ════════════════════════════ 一、布局契约 ════════════════════════════ */
+// 阶段、内置块、自定义消息角色只在后端 plugins/draw/planner/layout.py 定义（GET /layout 的 contract），
+// 宿主挂载前调用 configure(contract)。原始布局的修复（非法 id / 角色 / 字段类型、缺失或重复的内置块）也只在后端做：
+// 编辑器只接收后端规范化过的布局，自己的编辑操作只维护“阶段次序”这一条不变式。
 
-const LAYOUT_VERSION = 2;
+let LAYOUT_VERSION = 0;
 // “提交确认”不是布局里的块，编辑器用这个 id 当它的位置标记；排在它后面的自定义消息存成 afterApproval: true。
-const APPROVAL_MARKER_ID = 'approval';
+let APPROVAL_MARKER_ID = '';
+let BUILTIN_BLOCKS = Object.freeze([]);
+let STAGES = Object.freeze([]);
+let BUILTIN_BLOCK_IDS = Object.freeze([]);
+let CUSTOM_BLOCK_ROLES = Object.freeze([]);
+let STAGE_BY_BLOCK = new Map();
+let BUILTIN_BY_ID = new Map();
 
-const BUILTIN_BLOCKS = Object.freeze([
-  Object.freeze({ id: 'opening', label: '开场与视角', role: 'system' }),
-  Object.freeze({ id: 'frame', label: '材料说明与输出去向', role: 'system' }),
-  Object.freeze({ id: 'tools', label: '可用工具', role: 'system' }),
-  Object.freeze({ id: 'content', label: '角色与绘图请求', role: 'tool', required: true }),
-  Object.freeze({ id: 'guide', label: 'TAG指南', role: 'tool' }),
-  Object.freeze({ id: 'rules', label: '场景规则', role: 'tool' }),
-  Object.freeze({ id: 'limits', label: '数量约束', role: 'tool', required: true }),
-]);
-const STAGES = Object.freeze([
-  Object.freeze({ id: 'setup', label: '角色与工具', blockIds: Object.freeze(['opening', 'frame', 'tools']) }),
-  Object.freeze({ id: 'materials', label: '知识材料', blockIds: Object.freeze(['content']) }),
-  Object.freeze({ id: 'guide', label: '绘图规范', blockIds: Object.freeze(['guide', 'rules', 'limits']) }),
-]);
-const BUILTIN_BLOCK_IDS = Object.freeze(STAGES.flatMap(stage => stage.blockIds));
-const CUSTOM_BLOCK_ROLES = Object.freeze(['system', 'user', 'assistant']);
+function configure(contract) {
+  if (!contract || !Array.isArray(contract.stages) || !Array.isArray(contract.builtins) || !Array.isArray(contract.customRoles)) {
+    throw new TypeError('缺少布局契约（GET /layout 的 contract）');
+  }
+  LAYOUT_VERSION = contract.version;
+  APPROVAL_MARKER_ID = String(contract.approvalMarkerId);
+  CUSTOM_BLOCK_ROLES = Object.freeze([...contract.customRoles]);
+  BUILTIN_BLOCKS = Object.freeze(contract.builtins.map(block => Object.freeze({ ...block })));
+  STAGES = Object.freeze(contract.stages.map(stage => Object.freeze({ id: stage.id, label: stage.label, blockIds: Object.freeze([...stage.blockIds]) })));
+  BUILTIN_BLOCK_IDS = Object.freeze(STAGES.flatMap(stage => stage.blockIds));
+  STAGE_BY_BLOCK = new Map(STAGES.flatMap((stage, index) => stage.blockIds.map(id => [id, index])));
+  BUILTIN_BY_ID = new Map(BUILTIN_BLOCKS.map(block => [block.id, block]));
+}
+
 const PREBUILT_MESSAGE_LABELS = Object.freeze({ call: '预构建调用', result: '预构建返回' });
-
-const STAGE_BY_BLOCK = new Map(STAGES.flatMap((stage, index) => stage.blockIds.map(id => [id, index])));
-const BUILTIN_BY_ID = new Map(BUILTIN_BLOCKS.map(block => [block.id, block]));
 const CUSTOM_LABEL_FALLBACK = '自定义消息';
-const CUSTOM_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const CUSTOM_ID_PREFIX = 'msg-';
 const CUSTOM_ID_DIGITS = 6;
 const CUSTOM_ID_SPACE = 36 ** CUSTOM_ID_DIGITS;
@@ -81,34 +85,7 @@ function pickFreeId(used, random) {
   }
 }
 
-// 规范化时的兜底 id：十进制计数器，与 layout.py 的 _next_free_id 一致（同一输入两边得到同一结果）。
-function nextFallbackId(used, counter) {
-  for (;;) {
-    counter.n += 1;
-    const id = CUSTOM_ID_PREFIX + String(counter.n).padStart(CUSTOM_ID_DIGITS, '0');
-    if (!used.has(id)) { used.add(id); return id; }
-  }
-}
-
-// enabled 不是布尔值时按 Python 的真值规则折算（与 layout.py 的 bool(enabled) 一致）。
-function coerceEnabled(value) {
-  if (value === undefined) return true;
-  if (typeof value === 'boolean') return value;
-  if (value === null) return false;
-  if (typeof value === 'number') return value !== 0;
-  if (typeof value === 'string') return value.length > 0;
-  if (Array.isArray(value)) return value.length > 0;
-  if (typeof value === 'object') return Object.keys(value).length > 0;
-  return Boolean(value);
-}
-
-// 非字符串字段的宽松转字符串：对象 / 数组宁可当空串。
-function coerceText(value) {
-  if (typeof value === 'string') return { text: value, coerced: false };
-  if (value === undefined || value === null) return { text: '', coerced: false };
-  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return { text: String(value), coerced: true };
-  return { text: '', coerced: true };
-}
+const textOf = value => (typeof value === 'string' ? value : '');
 
 // 内置块归位；自定义消息按最近经过的阶段安置（最前 / 各阶段之后 / 提交确认之后）。
 function fixStageOrder(blocks) {
@@ -136,109 +113,28 @@ function createCustomBlock({ role = 'user', name = '', content = '', enabled = t
   return {
     id: pickFreeId(toIdSet(existingIds), random),
     role: CUSTOM_BLOCK_ROLES.includes(role) ? role : 'user',
-    name: coerceText(name).text.trim(),
-    content: coerceText(content).text,
+    name: textOf(name).trim(),
+    content: textOf(content),
     enabled: enabled !== false,
     ...(afterApproval === true ? { afterApproval: true } : {}),
   };
 }
 
-// trimName=false 仅供编辑类纯操作使用：用户边打字边调用时不能把刚输入的空格吃掉。
-function normalizeCore(raw, { trimName = true } = {}) {
-  if (raw === undefined || raw === null) return { layout: createDefaultLayout(), repaired: false, notes: [] };
-  const notes = [];
-  let rawBlocks = [];
-  if (Array.isArray(raw)) {
-    notes.push('根节点是数组，已按块列表处理');
-    rawBlocks = raw;
-  } else if (typeof raw === 'object') {
-    if (raw.version !== undefined) {
-      if (typeof raw.version === 'number' && raw.version > LAYOUT_VERSION) notes.push(`布局版本 ${raw.version} 高于当前支持的 ${LAYOUT_VERSION}，已尽力按已知字段读取`);
-      else if (raw.version !== 1 && raw.version !== LAYOUT_VERSION) notes.push('布局版本无效，已按当前版本处理');
-    }
-    if (Array.isArray(raw.blocks)) rawBlocks = raw.blocks;
-    else if (raw.blocks !== undefined) notes.push('blocks 不是数组，已忽略');
-  } else {
-    return { layout: createDefaultLayout(), repaired: true, notes: ['布局格式无效，已恢复默认布局'] };
-  }
-
-  // 第一遍：分拣内置 / 自定义，内置只留首次出现；id 缺失 / 非法 / 重复时按出现顺序用计数器兜底。
-  // 顺序与取号方式都和 layout.py 的 normalize_layout 一致，前端草稿和后端落盘的结果才对得上。
-  const used = new Set([...BUILTIN_BLOCK_IDS, APPROVAL_MARKER_ID]);
-  const counter = { n: 0 };
-  const seenBuiltin = new Set();
-  const slots = [];
-  let droppedEntries = 0;
-  let duplicateBuiltins = 0;
-  let regeneratedIds = 0;
-  for (const entry of rawBlocks) {
-    if (!isRecord(entry)) { droppedEntries += 1; continue; }
-    const id = entry.id;
-    if (isBuiltinId(id)) {
-      if (seenBuiltin.has(id)) duplicateBuiltins += 1;
-      else { seenBuiltin.add(id); slots.push({ builtin: id }); }
-      continue;
-    }
-    const idOk = typeof id === 'string' && CUSTOM_ID_PATTERN.test(id) && !used.has(id);
-    if (idOk) used.add(id);
-    else regeneratedIds += 1;
-    slots.push({ entry, id: idOk ? id : nextFallbackId(used, counter) });
-  }
-
-  // 第二遍：生成自定义块。
-  const blocks = [];
-  let invalidRoles = 0;
-  let coercedFields = 0;
-  for (const slot of slots) {
-    if (slot.builtin) { blocks.push({ id: slot.builtin }); continue; }
-    const { entry } = slot;
-    const id = slot.id;
-    const roleValid = CUSTOM_BLOCK_ROLES.includes(entry.role);
-    if (!roleValid) invalidRoles += 1;
-    const nameInfo = coerceText(entry.name);
-    const contentInfo = coerceText(entry.content);
-    const nameText = trimName ? nameInfo.text.trim() : nameInfo.text;
-    if (nameInfo.coerced || contentInfo.coerced || (trimName && nameText !== nameInfo.text)) coercedFields += 1;
-    if (entry.enabled !== undefined && typeof entry.enabled !== 'boolean') coercedFields += 1;
-    blocks.push({
-      id,
-      role: roleValid ? entry.role : 'user',
-      name: nameText,
-      content: contentInfo.text,
-      // 角色无效时强制停用：宁可不发，也不悄悄发一条用户没选过角色的消息。
-      enabled: roleValid && coerceEnabled(entry.enabled),
-      ...(entry.afterApproval === true ? { afterApproval: true } : {}),
-    });
-  }
-
-  if (droppedEntries > 0) notes.push(`丢弃了 ${droppedEntries} 个无效的块条目`);
-  if (duplicateBuiltins > 0) notes.push(`丢弃了 ${duplicateBuiltins} 个重复的内置块`);
-  if (regeneratedIds > 0) notes.push(`为 ${regeneratedIds} 个自定义块重新生成了 id（缺失、非法或重复）`);
-  if (invalidRoles > 0) notes.push(`${invalidRoles} 个自定义块的角色无效，已设为 user 并停用`);
-  if (coercedFields > 0) notes.push(`${coercedFields} 处自定义块字段类型不符，已转换`);
-  const restored = BUILTIN_BLOCK_IDS.filter(id => !seenBuiltin.has(id)).map(id => BUILTIN_BY_ID.get(id).label);
-  if (restored.length > 0) notes.push(`补回了缺失的内置块：${restored.join('、')}`);
-
-  return { layout: { version: LAYOUT_VERSION, blocks: fixStageOrder(blocks) }, repaired: notes.length > 0, notes };
+/** 按阶段次序整理（输入是后端规范化的布局或本文件编辑操作的结果）。trimName=false 供编辑中使用：边打字边调用时不吃掉刚输入的空格。 */
+function orderLayout(layout, { trimName = false } = {}) {
+  const source = isRecord(layout) && Array.isArray(layout.blocks) ? layout.blocks : [];
+  const blocks = source.filter(isRecord).map(block => (
+    isBuiltinId(block.id) ? { id: block.id } : (trimName ? { ...block, name: textOf(block.name).trim() } : { ...block })
+  ));
+  return { version: LAYOUT_VERSION, blocks: fixStageOrder(blocks) };
 }
 
-function normalizeLayout(raw) {
-  try { return normalizeCore(raw); } catch (error) {
-    return { layout: createDefaultLayout(), repaired: true, notes: ['布局读取失败，已恢复默认布局'] };
-  }
-}
-
-function safeNormalize(raw, options) {
-  try { return normalizeCore(raw, options).layout; } catch (error) { return createDefaultLayout(); }
-}
-
-const layoutFingerprint = layout => JSON.stringify(normalizeLayout(layout).layout);
-const DEFAULT_FINGERPRINT = JSON.stringify(createDefaultLayout());
-const isDefaultLayout = layout => layoutFingerprint(layout) === DEFAULT_FINGERPRINT;
+const layoutFingerprint = layout => JSON.stringify(orderLayout(layout, { trimName: true }));
+const isDefaultLayout = layout => layoutFingerprint(layout) === JSON.stringify(createDefaultLayout());
 
 /** 编辑器和组装器消费同一阶段投影：第一阶段之前的在 leadingBlocks，提交确认之后的在最后一个阶段的 trailingBlocks。 */
 function projectLayout(raw) {
-  const { blocks } = normalizeLayout(raw).layout;
+  const { blocks } = orderLayout(raw);
   const firstTrailing = blocks.findIndex(block => block.afterApproval);
   const stagesEnd = firstTrailing === -1 ? blocks.length : firstTrailing;
   return STAGES.map((stage, index) => {
@@ -260,16 +156,16 @@ function describeBlock(block) {
   const builtin = BUILTIN_BY_ID.get(id);
   if (builtin) return { id, builtin: true, role: builtin.role, label: builtin.label };
   const role = isRecord(block) && CUSTOM_BLOCK_ROLES.includes(block.role) ? block.role : 'user';
-  const name = isRecord(block) ? coerceText(block.name).text.trim() : '';
+  const name = isRecord(block) ? textOf(block.name).trim() : '';
   return { id, builtin: false, role, label: name || CUSTOM_LABEL_FALLBACK };
 }
 
 // ---- 纯操作：入参先规范化再改副本，结果再规范化一次，保证出来的永远是合法布局，且不改动入参 ----
 
 function editBlocks(layout, edit) {
-  const blocks = safeNormalize(layout, { trimName: false }).blocks;
+  const blocks = orderLayout(layout, { trimName: false }).blocks;
   const next = edit(blocks) || blocks;
-  return safeNormalize({ version: LAYOUT_VERSION, blocks: next }, { trimName: false });
+  return orderLayout({ version: LAYOUT_VERSION, blocks: next }, { trimName: false });
 }
 
 /** 插到 afterId 那一块的正下方；afterId 不存在（或没给）时放到最后。 */
@@ -291,7 +187,7 @@ const toIdList = ids => (Array.isArray(ids) ? ids.filter(id => typeof id === 'st
 function duplicateBlocks(layout, ids, random = Math.random) {
   const wanted = new Set(toIdList(ids));
   const copies = [];
-  const normalized = safeNormalize(layout, { trimName: false }).blocks;
+  const normalized = orderLayout(layout, { trimName: false }).blocks;
   const customIds = new Set(normalized.filter(block => !isBuiltinId(block.id)).map(block => block.id));
   const skipped = Array.from(wanted).filter(id => !customIds.has(id));
   const used = new Set(normalized.map(block => block.id));
@@ -308,7 +204,7 @@ function duplicateBlocks(layout, ids, random = Math.random) {
 /** 批量删除自定义块；内置块永远不删，放进 skipped。 */
 function removeBlocks(layout, ids) {
   const wanted = new Set(toIdList(ids));
-  const existing = safeNormalize(layout, { trimName: false }).blocks;
+  const existing = orderLayout(layout, { trimName: false }).blocks;
   const removedIds = existing.filter(block => wanted.has(block.id) && !isBuiltinId(block.id)).map(block => block.id);
   const skipped = Array.from(wanted).filter(id => !removedIds.includes(id));
   const removed = new Set(removedIds);
@@ -689,7 +585,7 @@ function el(doc, tag, { className, text, attrs } = {}, children = []) {
 function clearNode(node) { while (node.firstChild) node.removeChild(node.firstChild); }
 function setHidden(node, hidden) { if (hidden) node.setAttribute('hidden', ''); else node.removeAttribute('hidden'); }
 function setDisabled(node, disabled) { node.disabled = Boolean(disabled); if (disabled) node.setAttribute('disabled', ''); else node.removeAttribute('disabled'); }
-const blocksOf = layout => (layout && Array.isArray(layout.blocks) ? layout.blocks : normalizeLayout(layout).layout.blocks);
+const blocksOf = layout => (layout && Array.isArray(layout.blocks) ? layout.blocks : orderLayout(layout).blocks);
 
 // 笔形图标（与 LWB character-action-icons.js 的 edit 同形）。
 function penIcon(doc) {
@@ -1645,14 +1541,14 @@ function mount(container, options) {
     /** 设置布局（同时当作“已保存”的基准）并重绘；内置文本没有未保存修改的会跟着宿主刷新。 */
     setLayout(layout) {
       clearUndo();
-      ownLayout = normalizeLayout(layout).layout;
+      ownLayout = orderLayout(layout, { trimName: true });
       ownSaved = ownLayout;
       for (const id of Object.keys(builtinEditors)) syncBuiltin(id);
       rebuildList();
       schedulePreview(0);
     },
     /** 当前草稿（已规范化，名称去掉首尾空格）。 */
-    getLayout: () => normalizeLayout(readLayout()).layout,
+    getLayout: () => orderLayout(readLayout(), { trimName: true }),
     isDirty: layoutDirty,
     hasUnsavedText: () => Object.keys(builtinEditors).some(builtinDirty),
     getDraftTexts,
@@ -1677,13 +1573,14 @@ function mount(container, options) {
 }
 
 window.DrawLayoutEditor = {
+  configure,
   mount,
   previewText,
   findMovedId,
   digestChain,
   contract: {
     LAYOUT_VERSION, APPROVAL_MARKER_ID, BUILTIN_BLOCKS, STAGES, BUILTIN_BLOCK_IDS, CUSTOM_BLOCK_ROLES,
-    createDefaultLayout, createCustomBlock, normalizeLayout, layoutFingerprint, isDefaultLayout, projectLayout, describeBlock,
+    createDefaultLayout, createCustomBlock, orderLayout, layoutFingerprint, isDefaultLayout, projectLayout, describeBlock,
     addBlockAfter, duplicateBlocks, removeBlocks, setBlocksEnabled, moveBlocks, removeBlock, updateBlock, reorderBlocks,
   },
   sortable: { computeInsertIndex, dropMarkFor, moveIdToIndex, computeGroupInsertIndex, dropMarkForGroup, moveGroupToIndex, createSortableList },

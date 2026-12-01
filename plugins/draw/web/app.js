@@ -913,7 +913,11 @@ async function loadLayout(force) {
   $('pr-layout-state').textContent = layoutStateText();
   const root = $('layout-editor-root');
   if (window.DrawLayoutEditor) {
-    if (!layoutEditor) layoutEditor = window.DrawLayoutEditor.mount(root, { api, say, prompts: layoutPrompts });
+    if (!layoutEditor) {
+      // 布局契约（阶段、内置块、角色）只在后端 planner/layout.py 定义，编辑器挂载前从 GET /layout 取。
+      window.DrawLayoutEditor.configure(S.layout.contract);
+      layoutEditor = window.DrawLayoutEditor.mount(root, { api, say, prompts: layoutPrompts });
+    }
     layoutEditor.setLayout(S.layout.layout);
   } else {
     root.innerHTML = '<textarea class="tall" id="layout-json"></textarea><div class="hint">结构编辑器未加载，以 JSON 直接编辑。</div>';

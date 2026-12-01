@@ -4,11 +4,9 @@
   terminal_tool 拦截未满足的 finish；异步工具靠历史占位判定）。
 - gating：未配置生图渠道的工具 / draw.image_gen 委派目标对模型不可见
   （引擎通用 tool_visibility 注册面）。
-- character_inject：draw.novelai_planner 命中角色库时注入角色 tag（before_prompt_build；agent 接管后不再执行）。
 - agent.entry：draw.novelai_planner 的独立规划+生图 agent（before_prompt_build 高优先级接管，返回 finish）。
 - image_gen_inject：draw.image_gen 生图渠道可用性说明（before_prompt_build）。
 - character_tool：save_draw_character 内置工具，聊天里由平台管理员把角色录入角色库（工具自身校验管理员身份）。
-- novelai_prompts：draw.novelai_planner 的 NovelAI 提示词模板（prompt_sections static）。
 - taglint：NovelAI 提示词自动整理（确定性修正 + findings），开关 settings.yaml generation.taglint_enabled（默认关），只在 backends/novelai.compile_task 里调用。
 
 渠道判定只在 channels.py，drawtools 私有/模板文件定位只在 paths.py。
@@ -51,17 +49,14 @@ def register(ctx: Any) -> None:
     if get("tool_visibility") is None and get("prompt_sections") is None:
         return
     from .agent.entry import DrawAgentEntry
-    from .character_inject import DrawCharacterInjector
     from .finish_requires_tool import FinishRequiresToolGate, FinishSuccessRecorder
     from .gating import FILTER_NAME, image_gen_visibility
     from .image_gen_inject import ImageGenAvailabilityInjector
-    from .novelai_prompts import SECTION_NAME, render_novelai_prompts
 
     ctx.hooks.register("after_tool_call", FinishSuccessRecorder())
     ctx.hooks.register("terminal_tool", FinishRequiresToolGate())
     # tools face 就是引擎的 ToolRegistry（engine/inference/ai_step.py mount），agent 用它执行 search_web 等自定义工具。
     ctx.hooks.register("before_prompt_build", DrawAgentEntry(registry=ctx.contributions.get("tools")))
-    ctx.hooks.register("before_prompt_build", DrawCharacterInjector())
     ctx.hooks.register("before_prompt_build", ImageGenAvailabilityInjector())
 
     # 录入角色的内置工具：节点白名单决定哪个节点看得到（qq.orchestrator），管理员身份由工具自己校验。
@@ -75,8 +70,3 @@ def register(ctx: Any) -> None:
     if visibility is None:
         raise RuntimeError("draw plugin requires the engine 'tool_visibility' contribution face")
     visibility.register_filter(FILTER_NAME, image_gen_visibility)
-
-    sections = ctx.contributions.get("prompt_sections")
-    if sections is None:
-        raise RuntimeError("draw plugin requires the engine 'prompt_sections' contribution face")
-    sections.register_section(SECTION_NAME, render_novelai_prompts, order=10, scope="static")

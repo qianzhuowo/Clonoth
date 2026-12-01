@@ -1,6 +1,7 @@
 """面板请求结构编辑器（plugins/draw/web/layout-editor.js）的布局纯函数与 planner/layout.py 的一致性。
 
-前端草稿由 JS 规范化，落盘由 Python 规范化；两边对同一输入必须给出同一布局。
+布局契约与原始布局修复只在 planner/layout.py；编辑器由 layout_contract() 配置、只接收后端规范化过的布局，
+其编辑操作的结果必须是后端原样保留的布局。
 需要本机有 node；没有时整个文件跳过。
 """
 from __future__ import annotations
@@ -27,15 +28,12 @@ vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), { window });
 const E = window.DrawLayoutEditor;
 const c = E.contract;
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+E.configure(input.contract);
 const ids = l => l.blocks.map(b => b.id);
 const mk = (id, role, name) => ({ id, role, name, content: 'text of ' + id, enabled: true });
 
-const out = { constants: {
-  version: c.LAYOUT_VERSION, approval: c.APPROVAL_MARKER_ID, roles: c.CUSTOM_BLOCK_ROLES,
-  stages: c.STAGES.map(s => ({ id: s.id, label: s.label, blockIds: s.blockIds })),
-  builtins: c.BUILTIN_BLOCKS.map(b => ({ id: b.id, label: b.label, role: b.role, required: !!b.required })),
-} };
-out.normalized = input.cases.map(raw => c.normalizeLayout(raw).layout);
+const out = {};
+out.ordered = input.cases.map(layout => c.orderLayout(layout));
 out.projected = input.cases.map(raw => c.projectLayout(raw).map(s => ({
   id: s.id, leading: s.leadingBlocks.map(b => b.id), custom: s.customBlocks.map(b => b.id), trailing: s.trailingBlocks.map(b => b.id),
 })));
@@ -125,7 +123,10 @@ CASES = [
 def js(tmp_path_factory):
     runner = tmp_path_factory.mktemp("layout_editor_js") / "runner.js"
     runner.write_text(RUNNER, encoding="utf-8")
-    proc = subprocess.run([NODE, str(runner), str(EDITOR_JS)], input=json.dumps({"cases": CASES}).encode("utf-8"),
+    proc = subprocess.run([NODE, str(runner), str(EDITOR_JS)], input=json.dumps({
+        "contract": layout.layout_contract(),
+        "cases": [layout.normalize_layout(raw).layout for raw in CASES],
+    }).encode("utf-8"),
                           capture_output=True, timeout=60)
     assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
     return json.loads(proc.stdout.decode("utf-8"))
@@ -135,27 +136,15 @@ def _ids(value):
     return [b["id"] for b in value["blocks"]]
 
 
-def test_constants_match_backend(js):
-    c = js["constants"]
-    assert c["version"] == layout.LAYOUT_VERSION
-    assert c["approval"] == layout.APPROVAL_MARKER_ID
-    assert tuple(c["roles"]) == layout.CUSTOM_BLOCK_ROLES
-    assert [(s["id"], s["label"], tuple(s["blockIds"])) for s in c["stages"]] == [
-        (s.id, s.label, s.block_ids) for s in layout.STAGES]
-    assert [(b["id"], b["label"], b["role"], b["required"]) for b in c["builtins"]] == [
-        (b.id, b.label, b.role, b.required) for b in layout.BUILTIN_BLOCKS]
-
-
 @pytest.mark.parametrize("index", range(len(CASES)))
-def test_normalize_matches_backend(js, index):
-    assert js["normalized"][index] == layout.normalize_layout(CASES[index]).layout
-
-
-@pytest.mark.parametrize("index", range(len(CASES)))
-def test_projection_matches_backend(js, index):
+def test_editor_keeps_backend_layout_and_projects_like_backend(js, index):
+    normalized = layout.normalize_layout(CASES[index]).layout
+    assert js["ordered"][index] == normalized
     expected = [{"id": s.id, "leading": [b["id"] for b in s.leading_blocks], "custom": [b["id"] for b in s.custom_blocks],
-                 "trailing": [b["id"] for b in s.trailing_blocks]} for s in layout.project_layout(CASES[index])]
+                 "trailing": [b["id"] for b in s.trailing_blocks]} for s in layout.project_layout(normalized)]
     assert js["projected"][index] == expected
+
+
 
 
 def test_every_operation_yields_a_layout_the_backend_keeps_as_is(js):

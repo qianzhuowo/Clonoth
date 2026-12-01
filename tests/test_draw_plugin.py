@@ -20,7 +20,6 @@ from engine.hooks import HookContext, HookRegistry
 from engine.hooks.loader import load_single_plugin
 
 from plugins.draw import channels as draw_channels
-from plugins.draw.character_inject import DrawCharacterInjector
 from plugins.draw.finish_requires_tool import (
     REJECTION_CODE,
     FinishRequiresToolGate,
@@ -28,7 +27,6 @@ from plugins.draw.finish_requires_tool import (
 )
 from plugins.draw.gating import image_gen_visibility
 from plugins.draw.image_gen_inject import PLACEHOLDER, ImageGenAvailabilityInjector
-from plugins.draw.novelai_prompts import render_novelai_prompts
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 def _image_slots(root: Path, *slots: str) -> None:
@@ -63,14 +61,6 @@ def test_plugin_package_loads_through_real_loader():
 
     assert meta.get("name") == "draw"
     assert "draw.image_gen_gating" in visibility.list_filters()
-    # NovelAI 模板经真实注册路径以 static 作用域渲染给 draw.novelai_planner
-    rendered = sections.render_messages(
-        "static", PromptSectionContext(workspace_root=REPO_ROOT, node=_node("draw.novelai_planner")),
-    )
-    assert any("### TAG Guide" in str(m.get("content")) for m in rendered)
-    assert sections.render_messages(
-        "static", PromptSectionContext(workspace_root=REPO_ROOT, node=_node("qq.orchestrator")),
-    ) == []
 
 
 # ---------------------------------------------------- finish_requires_tool
@@ -249,35 +239,6 @@ def _prompt_ctx(root: Path, node_id: str, *, instruction="", messages=None):
     )
 
 
-CHAR_YAML = "characters:\n  - name: 测试角色\n    danbooru: test_character\n    aliases: [小测]\n    appearance: blue hair\n"
-
-
-def test_character_inject_on_hit_for_planner(tmp_path):
-    _write_drawtools(tmp_path, "character_tags.example.yaml", CHAR_YAML)
-    ctx = _prompt_ctx(tmp_path, "draw.novelai_planner", instruction="画一张小测")
-    result = _run(DrawCharacterInjector().handle(ctx))
-    assert result is not None and result.modified
-    assert ctx.messages[1]["role"] == "system" and "test_character" in ctx.messages[1]["content"]
-    assert ctx.messages[2]["role"] == "user"
-
-
-def test_character_inject_private_file_wins(tmp_path):
-    _write_drawtools(tmp_path, "character_tags.example.yaml", CHAR_YAML)
-    _write_drawtools(tmp_path, "character_tags.yaml", CHAR_YAML.replace("test_character", "private_tag"))
-    ctx = _prompt_ctx(tmp_path, "draw.novelai_planner", instruction="画一张小测")
-    _run(DrawCharacterInjector().handle(ctx))
-    assert "private_tag" in ctx.messages[1]["content"]
-
-
-def test_character_inject_skips_other_nodes_and_misses(tmp_path):
-    _write_drawtools(tmp_path, "character_tags.example.yaml", CHAR_YAML)
-    other = _prompt_ctx(tmp_path, "draw.image_gen", instruction="画一张小测")
-    assert _run(DrawCharacterInjector().handle(other)) is None
-    miss = _prompt_ctx(tmp_path, "draw.novelai_planner", instruction="画一只猫")
-    assert _run(DrawCharacterInjector().handle(miss)) is None
-    assert len(miss.messages) == 2
-
-
 def test_image_gen_inject_replaces_placeholder(tmp_path, monkeypatch):
     _image_slots(tmp_path, "image_gpt")
     ctx = _prompt_ctx(tmp_path, "draw.image_gen", messages=[{"role": "system", "content": f"A {PLACEHOLDER} B"}])
@@ -296,36 +257,6 @@ def test_image_gen_inject_ignores_other_nodes(tmp_path):
 def test_draw_image_gen_node_carries_placeholder():
     text = (REPO_ROOT / "config" / "nodes" / "draw.image_gen.yaml").read_text(encoding="utf-8")
     assert PLACEHOLDER in text
-
-
-def _section_ctx(root: Path, node_id: str):
-    return SimpleNamespace(node=_node(node_id), workspace_root=root)
-
-
-def test_novelai_prompts_order_and_template_fallback(tmp_path):
-    for name in ("top-system", "tag-guide", "scene-rules"):
-        _write_drawtools(tmp_path, f"prompts/novelai/{name}.example.md", f"EXAMPLE-{name}")
-    _write_drawtools(tmp_path, "prompts/novelai/tag-guide.md", "PRIVATE-tag-guide")
-
-    msg = render_novelai_prompts(_section_ctx(tmp_path, "draw.novelai_planner"))
-    content = msg["content"]
-    assert msg["role"] == "system" and content.startswith("## 绘图提示词模板")
-    assert "PRIVATE-tag-guide" in content and "EXAMPLE-tag-guide" not in content
-    assert content.index("### Top System") < content.index("### TAG Guide") < content.index("### Scene Rules")
-    assert "EXAMPLE-top-system" in content and "EXAMPLE-scene-rules" in content
-
-
-def test_novelai_prompts_only_for_planner(tmp_path):
-    _write_drawtools(tmp_path, "prompts/novelai/top-system.example.md", "X")
-    assert render_novelai_prompts(_section_ctx(tmp_path, "draw.image_gen")) is None
-
-
-def test_repo_ships_novelai_example_templates():
-    """仓库自带三份模板，私有文件缺失时 draw.novelai_planner 仍有完整提示词。"""
-    msg = render_novelai_prompts(_section_ctx(REPO_ROOT, "draw.novelai_planner"))
-    assert msg is not None
-    for title in ("### Top System", "### TAG Guide", "### Scene Rules"):
-        assert title in msg["content"]
 
 
 def test_channel_check_is_single_source():

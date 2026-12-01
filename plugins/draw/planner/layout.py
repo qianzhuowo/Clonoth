@@ -60,6 +60,17 @@ def is_builtin_id(block_id: Any) -> bool:
     return isinstance(block_id, str) and block_id in BUILTIN_BY_ID
 
 
+def layout_contract() -> dict[str, Any]:
+    """前端编辑器用的布局契约：阶段、内置块、自定义消息角色只在本文件定义，前端不再写死。"""
+    return {
+        "version": LAYOUT_VERSION,
+        "approvalMarkerId": APPROVAL_MARKER_ID,
+        "customRoles": list(CUSTOM_BLOCK_ROLES),
+        "stages": [{"id": s.id, "label": s.label, "blockIds": list(s.block_ids)} for s in STAGES],
+        "builtins": [{"id": b.id, "label": b.label, "role": b.role, "required": b.required} for b in BUILTIN_BLOCKS],
+    }
+
+
 def create_default_layout() -> dict[str, Any]:
     return {"version": LAYOUT_VERSION, "blocks": [{"id": bid} for bid in BUILTIN_BLOCK_IDS]}
 

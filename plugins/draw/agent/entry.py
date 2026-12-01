@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -20,7 +21,6 @@ from engine.hooks import HookResult
 from engine.protocol import ACTION_FINISH, TaskAction
 
 from ..backends import novelai
-from ..character_inject import _build_scan_text, _matches, _norm
 from ..planner.assembly import build_planner_messages
 from ..planner.contract import (
     SUBMIT_SCENE_PLAN_TOOL_NAME,
@@ -28,24 +28,23 @@ from ..planner.contract import (
     build_tool_protocol_retry_correction,
     parse_submitted_scene_plan,
 )
-from ..planner.frame import (
-    build_character_info, build_content_block, build_frame_text, build_guide_section,
-    build_limits_line, build_rules_section,
-)
-from ..planner.tool import create_submit_scene_plan_tool
-from ..presets import effective_max_characters
+from ..planner.frame import build_character_info
 from . import llm
 from .config import PlannerConfig, iter_presets, load_planner_config
 from .protocol import create_tool_protocol
 from .runtime import PlannerRequest, PlannerResult, PlannerRuntime
+from .texts import builtin_texts, planner_limits
+from .texts import submit_tool as build_submit_tool
 
 logger = logging.getLogger(__name__)
 
 TARGET_NODE_ID = "draw.novelai_planner"
 HOOK_NAME = "draw.agent_entry"
-# 高于 character_inject(40) / 其他注入器：接管后返回 finish，后续钩子与引擎循环都不再执行。
+# 高于其他 before_prompt_build 钩子：接管后返回 finish，后续钩子与引擎循环都不再执行。
 HOOK_PRIORITY = 900
 MAX_PRESENT_CHARACTERS = 8
+# 匹配角色时回看的历史条数（覆盖“再画一张她”这类指代）
+_SCAN_HISTORY_DEPTH = 4
 SEND_TOOL_NAME = "nai_generate"
 # 改图工具：规划模型调用成功即算本次产出（不再走 submit_scene_plan）。
 EDIT_TOOL_NAME = "nai_edit"
@@ -81,6 +80,36 @@ def _text_of(content: Any) -> str:
     if isinstance(content, list):
         return " ".join(str(c.get("text", "")) for c in content if isinstance(c, dict) and c.get("type", "text") == "text")
     return str(content or "")
+
+
+def _norm(text: Any) -> str:
+    return re.sub(r"\s+", " ", str(text or "").strip().lower())
+
+
+def _character_keywords(ch: Mapping[str, Any]) -> list[str]:
+    keys: list[str] = []
+    for key in ("name", "danbooru"):
+        value = str(ch.get(key) or "").strip()
+        if value:
+            keys.append(value)
+            keys.append(value.replace("_", " "))
+    aliases = ch.get("aliases") if isinstance(ch.get("aliases"), list) else []
+    keys.extend(str(a).strip() for a in aliases if str(a).strip())
+    return list(dict.fromkeys(keys))
+
+
+def _matches(query_norm: str, ch: Mapping[str, Any]) -> bool:
+    return any(k and k in query_norm for k in (_norm(key) for key in _character_keywords(ch)))
+
+
+def _build_scan_text(instruction: str, history: Any) -> str:
+    parts: list[str] = [str(instruction or "")]
+    if isinstance(history, list):
+        for msg in history[-_SCAN_HISTORY_DEPTH:]:
+            if isinstance(msg, dict):
+                parts.append(_text_of(msg.get("content")) if isinstance(msg.get("content"), list)
+                             else str(msg.get("content") or ""))
+    return " ".join(parts)
 
 
 def match_present_characters(characters: list[dict[str, Any]], instruction: str, history: Any) -> list[dict[str, Any]]:
@@ -292,15 +321,9 @@ class DrawAgentEntry:
                     provider: Any, retry_correction: str = "", sources: Sequence[str] = ()) -> PlannerResult:
         rctx = ctx.rctx
         planner = cfg.planner
-        preset = cfg.preset
         agent_preset = cfg.agent_preset
         present = match_present_characters(cfg.characters, instruction, history)
-        limits = {
-            "max_images": preset.get("max_images", 0),
-            "max_plan_images": planner.get("max_plan_images", 0),
-            # V5 有硬上限 10，预设填 0 时就是 10；其它模型按预设。
-            "max_characters_per_image": effective_max_characters(preset),
-        }
+        limits = planner_limits(cfg)
         custom_tools = self._custom_tools(ctx.node, Path(getattr(rctx, "workspace_root", "") or "."))
         custom_names = frozenset(t["function"]["name"] for t in custom_tools)
         draw_request = instruction
@@ -308,21 +331,9 @@ class DrawAgentEntry:
             extra_sources = [p for p in sources if p not in instruction]
             if extra_sources:
                 draw_request = f"{instruction}\n\n可修改的图片（{EDIT_TOOL_NAME} 的 image_path）：{', '.join(extra_sources)}"
-        texts = {
-            "opening": cfg.texts.get("opening", ""),
-            "frame": build_frame_text(cfg.profile),
-            "content": build_content_block(
-                planner.get("content_template"), character_info=build_character_info(present),
-                draw_request=draw_request,
-            ),
-            "guide": build_guide_section(cfg.texts.get("guide", ""), cfg.profile),
-            "rules": build_rules_section(cfg.texts.get("rules", "")),
-            "limits": build_limits_line(limits["max_images"], limits["max_characters_per_image"], limits["max_plan_images"]),
-        }
+        texts = builtin_texts(cfg, character_info=build_character_info(present), draw_request=draw_request)
         presets = iter_presets(cfg.settings)
-        submit_tool = create_submit_scene_plan_tool(
-            profile=cfg.profile, descriptions=planner.get("field_descriptions") or None, presets=presets, **limits,
-        )
+        submit_tool = build_submit_tool(cfg)
         tools = [submit_tool, *custom_tools]
         protocol = create_tool_protocol(str(agent_preset.get("tool_mode") or "native"))
         messages = build_planner_messages(planner.get("layout"), texts,

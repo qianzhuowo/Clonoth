@@ -35,7 +35,7 @@ from .agent.config import (DEFAULT_PLANNER_CFG, PROMPT_FILES, iter_presets, lega
 from .paths import DRAWTOOLS_REL, drawtools_file
 from .planner.assembly import build_chain_preview
 from .planner.frame import CONTENT_TEMPLATE, missing_content_placeholders
-from .planner.layout import layout_for_storage, normalize_layout
+from .planner.layout import layout_contract, layout_for_storage, normalize_layout
 from .planner.tool import create_submit_scene_plan_tool, default_field_descriptions, list_field_descriptions
 
 logger = logging.getLogger(__name__)
@@ -515,7 +515,7 @@ def get_layout(root: Path) -> dict[str, Any]:
     planner = load_draw_settings(Path(root)).get("planner") or {}
     normalized = normalize_layout(planner.get("layout"))
     return {"layout": normalized.layout, "notes": list(getattr(normalized, "notes", []) or []),
-            "is_default": layout_for_storage(planner.get("layout")) is None}
+            "is_default": layout_for_storage(planner.get("layout")) is None, "contract": layout_contract()}
 
 
 def save_layout(root: Path, layout: Any) -> dict[str, Any]:
@@ -535,34 +535,13 @@ def get_field_descriptions(root: Path) -> dict[str, Any]:
 
 
 def preview_chain(root: Path, *, layout: Any = None, texts_override: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
-    from .agent.config import guide_key_for_preset, load_planner_config
-    from .planner.frame import build_frame_text, build_guide_section, build_limits_line, build_rules_section, build_content_block
+    from .agent.config import load_planner_config
+    from .agent.texts import builtin_texts, submit_tool
 
     cfg = load_planner_config(Path(root))
-    planner = cfg.planner
-    prompts = get_prompts(root)
-    override = dict(texts_override or {})
-    opening = override.get("opening", prompts["opening"]["content"])
-    # 预览用当前默认预设对应的那份指南（V5 模型是 guide_v5）；面板的草稿统一用 guide 键传，指的就是当前生效的那份。
-    guide_key = guide_key_for_preset(cfg.preset)
-    guide = override.get("guide", override.get(guide_key, prompts[guide_key]["content"]))
-    rules = override.get("rules", prompts["rules"]["content"])
-    content_tpl = override.get("content", prompts["content"]["content"])
-    max_chars = preset_rules.effective_max_characters(cfg.preset)
-    texts = {
-        "opening": opening,
-        "frame": build_frame_text(cfg.profile),
-        "content": build_content_block(content_tpl, character_info="", draw_request="{{drawRequest}}"),
-        "guide": build_guide_section(guide, cfg.profile),
-        "rules": build_rules_section(rules),
-        "limits": build_limits_line(cfg.preset.get("max_images", 0), max_chars, planner.get("max_plan_images", 0)),
-    }
-    tool = create_submit_scene_plan_tool(
-        profile=cfg.profile, descriptions=planner.get("field_descriptions") or None,
-        max_images=cfg.preset.get("max_images", 0), max_plan_images=planner.get("max_plan_images", 0),
-        max_characters_per_image=max_chars,
-    )
-    return build_chain_preview(layout if layout is not None else planner.get("layout"), texts,
+    texts = builtin_texts(cfg, character_info="", draw_request="{{drawRequest}}", drafts=texts_override)
+    tool = submit_tool(cfg)
+    return build_chain_preview(layout if layout is not None else cfg.planner.get("layout"), texts,
                                tool=tool, field_descriptions=list_field_descriptions(tool))
 
 

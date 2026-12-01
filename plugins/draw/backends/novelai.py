@@ -13,12 +13,12 @@ nai_generate 工具（tools/drawtools/nai_generate.py 只做参数读取与输�
 - 画幅：预设的 override_size 为 auto 时按 orientation 取 portrait 832x1216 / landscape 1216x832；
   为 default 时用预设 params 里的 width / height。调用方另传 override_size 时以它为准（auto 或五种标准尺寸，其它值忽略）。
 执行（异步，subprocess 放线程）：本地队列锁串行、普通重试与并发锁重试分开计数、
-2xx 响应解 zip / 裸 PNG、落盘 data/attachments/novelai/nai_<md5前10>_<uuid前6>.png。
+2xx 响应解 zip / 裸 PNG、落盘 data/attachments/novelai/nai_<本地时间 YYYYMMDDHHMMSS>.png（改图为 nai_edit_…，
+同名时追加 _2、_3…，见 reserve_output_path）。文件里 NovelAI 自带的 PNG 文本元数据就是这张图的生成记录（面板「图片详情」只读它）。
 """
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import logging
 import math
@@ -475,17 +475,26 @@ def _is_concurrent_lock(code: str, body: str) -> bool:
     return code == "429" and "concurrent generation is locked" in (body or "").lower()
 
 
-def output_filename(prompt: str, seed: int, requested: Any = "") -> str:
-    """落盘文件名。requested（工具参数 filename）只取 basename 并去掉非法字符，防止 ../ 逃出输出目录；
-    为空时按 nai_<md5前10>_<uuid前6>.png 生成。"""
+def reserve_output_path(out_dir: Path, requested: Any = "", *, prefix: str = "nai", now: float | None = None) -> Path:
+    """落盘文件名的唯一实现，并在 out_dir 里用 O_EXCL 原子占位（创建空文件），返回占到的路径。
+
+    requested（工具参数 filename）只取 basename 并去掉非法字符，防止 ../ 逃出输出目录；为空时取
+    <prefix>_<本地时间 YYYYMMDDHHMMSS>。同名已存在（同一秒多张、并发出图、指定了已有的名字）时依次试
+    <stem>_2.png、<stem>_3.png…，不覆盖已有文件。"""
     name = Path(str(requested or "").strip().replace("\\", "/")).name
     name = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._")
     if not name or name.lower() == "png":
-        digest = hashlib.md5(f"{prompt}:{seed}".encode("utf-8")).hexdigest()[:10]
-        return f"nai_{digest}_{uuid.uuid4().hex[:6]}.png"
-    if not name.lower().endswith(".png"):
-        name += ".png"
-    return name[-120:]
+        name = f"{prefix}_{time.strftime('%Y%m%d%H%M%S', time.localtime(now))}"
+    stem = (name[:-4] if name.lower().endswith(".png") else name)[-110:]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    n = 1
+    while True:
+        path = out_dir / (f"{stem}.png" if n == 1 else f"{stem}_{n}.png")
+        try:
+            os.close(os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            return path
+        except FileExistsError:
+            n += 1
 
 
 def _acquire_lock(lock_path: Path, timeout_sec: float) -> int:
@@ -533,7 +542,8 @@ def resolve_image_api(base_url: str, transport: str = "json") -> str:
 
 
 def _generate_sync(payload: Mapping[str, Any], *, api_key: str, base_url: str, workspace_root: Path,
-                   settings: Mapping[str, Any], filename: str, transport: str = "json") -> dict[str, Any]:
+                   settings: Mapping[str, Any], requested_name: Any = "", prefix: str = "nai",
+                   transport: str = "json") -> dict[str, Any]:
     out_dir = workspace_root / "data" / "attachments" / "novelai"
     tmp_dir = workspace_root / "data" / "temp" / "novelai"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -635,8 +645,14 @@ def _generate_sync(payload: Mapping[str, Any], *, api_key: str, base_url: str, w
             raise NovelAIError(f"NovelAI API returned an unexpected body: {error_body() or 'not a zip/png'}", code="BAD_BODY")
         if not images:
             raise NovelAIError("No image found in NovelAI response zip", code="BAD_BODY")
-        dst = out_dir / filename
-        shutil.move(str(images[0]), str(dst))
+        # 出图成功后才占名：失败的请求不留空文件，文件名的时间就是图落盘的时间。
+        dst = reserve_output_path(out_dir, requested_name, prefix=prefix)
+        try:
+            os.replace(images[0], dst)
+        except OSError:
+            dst.unlink(missing_ok=True)
+            raise
+        filename = dst.name
         rel_path = dst.relative_to(workspace_root).as_posix()
         return {"path": rel_path, "attachment": {"type": "image", "path": rel_path, "mime_type": "image/png", "name": filename}}
     finally:
@@ -655,10 +671,9 @@ async def generate_image(compiled: Mapping[str, Any], *, api_key: str, base_url:
     if not api_key:
         raise NovelAIError("NovelAI API key is missing. Set NOVELAI_API_KEY or tools/drawtools/settings.yaml api.api_key",
                            code="API_KEY_MISSING")
-    filename = output_filename(str(compiled.get("prompt") or ""), int(compiled.get("seed") or 0), filename)
     saved = await asyncio.to_thread(
         _generate_sync, compiled["payload"], api_key=api_key, base_url=base_url or "https://image.novelai.net",
-        workspace_root=Path(workspace_root), settings=settings, filename=filename,
+        workspace_root=Path(workspace_root), settings=settings, requested_name=filename,
         transport=str(compiled.get("transport") or ("v5" if is_v5_model(compiled.get("model")) else "json")),
     )
     return {
@@ -727,6 +742,17 @@ def _unit_param(value: Any, default: float, name: str, low: float, high: float) 
     return number
 
 
+def png_text_info(image: Any) -> Any:
+    """把 NovelAI 写在 PNG 里的文本元数据（Comment / Source / Description 等）原样带到重存的图里：
+    改图要贴回 / 缩放后另存，PIL 默认会丢掉这些块，而它们就是这张图的生成记录。"""
+    from PIL.PngImagePlugin import PngInfo
+
+    info = PngInfo()
+    for key, value in (getattr(image, "text", None) or {}).items():
+        info.add_text(str(key), str(value))
+    return info
+
+
 def _edit_sync(source: Path, compiled: Mapping[str, Any], *, mode: str, bbox: Any, strength: float, noise: float,
                api_key: str, base_url: str, workspace_root: Path, settings: Mapping[str, Any]) -> dict[str, Any]:
     import io
@@ -757,13 +783,13 @@ def _edit_sync(source: Path, compiled: Mapping[str, Any], *, mode: str, bbox: An
     body = build_img2img_body(compiled["payload"], image_png=buf.getvalue(), width=req_w, height=req_h,
                               strength=strength, noise=noise, seed=int(compiled["seed"]))
     del buf
-    filename = output_filename(str(compiled.get("prompt") or ""), int(compiled["seed"]))
     saved = _generate_sync(body, api_key=api_key, base_url=base_url, workspace_root=workspace_root, settings=settings,
-                           filename=filename, transport=str(compiled.get("transport") or "json"))
+                           prefix="nai_edit", transport=str(compiled.get("transport") or "json"))
     del body
     dst = workspace_root / saved["path"]
     with Image.open(dst) as out:
         generated = out.convert(base.mode)
+        info = png_text_info(out)
     if mode == "region":
         region.blend_region(base, generated, crop, box)
         result = base
@@ -771,7 +797,7 @@ def _edit_sync(source: Path, compiled: Mapping[str, Any], *, mode: str, bbox: An
         result = generated.resize(size, Image.LANCZOS)
         if base.mode == "RGBA":
             result.putalpha(base.getchannel("A"))
-    result.save(dst, format="PNG")
+    result.save(dst, format="PNG", pnginfo=info)
     return {**saved, "box": list(box), "width": size[0], "height": size[1]}
 
 

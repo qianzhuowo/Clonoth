@@ -269,7 +269,9 @@
     <section class="view" id="view-images">
       <div class="head"><h2>图片管理</h2><span class="hint" id="i-stats"></span>
         <button class="op small" id="i-reload">刷新</button><button class="op small" id="i-selall">全选</button>
+        <button class="op small primary" id="i-download" disabled>下载选中</button><button class="op small" id="i-folder" hidden>更换文件夹</button>
         <button class="op small danger" id="i-del" disabled>删除选中</button><button class="op small" id="i-cleanup">按策略清理</button></div>
+      <div class="hint i-tips"><span>单击勾选，双击或点右上角放大镜查看大图与生成信息。</span><span id="i-folder-note"></span></div>
       <div class="grid" id="i-grid"></div>
     </section>
 
@@ -302,8 +304,13 @@
   </main>
 </div>
 <div id="msg"></div>
-<div id="lightbox"><img id="lightbox-img" alt=""></div>
+<div id="lightbox" role="dialog" aria-label="图片详情">
+  <div class="lb-stage"><img id="lightbox-img" alt=""></div>
+  <aside class="lb-info" id="lb-info"></aside>
+  <button class="op small lb-close" id="lb-close" title="关闭（Esc）">×</button>
+</div>
 <script src="layout-editor.js"></script>
+<script src="gallery.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

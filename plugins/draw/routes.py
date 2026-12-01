@@ -188,11 +188,17 @@ def build_api_router() -> Any:
     async def _image_file(name: str, request: Request) -> Any:
         from fastapi.responses import FileResponse
 
-        folder = (_root(request) / admin.ATTACHMENTS_REL).resolve()
-        target = (folder / Path(name.replace("\\", "/")).name).resolve()
-        if target.parent != folder or not target.is_file() or target.suffix.lower() not in admin.IMAGE_SUFFIXES:
+        target = admin.resolve_image(_root(request), name)
+        if target is None:
             return JSONResponse({"ok": False, "message": "not found"}, status_code=404)
         return FileResponse(str(target))
+
+    @api.get("/images/info/{name}")
+    async def _image_info(name: str, request: Request) -> JSONResponse:
+        try:
+            return _ok(admin.image_info(_root(request), name))
+        except admin.AdminError as error:
+            return _fail(error)
 
     @api.post("/images/delete")
     async def _delete_images(request: Request) -> JSONResponse:

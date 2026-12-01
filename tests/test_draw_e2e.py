@@ -188,9 +188,17 @@ def test_supervisor_process_mounts_panel_and_api(tmp_path: Path, monkeypatch) ->
     client = TestClient(app)
     page = client.get("/v1/plugins/draw/web/")
     assert page.status_code == 200 and "layout-editor.js" in page.text and 'id="view-prompts"' in page.text
-    for asset in ("app.js", "style.css", "layout-editor.js", "layout-editor.css"):
+    for asset in ("app.js", "gallery.js", "style.css", "layout-editor.js", "layout-editor.css"):
         assert client.get(f"/v1/plugins/draw/web/{asset}").status_code == 200
     assert client.get("/v1/plugins/draw/web/../__init__.py").status_code in (403, 404)
+    from PIL import Image
+
+    (root / "data" / "attachments" / "novelai").mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (8, 12)).save(root / "data" / "attachments" / "novelai" / "nai_plain.png")
+    info = client.get("/v1/plugins/draw/images/info/nai_plain.png").json()["data"]
+    assert (info["width"], info["height"], info["generation"]) == (8, 12, None)
+    assert client.get("/v1/plugins/draw/images/info/nope.png").status_code == 404
+    (root / "data" / "attachments" / "novelai" / "nai_plain.png").unlink()
 
     settings = client.get("/v1/plugins/draw/settings").json()["data"]
     assert settings["api_key_configured"] is True and settings["api"]["api_key"] == ""

@@ -6,6 +6,7 @@ import base64
 import io
 import json
 import random
+import re
 from pathlib import Path
 
 import pytest
@@ -96,6 +97,28 @@ def test_full_edit_returns_original_size(tmp_path, fake_curl):
     result = _edit(tmp_path, mode="full", bbox=None)
     assert result["box"] == [0, 0, 300, 200] and fake_curl[0]["parameters"]["strength"] == 0.5
     assert Image.open(tmp_path / result["path"]).size == (300, 200)
+
+
+@pytest.mark.parametrize("mode", ["full", "region"])
+def test_edit_output_is_named_nai_edit_and_keeps_novelai_metadata(tmp_path, monkeypatch, mode):
+    """改图要贴回 / 缩放后重存：NovelAI 写在 PNG 里的生成信息要跟着带过去（图片详情只读它）。"""
+    from PIL.PngImagePlugin import PngInfo
+
+    def run(cmd, **_kw):
+        info = PngInfo()
+        info.add_text("Comment", json.dumps({"prompt": "red dress", "seed": 3, "request_type": "Img2ImgRequest"}))
+        info.add_text("Source", "NovelAI Diffusion V4.5")
+        Image.new("RGB", (64, 64), (255, 0, 0)).save(cmd[cmd.index("-o") + 1], format="PNG", pnginfo=info)
+        return type("R", (), {"stdout": "200", "stderr": "", "returncode": 0})()
+
+    monkeypatch.setattr(nai, "_curl_command", lambda: ["curl"])
+    monkeypatch.setattr(nai.subprocess, "run", run)
+    _noise_image(tmp_path / "data" / "attachments" / "in.png", size=(300, 200))
+    result = _edit(tmp_path, mode=mode, bbox=None if mode == "full" else {"x": 0.25, "y": 0.25, "w": 0.5, "h": 0.5})
+    assert re.fullmatch(r"nai_edit_\d{14}\.png", Path(result["path"]).name)
+    with Image.open(tmp_path / result["path"]) as out:
+        assert out.size == (300, 200)
+        assert out.text["Source"] == "NovelAI Diffusion V4.5" and json.loads(out.text["Comment"])["seed"] == 3
 
 
 @pytest.mark.parametrize("rel", ["outside.png", "data/attachments/../outside.png", "data/attachments/big.png",

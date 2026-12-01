@@ -585,6 +585,24 @@ def list_images(root: Path, *, limit: int = 200) -> dict[str, Any]:
     return {"images": items[:limit], "count": len(items), "total_bytes": total}
 
 
+def resolve_image(root: Path, name: str) -> Path | None:
+    """面板传来的图片名 → 输出目录里的文件；只取 basename，不在目录里或不是图片返回 None。"""
+    folder = (Path(root) / ATTACHMENTS_REL).resolve()
+    target = (folder / Path(str(name).replace("\\", "/")).name).resolve()
+    if target.parent != folder or not target.is_file() or target.suffix.lower() not in IMAGE_SUFFIXES:
+        return None
+    return target
+
+
+def image_info(root: Path, name: str) -> dict[str, Any]:
+    from .image_meta import read_image_info
+
+    target = resolve_image(root, name)
+    if target is None:
+        raise AdminError("图片不存在", status=404)
+    return read_image_info(target)
+
+
 def delete_images(root: Path, names: list[str]) -> dict[str, Any]:
     root = Path(root)
     folder = (root / ATTACHMENTS_REL).resolve()

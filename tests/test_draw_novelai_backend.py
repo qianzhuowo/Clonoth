@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -283,7 +284,7 @@ def _generate(tmp_path: Path, monkeypatch, fake_curl: str, settings=None, api_ke
 
 def test_generate_saves_png_under_attachments(tmp_path: Path, monkeypatch):
     result = _generate(tmp_path, monkeypatch, FAKE_CURL_ZIP)
-    assert result["path"].startswith("data/attachments/novelai/nai_") and result["path"].endswith(".png")
+    assert re.fullmatch(r"data/attachments/novelai/nai_\d{14}\.png", result["path"])
     assert (tmp_path / result["path"]).read_bytes().startswith(b"\x89PNG")
     assert result["attachment"]["name"] == Path(result["path"]).name
     assert result["seed"] == 3 and result["title"] == "标题"
@@ -296,6 +297,21 @@ def test_generate_saves_png_under_attachments(tmp_path: Path, monkeypatch):
 def test_generate_retries_concurrent_lock(tmp_path: Path, monkeypatch):
     result = _generate(tmp_path, monkeypatch, FAKE_CURL_LOCK_THEN_OK)
     assert (tmp_path / result["path"]).exists()
+
+
+def test_generate_in_same_second_appends_suffix_instead_of_overwriting(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(nai.time, "strftime", lambda _fmt, _t=None: "20261130091500")
+    names = [Path(_generate(tmp_path, monkeypatch, FAKE_CURL_ZIP)["path"]).name for _ in range(3)]
+    assert names == ["nai_20261130091500.png", "nai_20261130091500_2.png", "nai_20261130091500_3.png"]
+    out_dir = tmp_path / "data" / "attachments" / "novelai"
+    assert all((out_dir / n).read_bytes().startswith(b"\x89PNG") for n in names)
+
+
+def test_failed_generation_leaves_no_placeholder(tmp_path: Path, monkeypatch):
+    with pytest.raises(nai.NovelAIError):
+        _generate(tmp_path, monkeypatch, FAKE_CURL_400)
+    out_dir = tmp_path / "data" / "attachments" / "novelai"
+    assert not out_dir.exists() or not any(out_dir.iterdir())
 
 
 def test_generate_http_error_and_missing_key(tmp_path: Path, monkeypatch):

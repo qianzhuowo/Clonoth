@@ -30,12 +30,13 @@ function say(text, kind) {
 }
 const fail = e => say(e.message || String(e), 'err');
 function imageUrl(path) { return BASE + '/images/file/' + encodeURIComponent(path.split('/').pop()); }
-async function fetchImageBlob(path) {
+async function fetchImageFile(path) {
   const t = token();
   const resp = await fetch(imageUrl(path), { headers: t ? { Authorization: 'Bearer ' + t } : {} });
   if (!resp.ok) throw new Error('HTTP ' + resp.status);
-  return URL.createObjectURL(await resp.blob());
+  return resp.blob();
 }
+async function fetchImageBlob(path) { return URL.createObjectURL(await fetchImageFile(path)); }
 
 /* ── 导航 ── */
 const loaded = {};
@@ -665,26 +666,150 @@ $('c-export').onclick = async () => {
 window.addEventListener('beforeunload', e => { if (cDirty()) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ═══ 图片管理 ═══ */
+// 选中与打开大图的状态只由 DrawGallery.gridReducer 改（gallery.js），这里负责渲染和请求。
+const G = window.DrawGallery;
 const blobCache = new Map();
+const ZOOM_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M11 8.5v5M8.5 11h5"/></svg>';
+S.gallery = { selected: new Set(), open: null, names: [] };
+S.downloadDir = null; // 本次会话选过的文件夹（File System Access 目录句柄），刷新页面即忘记
+const canPickFolder = typeof window.showDirectoryPicker === 'function';
+function galleryDispatch(event) {
+  const before = S.gallery.open;
+  S.gallery = { ...G.gridReducer(S.gallery, event), names: S.gallery.names };
+  for (const t of $('i-grid').querySelectorAll('.thumb')) {
+    const on = S.gallery.selected.has(t.dataset.name);
+    t.classList.toggle('sel', on); t.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+  updateImageButtons();
+  if (S.gallery.open !== before) S.gallery.open ? openDetail(S.gallery.open) : closeDetail();
+}
 loaders.images = async () => {
   const d = await api('/images'); S.images = d.images || [];
   $('i-stats').innerHTML = `共 <b>${d.count}</b> 张，<b>${(d.total_bytes / 1048576).toFixed(1)}</b> MB`;
-  $('i-grid').innerHTML = S.images.map(i => `<div class="thumb" data-name="${esc(i.name)}"><input type="checkbox"><img alt="" data-path="${esc(i.path)}"><div class="meta"><span title="${esc(i.name)}">${esc(i.name)}</span>${(i.size / 1024).toFixed(0)}K</div></div>`).join('');
-  updateDelBtn();
+  $('i-grid').innerHTML = S.images.map(i => `<div class="thumb" data-name="${esc(i.name)}" role="button" tabindex="0" aria-pressed="false" title="单击勾选，双击查看大图"><span class="check" aria-hidden="true">✓</span><button class="zoom" title="查看大图与生成信息">${ZOOM_ICON}</button><img alt="" draggable="false" data-path="${esc(i.path)}"><div class="meta"><span title="${esc(i.name)}">${esc(i.name)}</span>${(i.size / 1024).toFixed(0)}K</div></div>`).join('');
+  S.gallery.names = S.images.map(i => i.name);
+  galleryDispatch({ type: 'reload' });
   for (const img of $('i-grid').querySelectorAll('img')) {
     const p = img.dataset.path;
     try { if (!blobCache.has(p)) blobCache.set(p, await fetchImageBlob(p)); img.src = blobCache.get(p); } catch (e) {}
   }
 };
-function selectedImages() { return [...$('i-grid').querySelectorAll('.thumb')].filter(t => t.querySelector('input').checked).map(t => t.dataset.name); }
-function updateDelBtn() { const n = selectedImages().length; $('i-del').disabled = !n; $('i-del').textContent = n ? `删除选中 (${n})` : '删除选中'; }
-$('i-grid').addEventListener('change', e => { const t = e.target.closest('.thumb'); if (t) t.classList.toggle('sel', e.target.checked); updateDelBtn(); });
-$('i-grid').addEventListener('click', e => { if (e.target.tagName === 'IMG' && e.target.src) { $('lightbox-img').src = e.target.src; $('lightbox').classList.add('show'); } });
-$('lightbox').onclick = () => $('lightbox').classList.remove('show');
+function selectedImages() { return S.gallery.names.filter(n => S.gallery.selected.has(n)); }
+function updateImageButtons() {
+  const n = selectedImages().length; const all = S.gallery.names.length > 0 && n === S.gallery.names.length;
+  $('i-selall').textContent = all ? '取消选择' : '全选';
+  $('i-del').disabled = !n; $('i-del').textContent = n ? `删除选中 (${n})` : '删除选中';
+  $('i-download').disabled = !n; $('i-download').textContent = n ? `下载选中 (${n})` : '下载选中';
+  $('i-folder').hidden = !(canPickFolder && S.downloadDir);
+  $('i-folder-note').textContent = !canPickFolder ? '当前浏览器只能下载到默认下载目录。'
+    : S.downloadDir ? `下载到文件夹：${S.downloadDir.name}` : '第一次下载时选择保存文件夹，本次打开面板期间会记住。';
+}
+const thumbOf = e => e.target.closest('.thumb');
+$('i-grid').addEventListener('click', e => {
+  const t = thumbOf(e); if (!t) return;
+  galleryDispatch({ type: e.target.closest('.zoom') ? 'zoom' : 'click', name: t.dataset.name });
+});
+$('i-grid').addEventListener('dblclick', e => { const t = thumbOf(e); if (t && !e.target.closest('.zoom')) galleryDispatch({ type: 'dblclick', name: t.dataset.name }); });
+$('i-grid').addEventListener('keydown', e => {
+  const t = thumbOf(e); if (!t || e.target !== t) return;
+  if (e.key === ' ') { e.preventDefault(); galleryDispatch({ type: 'click', name: t.dataset.name }); }
+  if (e.key === 'Enter') { e.preventDefault(); galleryDispatch({ type: 'zoom', name: t.dataset.name }); }
+});
 $('i-reload').onclick = () => loaders.images().catch(fail);
-$('i-selall').onclick = () => { const boxes = [...$('i-grid').querySelectorAll('input')]; const all = boxes.every(b => b.checked); boxes.forEach(b => { b.checked = !all; b.closest('.thumb').classList.toggle('sel', !all); }); updateDelBtn(); };
+$('i-selall').onclick = () => galleryDispatch({ type: 'toggleAll' });
+
+// 下载的唯一入口：支持 File System Access（Chrome / Edge）时写进选定的文件夹，否则按浏览器默认下载逐个保存。
+async function pickDownloadDir() {
+  try { S.downloadDir = await window.showDirectoryPicker({ id: 'draw-images', mode: 'readwrite' }); }
+  catch (e) { if (e && e.name === 'AbortError') return null; throw e; }
+  updateImageButtons(); return S.downloadDir;
+}
+async function downloadImages(names) {
+  if (!names.length) return;
+  const dir = canPickFolder ? (S.downloadDir || await pickDownloadDir()) : null;
+  if (canPickFolder && !dir) return;
+  const btn = $('i-download'); btn.disabled = true;
+  try {
+    const files = [];
+    for (const name of names) files.push({ name, blob: await fetchImageFile(name) });
+    if (dir) {
+      const saved = await G.saveFilesToDirectory(dir, files);
+      say(`已保存 ${saved.length} 张到「${dir.name}」`, 'ok');
+    } else {
+      for (const f of files) {
+        const url = URL.createObjectURL(f.blob);
+        const a = document.createElement('a'); a.href = url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        await new Promise(r => setTimeout(r, 150)); // 连续触发多个下载时留间隔，避免被浏览器合并或拦截
+      }
+      say(`已下载 ${files.length} 张到浏览器默认下载目录`, 'ok');
+    }
+  } catch (e) {
+    if (e && e.name === 'NotAllowedError') { S.downloadDir = null; say('没有写入这个文件夹的权限，请重新选择文件夹', 'err'); } else fail(e);
+  } finally { updateImageButtons(); }
+}
+$('i-download').onclick = () => downloadImages(selectedImages());
+$('i-folder').onclick = () => pickDownloadDir().catch(fail);
+
 $('i-del').onclick = async () => { const names = selectedImages(); if (!names.length || !confirm(`删除 ${names.length} 张图片？`)) return; try { const r = await api('/images/delete', { names }); say(`已删除 ${r.deleted.length} 张`, 'ok'); await loaders.images(); } catch (e) { fail(e); } };
 $('i-cleanup').onclick = async () => { if (!confirm('按存储策略（保留天数 / 容量上限）清理旧图？')) return; try { const r = await api('/images/cleanup', {}); say(`已清理 ${r.deleted_count} 张`, 'ok'); await loaders.images(); } catch (e) { fail(e); } };
+
+/* ── 大图与生成信息（数据来自图片文件自带的 NovelAI 元数据，见 plugins/draw/image_meta.py） ── */
+const copyTexts = new Map();
+let detailSeq = 0;
+function infoBlock(title, text, { mono = true } = {}) {
+  const key = 'b' + copyTexts.size; copyTexts.set(key, text);
+  return `<section class="lb-block"><div class="lb-block-head"><h4>${esc(title)}</h4><button class="op small" data-copy="${key}" ${text ? '' : 'disabled'}>复制</button></div>`
+    + `<div class="lb-text${mono ? ' mono' : ''}">${text ? esc(text) : '<span class="hint">（空）</span>'}</div></section>`;
+}
+function renderDetail(info) {
+  copyTexts.clear();
+  const g = info.generation;
+  const file = [`${info.width || '?'}×${info.height || '?'}`, info.format, `${(info.size_bytes / 1024).toFixed(0)} KB`].filter(Boolean).join(' · ');
+  let html = `<div class="lb-title"><b title="${esc(info.name)}">${esc(info.name)}</b><span class="hint">${esc(file)}</span></div>`
+    + `<div class="actions"><button class="op small primary" id="lb-download">下载这张</button></div>`;
+  if (g) {
+    html += infoBlock('正面标签', g.positive) + infoBlock('负面标签', g.negative);
+    (g.characters || []).forEach((c, i) => {
+      const pos = c.center && c.center.x != null ? `（位置 x ${c.center.x}, y ${c.center.y}）` : '';
+      html += infoBlock(`角色 ${i + 1} 正面${pos}`, c.positive) + infoBlock(`角色 ${i + 1} 负面`, c.negative);
+    });
+    const rows = G.formatGenerationParams(g.params);
+    html += infoBlock('模型与采样', rows.map(([k, v]) => `${k}：${v}`).join('\n'), { mono: false });
+  } else {
+    html += `<div class="lb-empty">无生成信息</div>`;
+  }
+  const extra = Object.entries(info.text || {});
+  if (extra.length) html += infoBlock('其它元数据', extra.map(([k, v]) => `${k}: ${v}`).join('\n'));
+  $('lb-info').innerHTML = html;
+  $('lb-download').onclick = () => downloadImages([info.name]);
+}
+async function openDetail(name) {
+  const seq = ++detailSeq; const item = S.images.find(i => i.name === name);
+  $('lightbox-img').src = item && blobCache.get(item.path) || '';
+  $('lb-info').innerHTML = '<div class="hint">读取生成信息…</div>';
+  $('lightbox').classList.add('show');
+  try {
+    if (item && !blobCache.has(item.path)) { blobCache.set(item.path, await fetchImageBlob(item.path)); if (seq === detailSeq) $('lightbox-img').src = blobCache.get(item.path); }
+    const info = await api('/images/info/' + encodeURIComponent(name));
+    if (seq === detailSeq) renderDetail(info);
+  } catch (e) { if (seq === detailSeq) $('lb-info').innerHTML = `<div class="lb-empty">读取失败：${esc(e.message || e)}</div>`; }
+}
+function closeDetail() { detailSeq += 1; $('lightbox').classList.remove('show'); }
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) { // iframe 里没有剪贴板权限时退回 execCommand
+    const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove();
+    if (!ok) throw new Error('复制失败，请手动选中文字复制');
+  }
+}
+$('lb-info').addEventListener('click', e => {
+  const b = e.target.closest('[data-copy]'); if (!b) return;
+  copyText(copyTexts.get(b.dataset.copy) || '').then(() => say('已复制', 'ok'), fail);
+});
+$('lightbox').addEventListener('click', e => { if (e.target === $('lightbox') || e.target.closest('.lb-stage') || e.target.closest('#lb-close')) galleryDispatch({ type: 'close' }); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.gallery.open) galleryDispatch({ type: 'close' }); });
 
 /* ═══ 快速测试 ═══ */
 loaders.test = async () => {

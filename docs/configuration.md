@@ -174,6 +174,13 @@ prompt: |
 | `delegate_targets` | 允许委派的目标节点列表。 |
 | `switchable` | 设为 `false` 时节点只能被委派调用，不能作为会话入口：switch_node、`/v1/inbound` 指定 `entry_node_id`、定时任务指定入口都会被拒绝（`system.*` 与不存在的节点同样拒绝）。委派消息不受此限。默认 `true`。 |
 
+### 提示词片段 `{{include:...}}`
+
+`prompt`（字符串或 block 的 `content`）里的 `{{include:文件名}}` 会在组装提示词时替换为 `config/nodes/` 下该文件的内容（可带子目录，不能越出 `config/nodes/`；被包含的文件里的 include 继续展开，最多嵌套 3 层）。
+
+- 本地文件不存在时，改用同目录的入库模板 `同名.example.扩展名`（如 `_persona.md` → `_persona.example.md`），并在日志里记一条 warning（含两个路径，每个进程只记一次）。含现场信息的片段（如人设 `_persona.md`）不入库，只入库模板。
+- 本地文件与模板都不存在（或路径越界、读取失败、嵌套过深）时，该指令替换为空串并记 warning，节点照常运行。`scripts/doctor.py` 用同一套解析检查所有节点：用模板代替报 warn，无法解析报 error。
+
 ### 工具访问控制
 
 ```yaml

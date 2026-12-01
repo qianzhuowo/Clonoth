@@ -99,7 +99,7 @@ User
 1. **加载节点定义**
    - 从 `config/nodes/<node_id>.yaml` 读取节点配置。
 2. **组装 system prompt**
-   - 展开 `{{include:...}}`
+   - 展开 `{{include:...}}`（本地片段缺失时用同目录 `*.example.*` 模板，见 [configuration.md](configuration.md)）
    - 替换 `{{node_id}}`、`{{node_name}}`、`{{instruction}}`、`{{now}}` 等变量。
    - 如果 prompt 内含 `# %%DYNAMIC%%`，会拆成静态 system 消息和动态 system 消息段。
 3. **注入 skills**

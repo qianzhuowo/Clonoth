@@ -143,7 +143,7 @@ class PromptSectionRegistry:
     def render_scope(self, scope: str, ctx: PromptSectionContext) -> list[str]:
         """Render all sections of one scope in order as plain text parts.
 
-        Dict-shaped returns contribute their content text; use render_messages
+        Dict-shaped returns contribute their content text; use render_static_named
         when message boundaries matter (static scope). Failures are isolated.
         """
         parts: list[str] = []
@@ -156,24 +156,22 @@ class PromptSectionRegistry:
                 parts.append(item.strip())
         return parts
 
-    def render_messages(self, scope: str, ctx: PromptSectionContext) -> list[dict[str, Any]]:
-        """Render all sections of one scope in order as message dicts.
+    def render_static_named(self, ctx: PromptSectionContext) -> list[tuple[str, dict[str, Any]]]:
+        """Render static sections in order as (section name, message) pairs.
 
-        Why: static sections like knowledge injection own their message shape
-        (separate system messages per block). How: dict returns pass through
-        with a _section marker; plain strings wrap into user messages as
-        before. Purpose: one render pass serves both content-string and
-        message-boundary use cases.
+        Dict returns keep their own message shape (separate system messages per
+        block); plain strings wrap into user messages. The name lets a preset
+        place one section with a ``section:<name>`` slot (engine/prompt_presets.py).
         """
-        messages: list[dict[str, Any]] = []
-        for name, item in self._render_named_items(scope, ctx):
+        messages: list[tuple[str, dict[str, Any]]] = []
+        for name, item in self._render_named_items("static", ctx):
             if isinstance(item, dict):
                 if str(item.get("content") or "").strip():
                     msg = dict(item)
                     msg["_section"] = True
-                    messages.append(_slot_segment(msg, name, item.get("_injected_hashes"), scope))
+                    messages.append((name, _slot_segment(msg, name, item.get("_injected_hashes"), "static")))
             elif isinstance(item, str) and item.strip():
-                messages.append(_slot_segment({"role": "user", "content": item.strip(), "_section": True}, name, None, scope))
+                messages.append((name, _slot_segment({"role": "user", "content": item.strip(), "_section": True}, name, None, "static")))
         return messages
 
     def render_dynamic_entries(self, ctx: PromptSectionContext) -> list[tuple[str, str, dict[str, str]]]:

@@ -12,6 +12,7 @@ from ..hooks.loader import (
     iter_hook_points,
     register_meta_handler,
     register_declared_nodes,
+    register_declared_prompts,
     clear_load_error,
     record_load_error,
     _resolve_client_assets,
@@ -89,10 +90,10 @@ def auto_discover_and_register(
             if not class_name:
                 # [AutoC 2026-08-30] Meta-only plugins: PLUGIN_META without a
                 # handler_class is accepted when it carries declarative
-                # surfaces (nodes). Why: some kernel capabilities (e.g. the
+                # surfaces (nodes, prompts). Why: some kernel capabilities (e.g. the
                 # turn summarizer node) are dispatched by core code and own no
                 # hooks, but still ship their node through the plugin system.
-                if isinstance(meta.get("nodes"), list):
+                if isinstance(meta.get("nodes"), list) or isinstance(meta.get("prompts"), list):
                     pending[entry_name] = (module, meta, entry)
                 continue
             cls = getattr(module, class_name, None)
@@ -128,6 +129,7 @@ def auto_discover_and_register(
                 # collecting() so their disposers land in the shared ledger.
                 with registry.collecting(handler_name):
                     register_declared_nodes(handler_name, meta, context, module)
+                    register_declared_prompts(handler_name, meta, context, module)
                 handlers[handler_name] = None
                 loaded.add(handler_name)
                 _register_meta(registry, py_file, meta, handler_name)
@@ -307,11 +309,12 @@ def load_single_builtin(
         class_name = str(meta.get("handler_class") or "").strip()
         if not class_name:
             # Meta-only plugin (declarative surfaces only, e.g. turn_summary).
-            if not isinstance(meta.get("nodes"), list):
+            if not (isinstance(meta.get("nodes"), list) or isinstance(meta.get("prompts"), list)):
                 raise ValueError(f"{module_name} PLUGIN_META has no handler_class and no declarations")
             handler_name = str(meta.get("name") or "").strip() or entry_name
             with registry.collecting(handler_name):
                 register_declared_nodes(handler_name, meta, context, module)
+                register_declared_prompts(handler_name, meta, context, module)
             _register_meta(registry, entry, meta, handler_name)
             clear_load_error(entry_name)
             return {"name": handler_name, "entry": entry_name}

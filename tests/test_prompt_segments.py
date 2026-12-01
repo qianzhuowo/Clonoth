@@ -1,6 +1,6 @@
 """提示词来源段（engine/prompt_segments.py）的拼装不变式。
 
-覆盖：每条消息的段 range 升序、不重叠、覆盖全文；没有 unknown；{{instruction}} 切成
+覆盖（节点提示词来自预设，ref 为真实条目 id）：每条消息的段 range 升序、不重叠、覆盖全文；没有 unknown；{{instruction}} 切成
 preset_entry / turn_input / preset_entry 三段；发给模型的请求体不含 _segments；
 绘图规划消息同样满足；workspace_context section 按工作区绑定去重。
 """
@@ -32,15 +32,29 @@ def _assert_covering(messages):
     return segments
 
 
-def _node(prompt, **extra):
-    return Node(id="seg.node", name="Seg", type="ai", prompt=prompt, tool_mode="native", extra=extra)
+def _node(**extra):
+    return Node(id="seg.node", name="Seg", type="ai", tool_mode="native", extra=extra)
 
 
-def test_string_prompt_assembly_is_fully_attributed(tmp_path: Path):
-    nodes = tmp_path / "config" / "nodes"
-    nodes.mkdir(parents=True)
-    (nodes / "persona.example.md").write_text("PERSONA {{node_name}}", encoding="utf-8")
-    node = _node("Static {{include:persona.md}} tail\n# %%DYNAMIC%%\nBefore {{instruction}} after")
+def _preset(root: Path, entries: list[dict], fragments: dict[str, str] | None = None) -> None:
+    import yaml
+
+    prompts = root / "config" / "prompts"
+    (prompts / "fragments").mkdir(parents=True, exist_ok=True)
+    (prompts / "seg.node.yaml").write_text(yaml.safe_dump({"id": "seg.node", "entries": entries}, allow_unicode=True),
+                                           encoding="utf-8")
+    for name, text in (fragments or {}).items():
+        (prompts / "fragments" / name).write_text(text, encoding="utf-8")
+
+
+def test_preset_assembly_is_fully_attributed(tmp_path: Path):
+    _preset(tmp_path, [
+        {"id": "persona", "name": "人设", "fragment": "persona"},
+        {"id": "main", "content": "Static tail"},
+        {"slot": "history"},
+        {"id": "dyn", "scope": "dynamic", "content": "Before {{instruction}} after"},
+    ], {"persona.example.md": "PERSONA {{node_name}}"})
+    node = _node()
     system_prompt = assemble_prompt(tmp_path, node, variables={"instruction": "hello"})
 
     def static_section(_ctx):
@@ -56,7 +70,7 @@ def test_string_prompt_assembly_is_fully_attributed(tmp_path: Path):
                    {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function",
                                                                        "function": {"name": "x", "arguments": "{}"}}]},
                    {"role": "tool", "content": "result", "tool_call_id": "c1"}]
-        messages, _block, _skipped = assemble_messages_with_injections(
+        messages, _skipped = assemble_messages_with_injections(
             workspace_root=tmp_path, system_prompt=system_prompt, history=history, instruction="hello",
             section_context=PromptSectionContext(workspace_root=tmp_path, node=node, history=history, instruction="hello"),
         )
@@ -69,11 +83,15 @@ def test_string_prompt_assembly_is_fully_attributed(tmp_path: Path):
     assert {"preset_entry", "fragment", "slot_section", "history", "turn_input", "dynamic_section",
             "runtime", "separator"} <= kinds
     fragment = next(s for s in segments if s.kind == "fragment")
-    assert fragment.ref["fragment"] == "persona.md" and fragment.ref["private"] is False
+    assert fragment.ref["fragment"] == "persona" and fragment.ref["private"] is False
+    assert fragment.ref["entry_id"] == "persona" and messages[0]["content"] == "PERSONA Seg"
+    entry = next(s for s in segments if s.kind == "preset_entry" and s.message_index == 1)
+    assert entry.ref == {"preset": "seg.node", "entry_id": "main"}
     dynamic = next(m for m in messages if m.get("_dynamic"))
     dyn_kinds = [s["kind"] for s in dynamic[SEGMENTS_KEY]]
     cut = dyn_kinds.index("turn_input")
     assert dyn_kinds[cut - 1] == "preset_entry" and dyn_kinds[cut + 1] == "preset_entry"
+    assert dynamic[SEGMENTS_KEY][cut - 1]["ref"]["entry_id"] == "dyn"
     start, end = dynamic[SEGMENTS_KEY][cut]["range"]
     assert dynamic["content"][start:end] == "hello"
 
@@ -82,16 +100,15 @@ def test_string_prompt_assembly_is_fully_attributed(tmp_path: Path):
     assert SEGMENTS_KEY not in repr(body)
 
 
-def test_block_prompt_and_default_prompt_are_attributed(tmp_path: Path):
-    node = _node([{"role": "system", "content": "SYS {{instruction}}"}, {"role": "history"},
-                  {"role": "assistant", "content": "PREFILL"}])
-    system_prompt = assemble_prompt(tmp_path, node, variables={"instruction": "hi"})
-    messages, is_block, _ = assemble_messages_with_injections(
+def test_post_history_and_depth_entries_are_attributed(tmp_path: Path):
+    _preset(tmp_path, [{"id": "sys", "content": "SYS {{instruction}}"}, {"slot": "history"},
+                       {"id": "prefill", "role": "assistant", "content": "PREFILL"}])
+    system_prompt = assemble_prompt(tmp_path, _node(), variables={"instruction": "hi"})
+    messages, _ = assemble_messages_with_injections(
         workspace_root=tmp_path, system_prompt=system_prompt, history=[], instruction="hi")
-    assert is_block
     _assert_covering(messages)
     assert [s["kind"] for s in messages[0][SEGMENTS_KEY]] == ["preset_entry", "turn_input"]
-    _assert_covering(assemble_prompt(tmp_path, _node("")))
+    assert [m["role"] for m in messages] == ["system", "user", "assistant"]
 
 
 def test_draw_planner_messages_are_attributed():
@@ -128,7 +145,8 @@ def test_snapshot_drops_segments_and_restore_attributes_structurally(tmp_path: P
     from engine.context_store import load_context_snapshot, save_context_snapshot
     from engine.prompt_segments import restore_segments
 
-    messages = assemble_prompt(tmp_path, _node("SYS {{instruction}}"), variables={"instruction": "hi"})
+    _preset(tmp_path, [{"id": "sys", "content": "SYS {{instruction}}"}, {"slot": "history"}])
+    messages = [m for m in assemble_prompt(tmp_path, _node(), variables={"instruction": "hi"}) if "slot" not in m]
     messages += [{"role": "user", "content": "q"},
                  {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function",
                                                                      "function": {"name": "x", "arguments": "{}"}}]},

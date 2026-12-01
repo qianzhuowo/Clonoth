@@ -11,8 +11,4 @@ control_tools:
 tool_access:
   mode: all
   deny: ["manage_memory:!list"]
-prompt: |
-  You are a capable assistant running inside a multi-agent system. Complete the task below, then submit your result.
-
-  {{instruction}}
 delegate_targets: []

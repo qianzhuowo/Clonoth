@@ -62,6 +62,7 @@ PLUGIN_META = {
     "requires": ["knowledge_inject"],
     # [AutoC 2026-08-30] system.dream 节点从 engine/system_nodes/ 迁移为插件声明。
     "nodes": [{"file": "nodes/system.dream.yaml"}],
+    "prompts": [{"file": "prompts/system.dream.yaml"}],
 }
 
 

@@ -154,7 +154,7 @@ Create `tools/<name>.py` with JSON stdin/stdout protocol. Or use `create_or_upda
 
 ### New Node
 
-Create `config/nodes/<name>.yaml` with required fields: `id`, `name`, `description`, `system_prompt`. Optional: `model`, `provider`, `tool_access`, `persistent`, `memory_book`.
+Create `config/nodes/<name>.yaml` with required fields: `id`, `name`, `description`, `type`. Optional: `tool_access`, `persistent`, `memory_book`, `preset`. The model is chosen in the settings node editor (`data/config.yaml` `node_models`). The system prompt lives in a prompt preset `config/prompts/<name>.yaml` (private) / `<name>.example.yaml` (shipped template), bound by node id or `preset: <id>`; nodes must not carry a `prompt` field (loading fails and points to `scripts/migrate_prompts_to_presets.py`). Shared text goes in fragments `config/prompts/fragments/<name>.md` referenced by `fragment:` entries. See docs/configuration.md "提示词预设".
 
 ### New Hook Plugin
 

@@ -99,9 +99,9 @@ User
 1. **加载节点定义**
    - 从 `config/nodes/<node_id>.yaml` 读取节点配置。
 2. **组装 system prompt**
-   - 展开 `{{include:...}}`（本地片段缺失时用同目录 `*.example.*` 模板，见 [configuration.md](configuration.md)）
+   - 读取节点绑定的提示词预设 `config/prompts/<preset>.yaml`（缺失用 `.example.yaml`，见 [configuration.md](configuration.md)「提示词预设」），每个启用条目各成一条消息，片段从 `config/prompts/fragments/` 读取。
    - 替换 `{{node_id}}`、`{{node_name}}`、`{{instruction}}`、`{{now}}` 等变量。
-   - 如果 prompt 内含 `# %%DYNAMIC%%`，会拆成静态 system 消息和动态 system 消息段。
+   - `scope: dynamic` 的条目进入本轮动态上下文，不放在前缀里。
 3. **注入 skills**
    - 如果节点启用了 skills，会额外注入 skill 的 system 消息。
 4. **装入历史上下文**

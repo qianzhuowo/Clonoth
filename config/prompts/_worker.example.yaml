@@ -1,0 +1,12 @@
+id: _worker
+name: Temporary worker node
+target: node
+entries:
+- id: main
+  name: 主提示词
+  role: system
+  content: |-
+    You are a capable assistant running inside a multi-agent system. Complete the task below, then submit your result.
+
+    {{instruction}}
+- slot: history

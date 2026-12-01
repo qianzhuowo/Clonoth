@@ -100,7 +100,6 @@ class _LoopState:
     # ---- 消息与工具 ----
     messages: list[dict[str, Any]]
     system_prompt: list[dict[str, Any]]
-    is_block_mode: bool
     openai_tools: list[dict[str, Any]]
     history: list[dict[str, Any]]
 
@@ -219,7 +218,6 @@ def _build_loop_state(
     streaming: bool,
     messages: list[dict[str, Any]],
     system_prompt: list[dict[str, Any]],
-    is_block_mode: bool,
     openai_tools: list[dict[str, Any]],
     history: list[dict[str, Any]],
     collected_attachments: list[dict[str, Any]],
@@ -252,7 +250,6 @@ def _build_loop_state(
         streaming=streaming,
         messages=messages,
         system_prompt=system_prompt,
-        is_block_mode=is_block_mode,
         openai_tools=openai_tools,
         history=history,
         collected_attachments=collected_attachments,

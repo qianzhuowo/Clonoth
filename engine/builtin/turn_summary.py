@@ -15,4 +15,5 @@ PLUGIN_META = {
     "name": "turn_summary",
     "description": "轮摘要节点声明（system.turn_summarizer），由 supervisor 任务路由在 task 完成后触发。",
     "nodes": [{"file": "nodes/system.turn_summarizer.yaml"}],
+    "prompts": [{"file": "prompts/system.turn_summarizer.yaml"}],
 }

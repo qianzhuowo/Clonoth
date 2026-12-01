@@ -8,8 +8,13 @@ from typing import Any
 from clonoth_runtime import load_yaml_dict, load_runtime_config
 
 from engine.faces.nodes import declared_node
+from engine.prompt_presets import MIGRATE_HINT
 
 logger = logging.getLogger(__name__)
+
+
+class NodeConfigError(ValueError):
+    """节点声明不合法且必须由人处理（例如仍含已删除的 prompt 字段）。"""
 
 
 @dataclass
@@ -37,7 +42,8 @@ class Node:
     type: str  # "ai" | "tool" | "script"
     name: str = ""
     description: str = ""
-    prompt: str | list = ""  # system prompt：字符串模式或 block 列表模式
+    # 绑定的提示词预设 id（config/prompts/<id>.yaml）；空 = 与节点同 id 的预设。
+    preset: str = ""
     # [AutoC 2026-06-09] Why: script nodes need deterministic inline Python without invoking an LLM.
     # How: store the YAML script body verbatim and keep execution timeout on the node model.
     # Purpose: runner can execute type=script nodes directly while preserving existing AI node fields.
@@ -118,14 +124,11 @@ def _node_from_dict(workspace_root: Path, nid: str, data: dict) -> Node | None:
     if node_type not in {"ai", "tool", "script"}:
         return None
 
-    # prompt：字符串→字符串模式，列表→block 列表模式
-    raw_prompt = data.get("prompt")
-    if isinstance(raw_prompt, list):
-        prompt = raw_prompt
-    elif isinstance(raw_prompt, str):
-        prompt = raw_prompt.strip()
-    else:
-        prompt = ""
+    # 提示词只来自预设（engine/prompt_presets.py）；节点内联 prompt 已迁移删除。
+    if "prompt" in data:
+        raise NodeConfigError(
+            f"节点 {nid} 仍含 prompt 字段：提示词已改由 config/prompts/ 预设提供，{MIGRATE_HINT}")
+    preset = str(data.get("preset") or "").strip()
 
     # [AutoC 2026-06-09] Why: YAML may carry arbitrary values, but script execution expects source text.
     # How: accept only string script bodies and parse a positive numeric timeout with a safe default.
@@ -275,7 +278,7 @@ def _node_from_dict(workspace_root: Path, nid: str, data: dict) -> Node | None:
     # 供插件层通过 ToolContext._node_extra 零 IO 读取。
     _KNOWN_KEYS = {
         "kind", "id", "type", "name", "description",
-        "prompt", "tool_access", "skills", "memories",
+        "preset", "tool_access", "skills", "memories",
         "tool_mode", "output_mode", "output", "provider_options",
         "delegate_targets", "persistent", "script", "script_timeout_sec",
         "control_tools", "tool_catalog", "tool_catalog_expand",
@@ -287,7 +290,7 @@ def _node_from_dict(workspace_root: Path, nid: str, data: dict) -> Node | None:
         type=node_type,
         name=str(data.get("name") or nid).strip(),
         description=str(data.get("description") or "").strip(),
-        prompt=prompt,
+        preset=preset,
         script=script,
         script_timeout_sec=script_timeout_sec,
         tool_access=ta,

@@ -151,8 +151,8 @@ skills:
   mode: all
 delegate_targets:
   - other_node
-prompt: |
-  这里是 system prompt。
+# 可选：换绑到另一套提示词预设；省略 = 与节点同 id 的预设（config/prompts/bot_adapter.yaml）
+# preset: bot_adapter.alt
 ```
 
 常用字段：
@@ -163,7 +163,7 @@ prompt: |
 | `type` | 节点类型，支持 `ai` 或 `tool`。 |
 | `name` | 显示名称。 |
 | `description` | 节点说明。 |
-| `prompt` | system prompt。支持字符串或 block 列表。 |
+| `preset` | 绑定的提示词预设 id，省略时为节点 id（见下「提示词预设」）。节点 YAML 不再有 `prompt` 字段：仍含 `prompt` 的节点加载时报错，需运行 `scripts/migrate_prompts_to_presets.py`。 |
 | `model` | 节点专用模型。为空时使用全局默认。支持 `${VAR}` 和 `$ENV{VAR}`。 |
 | `api_key` | 节点专用 API key。支持环境变量引用。 |
 | `base_url` | 节点专用 base URL。支持环境变量引用。 |
@@ -174,12 +174,39 @@ prompt: |
 | `delegate_targets` | 允许委派的目标节点列表。 |
 | `switchable` | 设为 `false` 时节点只能被委派调用，不能作为会话入口：switch_node、`/v1/inbound` 指定 `entry_node_id`、定时任务指定入口都会被拒绝（`system.*` 与不存在的节点同样拒绝）。委派消息不受此限。默认 `true`。 |
 
-### 提示词片段 `{{include:...}}`
+### 提示词预设 `config/prompts/`
 
-`prompt`（字符串或 block 的 `content`）里的 `{{include:文件名}}` 会在组装提示词时替换为 `config/nodes/` 下该文件的内容（可带子目录，不能越出 `config/nodes/`；被包含的文件里的 include 继续展开，最多嵌套 3 层）。
+AI 节点的提示词只来自预设文件，节点按 id 绑定（`preset` 字段，缺省为节点 id）：
 
-- 本地文件不存在时，改用同目录的入库模板 `同名.example.扩展名`（如 `_persona.md` → `_persona.example.md`），并在日志里记一条 warning（含两个路径，每个进程只记一次）。含现场信息的片段（如人设 `_persona.md`）不入库，只入库模板。
-- 本地文件与模板都不存在（或路径越界、读取失败、嵌套过深）时，该指令替换为空串并记 warning，节点照常运行。`scripts/doctor.py` 用同一套解析检查所有节点：用模板代替报 warn，无法解析报 error。
+| 内容 | 位置 | 规则 |
+| --- | --- | --- |
+| 预设 | `config/prompts/<id>.yaml`（私有）/ `<id>.example.yaml`（入库模板） | 私有优先，缺失用模板（`clonoth_runtime.local_or_template`）。插件经 `PLUGIN_META.prompts` 声明的预设优先于两者，只读（内建 `system.*` 节点的预设在 `engine/builtin/prompts/`）。 |
+| 片段 | `config/prompts/fragments/<name>.md` / `<name>.example.md` | 同上。人设是普通片段：部署机的私有人设在 `config/prompts/fragments/persona.md`，模板 `persona.example.md`；通用规则 `shared.example.md`。 |
+
+```yaml
+id: qq.orchestrator
+name: QQ 综合入口
+target: node
+entries:
+  - {id: shared, name: 通用规则, role: system, fragment: shared}
+  - {id: persona, name: 人设, role: system, fragment: persona}
+  - id: main
+    name: 主提示词
+    role: system          # system / user / assistant，逐条可改
+    content: |
+      你是 {{node_name}}（{{node_id}}）。当前时间：{{now}}。
+      {{instruction}}
+  - slot: section:draw.image_tools   # 把一个 static prompt section 放到这里
+  - slot: history                    # 会话历史，必须且只出现一次
+  - {id: tail, role: system, enabled: false, depth: 2, content: "历史后提醒"}
+```
+
+- 文本条目：`id`（预设内唯一，`[A-Za-z0-9_-]{1,64}`）、`name`、`role`、`enabled`（默认 true）、`content` 与 `fragment` 二选一、可选 `depth`（从末尾倒数第 N 条处插入）、可选 `scope: dynamic`（不放在前缀里，而是进本轮动态上下文，按内容去重；不能设 depth）。内容与片段都渲染 `{{变量}}`（`node_id node_name now instruction workspace_root os_name …`），片段内不再支持嵌套引用。
+- 每个启用的文本条目各自成一条消息，相邻同角色条目不合并。
+- 槽位：`history`（必须一次；其后的条目在本轮输入与动态上下文之后，带 depth 的倒插）、`section:<name>`（只能在 history 前、不能停用）。没被槽位放置的 static section 按注册 order 排在 history 前。动态 section 与本轮输入固定紧跟历史，不能放置。
+- 预设或片段缺失、校验失败时节点运行报错，`scripts/doctor.py` 用同一套解析检查（片段用模板代替报 warn）。
+
+从旧版（节点 YAML 的 `prompt` / `{{include:…}}` / `# %%DYNAMIC%%`）升级：先 `git pull`，再运行 `python scripts/migrate_prompts_to_presets.py --check`，无错误后去掉 `--check` 运行，然后重启。脚本把 `config/nodes/_*.md` 片段原文搬到 `config/prompts/fragments/`（`_persona.md` → `persona.md`），把仍含 `prompt` 的节点（如 `.local.yaml`）转成预设；对每个节点比较迁移前后拼接的提示词文本，不一致即失败、不写任何文件。脚本离线、幂等。
 
 ### 工具访问控制
 

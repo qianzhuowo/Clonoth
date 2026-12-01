@@ -194,6 +194,8 @@ def _load_plugins(report: Report, root: Path, capture: _ErrorLogCapture) -> None
     ctx = EngineContext(hooks=registry)
     ctx.contributions.mount("routes", PluginRoutesFace())
     ctx.contributions.mount("nodes", PluginNodesFace())
+    from engine.faces.prompts import PluginPromptsFace
+    ctx.contributions.mount("prompts", PluginPromptsFace())
     auto_discover_and_register(registry, context=ctx)
     for message in capture.messages:
         report.add("plugins.builtin", "error", message)
@@ -248,24 +250,40 @@ def check_nodes(report: Report, root: Path) -> dict[str, Any]:
     return nodes
 
 
-def check_includes(report: Report, root: Path, nodes: dict[str, Any]) -> None:
-    """用引擎同一个 expand_includes 展开各节点提示词：用模板代替报 warn，无法解析报 error。"""
-    from engine.prompt import IncludeResolution, expand_includes
+def check_presets(report: Report, root: Path, nodes: dict[str, Any]) -> None:
+    """AI 节点绑定的提示词预设：用引擎同一套解析与渲染（engine.prompt.assemble_prompt）。
 
-    nodes_dir = root / "config" / "nodes"
+    预设或片段缺失、校验失败报 error；片段用模板代替报 warn；config/nodes 下残留的
+    旧 include 片段（_*.md）报 error 并指向迁移脚本。
+    """
+    from engine.node import Node
+    from engine.prompt import assemble_prompt, node_preset_id
+    from engine.prompt_presets import MIGRATE_HINT, PresetError, load_preset, resolve_fragment
+
+    leftovers = sorted(p.name for p in (root / "config" / "nodes").glob("_*.md"))
+    if leftovers:
+        report.add("prompts.legacy", "error", f"config/nodes 下仍有旧 include 片段 {leftovers}：{MIGRATE_HINT}")
+    from_template: dict[str, tuple[Any, list[str]]] = {}
     for nid, node in sorted(nodes.items()):
-        raw = node.prompt
-        texts = [str(b.get("content") or "") for b in raw if isinstance(b, dict)] if isinstance(raw, list) else [str(raw or "")]
-        seen: dict[tuple[str, str], IncludeResolution] = {}
-        for text in texts:
-            expand_includes(text, nodes_dir, on_resolve=lambda r: seen.setdefault((r.name, r.error), r))
-        for res in seen.values():
-            if res.path is None:
-                report.add(f"nodes.{nid}.include", "error", f"{{{{include:{res.name}}}}} 无法解析：{res.error}")
-            elif res.from_template:
-                report.add(f"nodes.{nid}.include", "warn",
-                           f"{res.requested.relative_to(root.resolve()).as_posix()} 不存在，"
-                           f"使用模板 {res.path.relative_to(root.resolve()).as_posix()}")
+        if not isinstance(node, Node) or node.type != "ai":
+            continue
+        pid = node_preset_id(node)
+        try:
+            preset = load_preset(root, pid)
+            assemble_prompt(root, node, preset=preset)
+        except PresetError as exc:
+            report.add(f"nodes.{nid}.preset", "error", str(exc))
+            continue
+        for entry in preset.entries:
+            if entry.fragment is None:
+                continue
+            res = resolve_fragment(root, entry.fragment)
+            if res.from_template:
+                from_template.setdefault(entry.fragment, (res, []))[1].append(nid)
+    for name, (res, users) in sorted(from_template.items()):
+        report.add(f"prompts.fragments.{name}", "warn",
+                   f"{res.requested.relative_to(root.resolve()).as_posix()} 不存在，使用模板 "
+                   f"{res.path.relative_to(root.resolve()).as_posix()}（引用方：{', '.join(users)}）")
 
 
 def check_delegates(report: Report, root: Path, nodes: dict[str, Any]) -> None:
@@ -338,7 +356,7 @@ def run(root: Path, config_path: Path) -> Report:
         return report
     cfg = check_config(report, root, config_path)
     nodes = check_nodes(report, root)
-    check_includes(report, root, nodes)
+    check_presets(report, root, nodes)
     check_delegates(report, root, nodes)
     check_channels(report, cfg, nodes)
     check_frontend(report, root)

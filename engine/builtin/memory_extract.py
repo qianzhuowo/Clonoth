@@ -31,6 +31,7 @@ PLUGIN_META = {
     "requires": ["knowledge_inject"],
     # [AutoC 2026-08-30] system.memory_extractor 节点从 engine/system_nodes/ 迁移为插件声明。
     "nodes": [{"file": "nodes/system.memory_extractor.yaml"}],
+    "prompts": [{"file": "prompts/system.memory_extractor.yaml"}],
 }
 
 

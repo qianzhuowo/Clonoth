@@ -59,7 +59,7 @@ const EMPTY_NODE_CONFIG_FORM: NodeConfigFormState = {
   tool_access_mode: 'all',
   tool_access_allowText: '',
   tool_access_denyText: '',
-  prompt: '',
+  preset: '',
 };
 
 export const SystemSettingsRightPanel = () => {
@@ -271,10 +271,14 @@ export const AgentsSettingsRightPanel = () => {
                   <span>持久化</span>
                   <input checked={nodeConfigForm.persistent} onChange={(event) => updateNodeConfigForm({ persistent: event.target.checked })} type="checkbox" />
                 </label>
-                <label className="block">
-                  <span className={STRUCTURED_LABEL_CLASS}>系统提示词</span>
-                  <textarea className={`${STRUCTURED_INPUT_CLASS} min-h-[12rem]`} onChange={(event) => updateNodeConfigForm({ prompt: event.target.value })} rows={12} value={nodeConfigForm.prompt} />
-                </label>
+                {nodeConfigForm.type === 'ai' && (
+                  <div className="block">
+                    <span className={STRUCTURED_LABEL_CLASS}>系统提示词</span>
+                    <p className="border border-[var(--duties-border)] bg-[var(--duties-bg)] p-2 text-[var(--duties-muted)]">
+                      提示词已迁移至预设：config/prompts/{nodeConfigForm.preset || nodeConfigForm.id}.yaml（缺失时用同名 .example.yaml 模板）。此处只读，编辑页面将在「提示词」页提供。
+                    </p>
+                  </div>
+                )}
                 <label className="block">
                   <span className={STRUCTURED_LABEL_CLASS}>委派目标，使用英文逗号分隔</span>
                   <input className={STRUCTURED_INPUT_CLASS} onChange={(event) => updateNodeConfigForm({ delegate_targetsText: event.target.value })} value={nodeConfigForm.delegate_targetsText} />

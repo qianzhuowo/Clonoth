@@ -49,11 +49,23 @@ tool_access:
   mode: all
   deny:
   - manage_memory:!list
-prompt: |
-  You are a capable assistant running inside a multi-agent system. Complete the task below, then submit your result.
-
-  {{instruction}}
 delegate_targets: []
+"""
+
+
+# _worker 的默认提示词预设（入库模板是 config/prompts/_worker.example.yaml；没有模板的工作区由此生成私有文件）。
+WORKER_PRESET_YAML = """id: _worker
+name: Temporary worker node
+target: node
+entries:
+- id: main
+  name: 主提示词
+  role: system
+  content: |-
+    You are a capable assistant running inside a multi-agent system. Complete the task below, then submit your result.
+
+    {{instruction}}
+- slot: history
 """
 
 
@@ -68,6 +80,11 @@ def ensure_worker_node_yaml(workspace_root: Path) -> Path:
     target = Path(workspace_root) / "config" / "nodes" / "_worker.yaml"
     if not target.exists():
         atomic_write_text(target, WORKER_NODE_YAML)
+    from clonoth_runtime import local_or_template
+    from engine.prompt_presets import preset_path
+    preset = preset_path(workspace_root, "_worker")
+    if local_or_template(preset) is None:
+        atomic_write_text(preset, WORKER_PRESET_YAML)
     return target
 
 

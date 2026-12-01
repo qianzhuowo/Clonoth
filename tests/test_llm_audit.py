@@ -79,7 +79,7 @@ def make_state(tmp_path, prov, mode="errors", **cfg):
     return _LoopState(
         rctx=FakeRunContext(tmp_path), node=SimpleNamespace(id="node", strip_images=False), provider=prov,
         registry=None, run_id="run", context_ref="", runtime_cfg={}, streaming=False,
-        messages=[{"role": "user", "content": "hi"}], system_prompt=[], is_block_mode=False,
+        messages=[{"role": "user", "content": "hi"}], system_prompt=[],
         openai_tools=TOOLS, history=[], collected_attachments=[], tool_produced_attachments=[],
         retry_max=0, use_stream=False, audit=audit,
     )

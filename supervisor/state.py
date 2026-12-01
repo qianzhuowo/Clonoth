@@ -135,6 +135,8 @@ class SupervisorState(SessionMixin, TaskStoreMixin, TaskRouterMixin):
         # supervisor node list and switch-node discovery in this process.
         from engine.faces.nodes import PluginNodesFace
         _supervisor_ctx.contributions.mount("nodes", PluginNodesFace())
+        from engine.faces.prompts import PluginPromptsFace
+        _supervisor_ctx.contributions.mount("prompts", PluginPromptsFace())
         _builtin_handlers = auto_discover_and_register(self.hook_registry, context=_supervisor_ctx)
         # Why: the Clonoth runtime may temporarily run with a reduced built-in
         # handler set while features are being rolled out. How: keep optional

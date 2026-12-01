@@ -73,7 +73,7 @@ def make_state(tmp_path, provider, *, tool_mode="native", output_mode="hybrid", 
         rctx=FakeRunContext(tmp_path),
         node=SimpleNamespace(id="qq.chat", strip_images=False, output_mode=output_mode, tool_mode=tool_mode),
         provider=provider, registry=None, run_id="run", context_ref="", runtime_cfg={}, streaming=False,
-        messages=[{"role": "user", "content": "hi"}], system_prompt=[], is_block_mode=False,
+        messages=[{"role": "user", "content": "hi"}], system_prompt=[],
         openai_tools=[], history=[], collected_attachments=[], tool_produced_attachments=[],
         retry_max=0, use_stream=False, formatter=create_tool_formatter(tool_mode),
     )

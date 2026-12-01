@@ -375,25 +375,29 @@ def test_dynamic_tail_alignment_uau_uas_prefill_guard_and_prompt_static_isolatio
     from engine.node import Node
     from engine.prompt import assemble_prompt
 
-    node = Node(
-        id="ereuna_main",
-        name="Ereuna",
-        type="ai",
-        prompt="Static system {{os_name}} {{now}}\n# %%DYNAMIC%%\nDynamic turn {{now}} {{instruction}}",
-        tool_mode="native",
-    )
+    import yaml
+    prompts = tmp_path / "config" / "prompts"
+    prompts.mkdir(parents=True)
+    (prompts / "ereuna_main.yaml").write_text(yaml.safe_dump({"id": "ereuna_main", "entries": [
+        {"id": "main", "content": "Static system {{os_name}}"},
+        {"slot": "history"},
+        {"id": "turn", "scope": "dynamic", "content": "Dynamic turn {{now}} {{instruction}}"},
+    ]}), encoding="utf-8")
+    node = Node(id="ereuna_main", name="Ereuna", type="ai", tool_mode="native")
     prompt_msgs = assemble_prompt(
         tmp_path,
         node,
         variables={"now": "2026-10-27 12:00 UTC", "instruction": "hello # %%DYNAMIC%% world"},
     )
-    assert len(prompt_msgs) == 2
-    assert "2026-10-27 12:00 UTC" not in prompt_msgs[0]["content"]
-    assert "2026-10-27 12:00 UTC" in prompt_msgs[1]["content"]
-    assert "hello # %%DYNAMIC%% world" in prompt_msgs[1]["content"]
+    static = [m for m in prompt_msgs if "content" in m and not m.get("_prompt_dynamic")]
+    dynamic = [m for m in prompt_msgs if m.get("_prompt_dynamic")]
+    assert len(static) == 1 and len(dynamic) == 1
+    assert "2026-10-27 12:00 UTC" not in static[0]["content"]
+    assert "2026-10-27 12:00 UTC" in dynamic[0]["content"]
+    assert "hello # %%DYNAMIC%% world" in dynamic[0]["content"]
 
     # Scheme C: history -> instruction -> dynamic; tool steps only append afterward.
-    str_msgs, is_block, _skipped = assemble_messages_with_injections(
+    str_msgs, _skipped = assemble_messages_with_injections(
         system_prompt=prompt_msgs,
         skill_static=[],
         skill_dynamic=[],
@@ -403,7 +407,6 @@ def test_dynamic_tail_alignment_uau_uas_prefill_guard_and_prompt_static_isolatio
         instruction="turn1_q",
         workspace_root=tmp_path,
     )
-    assert not is_block
     assert [m["role"] for m in str_msgs] == ["system", "user", "assistant", "user", "user"]
     assert str_msgs[3]["content"] == "turn1_q"
     assert str_msgs[4].get("_dynamic") is True

@@ -176,6 +176,9 @@ def _run_node(tmp_path: Path, probe: _TakeoverProbe, **kwargs: Any):
     rctx = _rctx(tmp_path, http)
     provider = _ForbiddenProvider()
     node = Node(id=DRAW_NODE_ID, type="ai", output_mode="hybrid")
+    (Path(rctx.workspace_root) / "config" / "prompts").mkdir(parents=True, exist_ok=True)
+    (Path(rctx.workspace_root) / "config" / "prompts" / f"{node.id}.yaml").write_text(
+        "entries:\n  - {id: main, content: planner}\n  - {slot: history}\n", encoding="utf-8")
     action = asyncio.run(run_ai_node(
         rctx=rctx, node=node, provider=provider, registry=probe.registry,
         instruction="画一张初音未来", history=[{"role": "user", "content": "之前的对话"}], **kwargs,

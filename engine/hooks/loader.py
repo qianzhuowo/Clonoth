@@ -76,57 +76,71 @@ def register_declared_tools(module_name: str, meta: dict[str, Any], tool_registr
     return disposers
 
 
-def register_declared_nodes(module_name: str, meta: dict[str, Any], context: Any, module: Any = None) -> None:
-    """Register PLUGIN_META.nodes declarations into the mounted nodes face.
+def _declarations(module_name: str, meta: dict[str, Any], key: str, context: Any, module: Any) -> tuple[Any, list[tuple[dict[str, Any], str]]]:
+    """Resolve PLUGIN_META.<key> into (mounted face, [(decl, source_path)]).
 
-    [AutoC 2026-08-30] Why: plugins ship their own nodes (and override kernel
-    defaults) without writing into config/nodes/. How: each entry is either an
-    inline node dict (same schema as a node YAML) or a {"file": "nodes/x.yaml"}
-    reference resolved against the plugin directory (containment-checked,
-    YAML-parsed). Declarations register on the face mounted as
-    ctx.contributions.nodes; when no face is mounted (process without the
-    face), the declaration is skipped with a warning. Disposers are recorded
-    by the face itself into the shared ledger.
+    Each entry is an inline dict or a {"file": "<dir>/x.yaml"} reference resolved
+    against the plugin directory (containment-checked, YAML-parsed, id defaults
+    to the file stem). Returns (None, []) when the face is not mounted here.
     """
-    raw_nodes = meta.get("nodes")
-    if raw_nodes is None:
-        return
-    if not isinstance(raw_nodes, list):
-        raise ValueError(f"{module_name} PLUGIN_META.nodes must be a list")
+    raw = meta.get(key)
+    if raw is None:
+        return None, []
+    if not isinstance(raw, list):
+        raise ValueError(f"{module_name} PLUGIN_META.{key} must be a list")
     face = None
     contributions = getattr(context, "contributions", None)
     if contributions is not None:
         getter = getattr(contributions, "get", None)
-        face = getter("nodes") if callable(getter) else None
+        face = getter(key) if callable(getter) else None
     if face is None:
-        if raw_nodes:
-            logger.warning(
-                "%s declares PLUGIN_META.nodes but no nodes face is mounted in this process",
-                module_name,
-            )
-        return
+        if raw:
+            logger.warning("%s declares PLUGIN_META.%s but no %s face is mounted in this process", module_name, key, key)
+        return None, []
     base = None
     mod_file = getattr(module, "__file__", None) if module is not None else None
     if mod_file:
         base = Path(mod_file).resolve().parent
-    for decl in raw_nodes:
+    out: list[tuple[dict[str, Any], str]] = []
+    for decl in raw:
         source_path = ""
         if isinstance(decl, dict) and set(decl.keys()) == {"file"}:
             rel = str(decl.get("file") or "").strip()
             if base is None or not rel:
-                raise ValueError(f"{module_name} node file reference requires a module path")
+                raise ValueError(f"{module_name} {key} file reference requires a module path")
             target = (base / rel).resolve()
             if base != target and base not in target.parents:
-                raise ValueError(f"node declaration file escapes plugin directory: {rel!r}")
+                raise ValueError(f"{key} declaration file escapes plugin directory: {rel!r}")
             data = yaml.safe_load(target.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
-                raise ValueError(f"node declaration file {rel!r} did not parse to a dict")
-            # Why: node YAML files conventionally omit id and take the file stem.
-            # How: fill the stem only when the file carries no explicit id.
-            # Purpose: file-ref declarations behave like files under config/nodes/.
+                raise ValueError(f"{key} declaration file {rel!r} did not parse to a dict")
             data.setdefault("id", target.stem)
             decl = data
             source_path = str(target)
+        out.append((decl, source_path))
+    return face, out
+
+
+def register_declared_nodes(module_name: str, meta: dict[str, Any], context: Any, module: Any = None) -> None:
+    """Register PLUGIN_META.nodes declarations into the mounted nodes face.
+
+    [AutoC 2026-08-30] Plugins ship their own nodes (and override kernel
+    defaults) without writing into config/nodes/. Disposers are recorded by the
+    face itself into the shared ledger.
+    """
+    face, decls = _declarations(module_name, meta, "nodes", context, module)
+    for decl, source_path in decls:
+        face.register(decl, source_path=source_path)
+
+
+def register_declared_prompts(module_name: str, meta: dict[str, Any], context: Any, module: Any = None) -> None:
+    """Register PLUGIN_META.prompts preset declarations into the mounted prompts face.
+
+    Same schema as config/prompts/<id>.yaml (engine/prompt_presets.py); a
+    plugin-declared preset wins over config/prompts/ for that id.
+    """
+    face, decls = _declarations(module_name, meta, "prompts", context, module)
+    for decl, source_path in decls:
         face.register(decl, source_path=source_path)
 
 
@@ -161,6 +175,7 @@ def register_meta_handler(
             hook_registry.add_plugin_disposer(ledger_name, teardown)
         register_declared_tools(module.__name__, meta, tool_registry)
         register_declared_nodes(module.__name__, meta, context, module)
+        register_declared_prompts(module.__name__, meta, context, module)
     return instance
 
 

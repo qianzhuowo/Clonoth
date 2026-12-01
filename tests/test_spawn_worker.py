@@ -91,7 +91,10 @@ def test_builtin_worker_template_is_ephemeral() -> None:
     assert worker is not None
     assert worker.persistent is False
     assert worker.tool_access.mode == "all"
-    assert "{{instruction}}" in str(worker.prompt)
+    from engine.prompt import node_preset_id
+    from engine.prompt_presets import load_preset
+    preset = load_preset(workspace_root, node_preset_id(worker))
+    assert any("{{instruction}}" in (e.content or "") for e in preset.entries)
 
 
 def test_unified_dispatch_to_spec_and_dynamic_refresh(tmp_path: Path) -> None:

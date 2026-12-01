@@ -145,6 +145,9 @@ def test_engine_node_is_taken_over_by_draw_agent(tmp_path: Path, monkeypatch, en
     rctx = _rctx(root, http)
     provider = _Provider()
     node = Node(id=NODE_ID, type="ai", output_mode="hybrid", tool_access=ToolAccess(mode="allowlist", allow=["search_web"]))
+    (Path(root) / "config" / "prompts").mkdir(parents=True, exist_ok=True)
+    (Path(root) / "config" / "prompts" / f"{node.id}.yaml").write_text(
+        "entries:\n  - {id: main, content: planner}\n  - {slot: history}\n", encoding="utf-8")
 
     action = asyncio.run(run_ai_node(
         rctx=rctx, node=node, provider=provider, registry=engine_plugin,

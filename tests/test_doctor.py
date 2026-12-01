@@ -32,7 +32,12 @@ def test_reports_missing_delegate_and_unknown_channel(tmp_path):
     nodes = tmp_path / "config" / "nodes"
     nodes.mkdir(parents=True)
     (nodes / "t.lead.yaml").write_text(
-        "id: t.lead\ntype: ai\nprompt: hi\ndelegate_targets:\n  - t.ghost\n", encoding="utf-8")
+        "id: t.lead\ntype: ai\ndelegate_targets:\n  - t.ghost\n", encoding="utf-8")
+    (nodes / "t.old.yaml").write_text("id: t.old\ntype: ai\nprompt: hi\n", encoding="utf-8")
+    prompts = tmp_path / "config" / "prompts"
+    prompts.mkdir(parents=True)
+    (prompts / "t.lead.example.yaml").write_text(
+        "id: t.lead\nentries:\n  - {id: main, fragment: gone}\n  - {slot: history}\n", encoding="utf-8")
 
     code, checks = _doctor("--root", str(tmp_path))
     errors = _errors(checks)
@@ -41,6 +46,8 @@ def test_reports_missing_delegate_and_unknown_channel(tmp_path):
     assert "t.lead" in errors["delegates.t.ghost"]
     assert "渠道不存在：nope" in errors["channels.nodes"] and "t.lead" in errors["channels.nodes"]
     assert "gone" in errors["channels.fallback.image.gone"]
+    assert "片段 gone 不存在" in errors["nodes.t.lead.preset"]
+    assert "migrate_prompts_to_presets.py" in errors["nodes.t.old"]
     # 节点文件不能被 migrate 改写
     assert "delegate_targets" in (nodes / "t.lead.yaml").read_text(encoding="utf-8")
 

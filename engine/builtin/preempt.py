@@ -343,7 +343,6 @@ async def _inject_preempt_message(ctx: Any, ls: Any) -> None:
         node=ls.node,
         runtime_cfg=ls.runtime_cfg,
         instruction=new_instruction,
-        is_block_mode=ls.is_block_mode,
         system_prompt=ls.system_prompt,
         session_id=ls.rctx.session_id or "",
         workspace_name=ls.rctx.workspace_name or "",

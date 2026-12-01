@@ -85,7 +85,7 @@ def make_state(tmp_path, provider, **kw):
     fields = dict(
         rctx=FakeRunContext(tmp_path), node=SimpleNamespace(id="node", strip_images=False), provider=provider,
         registry=None, run_id="run", context_ref="", runtime_cfg={}, streaming=True,
-        messages=[{"role": "user", "content": "hi"}], system_prompt=[], is_block_mode=False,
+        messages=[{"role": "user", "content": "hi"}], system_prompt=[],
         openai_tools=[], history=[], collected_attachments=[], tool_produced_attachments=[],
         retry_max=0, retry_max_wait=60.0, use_stream=True,
         first_output_timeout=0.25, stream_stall_timeout=0.25, chat_response_timeout=0.25,

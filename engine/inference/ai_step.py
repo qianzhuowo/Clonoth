@@ -1162,6 +1162,8 @@ async def run_ai_node(
     # fresh thin face per ai_step call shares the same declarations.
     from engine.faces.nodes import PluginNodesFace
     _engine_ctx.contributions.mount("nodes", PluginNodesFace())
+    from engine.faces.prompts import PluginPromptsFace
+    _engine_ctx.contributions.mount("prompts", PluginPromptsFace())
     auto_discover_and_register(hook_registry, tool_registry=registry, context=_engine_ctx)
     # Phase 3 External Hook Plugins：每次进入 AI 节点时扫描工作区 plugins/。
     # 原因：用户需要在不修改 engine 源码的情况下添加自定义 handler。
@@ -1181,7 +1183,6 @@ async def run_ai_node(
 
     # ---- 恢复或新建消息历史 ----
     step_count = 0
-    _is_block_mode = False
     system_prompt: list[dict[str, Any]] = []
     # Phase 3 Hook System：初始组装只生成不含知识注入的 prompt 骨架。
     # Why: inference core should know only the hook point, not concrete knowledge
@@ -1238,7 +1239,7 @@ async def run_ai_node(
             workspace_name=rctx.workspace_name,
             workspace=rctx.workspace,
         )
-        messages, _is_block_mode, system_prompt = _assembly.messages, _assembly.is_block_mode, _assembly.system_prompt
+        messages, system_prompt = _assembly.messages, _assembly.system_prompt
         if resume_data and not instruction:
             messages = [message for message in messages if not (is_dynamic_context(message) and not message.get("id") and not message.get("_persisted_dynamic"))]
         _assembled_fresh = True
@@ -1310,7 +1311,7 @@ async def run_ai_node(
         rctx=rctx, node=node, provider=provider, registry=registry,
         run_id=run_id, context_ref=context_ref, runtime_cfg=runtime_cfg,
         streaming=streaming, messages=messages, system_prompt=system_prompt,
-        is_block_mode=_is_block_mode, openai_tools=openai_tools, history=history,
+        openai_tools=openai_tools, history=history,
         collected_attachments=collected_attachments,
         tool_produced_attachments=_tool_produced_attachments,
         formatter=formatter, allowed_real_tools=_allowed_real_tools,
@@ -1334,7 +1335,7 @@ async def run_ai_node(
         if not has_current_task_anchor(ls.messages, rctx.task_id):
             rebuild_dynamic_context(
                 ls.messages, workspace_root=rctx.workspace_root, node=node, runtime_cfg=runtime_cfg,
-                instruction=rctx.user_text or instruction, is_block_mode=_is_block_mode,
+                instruction=rctx.user_text or instruction,
                 system_prompt=system_prompt, session_id=rctx.session_id,
                 workspace_name=rctx.workspace_name, task_context=rctx.task_context, workspace=rctx.workspace,
             )

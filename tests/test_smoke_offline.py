@@ -22,7 +22,7 @@ def test_supervisor_app_health_and_node_list(tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "get_web_auth", lambda: None)
     nodes_dir = tmp_path / "config" / "nodes"
     nodes_dir.mkdir(parents=True)
-    (nodes_dir / "smoke.entry.yaml").write_text("id: smoke.entry\ntype: ai\nprompt: hi\n", encoding="utf-8")
+    (nodes_dir / "smoke.entry.yaml").write_text("id: smoke.entry\ntype: ai\n", encoding="utf-8")
     state = SupervisorState(
         workspace_root=tmp_path,
         eventlog=EventLog(tmp_path / "events.jsonl", run_id="smoke"),

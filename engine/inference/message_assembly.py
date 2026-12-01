@@ -11,7 +11,7 @@ from ..compact import INHERITABLE_INJECTED_HASH_PREFIXES
 from engine.faces.prompt_sections import PromptSectionContext, content_sha1, prompt_section_registry
 from ..attachments import build_multimodal_content
 from ..node import Node
-from ..prompt import assemble_prompt
+from ..prompt import PROMPT_DYNAMIC_KEY, assemble_prompt
 from ..prompt_segments import SEGMENTS_KEY, PromptSegment, SegmentedText, flatten, make_segment, whole
 from ..context_window.meter import context_policy
 
@@ -57,12 +57,14 @@ def has_current_task_anchor(messages: list[dict[str, Any]] | None, task_id: str)
     return False
 
 
-def _build_dynamic_message(parts: list[SegmentedText], injected_hashes: dict[str, str], *, is_block_mode: bool) -> dict[str, Any]:
-    prefix = (
-        "Below is this turn's dynamic context; it may change between turns.\n\n"
-        if is_block_mode
-        else "Below is this turn's dynamic context information; it may change between turns. If it is irrelevant to the current task, ignore it and continue with your previous work.\n\n"
-    )
+_DYNAMIC_PREFIX = (
+    "Below is this turn's dynamic context information; it may change between turns. "
+    "If it is irrelevant to the current task, ignore it and continue with your previous work.\n\n"
+)
+
+
+def _build_dynamic_message(parts: list[SegmentedText], injected_hashes: dict[str, str]) -> dict[str, Any]:
+    prefix = _DYNAMIC_PREFIX
     body = SegmentedText(scope="dynamic")
     body.add("runtime", prefix, label="动态上下文前缀", owner="message_assembly", ref={"owner": "message_assembly"})
     for index, part in enumerate(parts):
@@ -80,7 +82,7 @@ def _dynamic_unit(text: str, section: str, item: str) -> SegmentedText:
 
 
 def _collect_incremental_dynamic_parts(
-    *, system_prompt: list[dict[str, Any]], is_block_mode: bool,
+    *, system_prompt: list[dict[str, Any]],
     skill_dynamic: list[dict[str, Any]], memory_dynamic: list[dict[str, Any]],
     section_entries: list[tuple[str, str, dict[str, str]]], active_injected: dict[str, str],
 ) -> tuple[list[SegmentedText], dict[str, str], list[dict[str, Any]]]:
@@ -94,12 +96,16 @@ def _collect_incremental_dynamic_parts(
             skipped.append(make_segment(seg["kind"], unit.text, label=seg["label"], owner=seg["owner"], ref=seg["ref"],
                                         role="user", scope="dynamic", skipped="dedup"))
 
-    if not is_block_mode and len(system_prompt) >= 2 and system_prompt[1].get("content"):
-        unit = SegmentedText.from_message(system_prompt[1], scope="dynamic")
+    for item in system_prompt:
+        entry_id = item.get(PROMPT_DYNAMIC_KEY)
+        if not entry_id:
+            continue
+        unit = SegmentedText.from_message(item, scope="dynamic")
         normalized = _normalize_prompt_dynamic_for_hash(unit.text)
-        if normalized and active_injected.get("prompt_dynamic") != content_sha1(normalized):
+        key = f"preset:{entry_id}"
+        if normalized and active_injected.get(key) != content_sha1(normalized):
             parts.append(unit)
-            new_hashes["prompt_dynamic"] = content_sha1(normalized)
+            new_hashes[key] = content_sha1(normalized)
         elif normalized:
             skip(unit)
     for scope, units in (("skill_block", skill_dynamic), ("memory_block", memory_dynamic)):
@@ -145,10 +151,12 @@ def conversational_history(history: list[dict[str, Any]]) -> list[dict[str, Any]
 
 @dataclass
 class PromptAssembly:
-    """一次拼装的结果。segments = flatten(messages) + 因去重未发送的段（段本身挂在各消息的 _segments 上）。"""
+    """一次拼装的结果。segments = flatten(messages) + 因去重未发送的段（段本身挂在各消息的 _segments 上）。
+
+    system_prompt 是 engine.prompt.assemble_prompt 的版式列表（条目消息与槽位），恢复/抢占时
+    rebuild_dynamic_context 用它重算动态条目。"""
 
     messages: list[dict[str, Any]]
-    is_block_mode: bool
     system_prompt: list[dict[str, Any]]
     segments: list[PromptSegment]
 
@@ -163,38 +171,42 @@ def assemble_messages_with_injections(
     attachments: list[dict[str, Any]] | None = None, skill_static: list[dict[str, Any]] | None = None,
     skill_dynamic: list[dict[str, Any]] | None = None, memory_static: list[dict[str, Any]] | None = None,
     memory_dynamic: list[dict[str, Any]] | None = None, section_context: PromptSectionContext | None = None,
-) -> tuple[list[dict[str, Any]], bool, list[dict[str, Any]]]:
-    """Build one canonical layout: stable prefix, history, User_N, Dynamic_N.
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """按预设版式拼装：history 前的条目与 section 槽位 → 未放置的 static section → 历史 → User_N →
+    Dynamic_N → history 后的条目 → 带 depth 的条目倒插。
 
-    返回 (messages, is_block_mode, 因去重未发送的段)；每条消息都带 _segments。"""
-    is_block_mode = any(message.get("role") == "history" for message in system_prompt)
-    section_static = prompt_section_registry.render_messages("static", section_context) if section_context is not None else []
+    返回 (messages, 因去重未发送的段)；每条消息都带 _segments。"""
+    section_static = prompt_section_registry.render_static_named(section_context) if section_context is not None else []
     section_entries = prompt_section_registry.render_dynamic_entries(section_context) if section_context is not None else []
     parts, hashes, skipped = _collect_incremental_dynamic_parts(
-        system_prompt=system_prompt, is_block_mode=is_block_mode, skill_dynamic=skill_dynamic or [],
+        system_prompt=system_prompt, skill_dynamic=skill_dynamic or [],
         memory_dynamic=memory_dynamic or [], section_entries=section_entries,
         active_injected=collect_active_injected_hashes(history),
     )
+    placed = {item["slot"][len("section:"):] for item in system_prompt if str(item.get("slot") or "").startswith("section:")}
     messages: list[dict[str, Any]] = []
     post_blocks: list[dict[str, Any]] = []
     depth_blocks: list[dict[str, Any]] = []
-    if is_block_mode:
-        found_marker = False
-        for block in system_prompt:
-            if block.get("role") == "history":
-                found_marker = True
-            elif not found_marker:
-                messages.append(block)
-            elif "depth" in block:
-                depth_blocks.append(block)
-            else:
-                post_blocks.append(block)
-    elif system_prompt:
-        messages.append(system_prompt[0])
+    found_history = False
+    for item in system_prompt:
+        slot = str(item.get("slot") or "")
+        if slot == "history":
+            found_history = True
+        elif slot.startswith("section:"):
+            name = slot[len("section:"):]
+            messages.extend(msg for sec, msg in section_static if sec == name)
+        elif item.get(PROMPT_DYNAMIC_KEY):
+            continue
+        elif not found_history:
+            messages.append(item)
+        elif "depth" in item:
+            depth_blocks.append(item)
+        else:
+            post_blocks.append(item)
     for unit in [*(skill_static or []), *(memory_static or [])]:
         messages.append(unit if SEGMENTS_KEY in unit else whole(dict(unit), "slot_section", label="knowledge",
                                                                owner="knowledge", ref={"section": "knowledge"}, scope="static"))
-    messages.extend(section_static)
+    messages.extend(msg for sec, msg in section_static if sec not in placed)
     messages.extend(_history_message(message) for message in history)
     last = history[-1] if history else None
     if last is not None and last.get("role") == "user" and not is_dynamic_context(last) and isinstance(last.get("content"), str) and last["content"].strip() == instruction.strip():
@@ -205,11 +217,11 @@ def assemble_messages_with_injections(
     elif instruction:
         messages.append(whole({"role": "user", "content": instruction}, "turn_input", label="本轮输入", owner="turn"))
     if parts:
-        messages.append(_build_dynamic_message(parts, hashes, is_block_mode=is_block_mode))
+        messages.append(_build_dynamic_message(parts, hashes))
     messages.extend(post_blocks)
     for block in sorted(depth_blocks, key=lambda item: item["depth"], reverse=True):
         messages.insert(max(0, len(messages) - int(block["depth"])), {key: value for key, value in block.items() if key != "depth"})
-    return messages, is_block_mode, skipped
+    return messages, skipped
 
 
 def _estimate_history_prompt_tokens(history: list[dict[str, Any]]) -> int:
@@ -235,16 +247,16 @@ def assemble_initial_messages(
         workspace_root=workspace_root, node=node, session_id=session_id, history=history, instruction=instruction,
         task_context=task_context or {}, runtime_cfg=runtime_cfg, workspace_name=workspace_name, workspace=workspace,
     )
-    messages, is_block_mode, skipped = assemble_messages_with_injections(
+    messages, skipped = assemble_messages_with_injections(
         workspace_root=workspace_root, system_prompt=system_prompt, history=history,
         instruction=instruction, attachments=attachments, section_context=section_context,
     )
-    return PromptAssembly(messages, is_block_mode, system_prompt, flatten(messages, skipped=skipped))
+    return PromptAssembly(messages, system_prompt, flatten(messages, skipped=skipped))
 
 
 def rebuild_dynamic_context(
     messages: list[dict[str, Any]], *, workspace_root: Path, node: Node, runtime_cfg: dict[str, Any],
-    instruction: str, is_block_mode: bool, system_prompt: list[dict[str, Any]],
+    instruction: str, system_prompt: list[dict[str, Any]],
     session_id: str = "", workspace_name: str = "", task_context: dict[str, Any] | None = None,
     workspace: Path | None = None,
 ) -> dict[str, Any] | None:
@@ -254,12 +266,12 @@ def rebuild_dynamic_context(
         task_context=task_context or {}, runtime_cfg=runtime_cfg, workspace_name=workspace_name, workspace=workspace,
     )
     parts, hashes, _skipped = _collect_incremental_dynamic_parts(
-        system_prompt=system_prompt, is_block_mode=is_block_mode, skill_dynamic=[], memory_dynamic=[],
+        system_prompt=system_prompt, skill_dynamic=[], memory_dynamic=[],
         section_entries=prompt_section_registry.render_dynamic_entries(section_context),
         active_injected=collect_active_injected_hashes(messages),
     )
     if not parts:
         return None
-    message = _build_dynamic_message(parts, hashes, is_block_mode=is_block_mode)
+    message = _build_dynamic_message(parts, hashes)
     messages.append(message)
     return message

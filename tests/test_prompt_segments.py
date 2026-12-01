@@ -120,3 +120,40 @@ def test_workspace_context_section_dedups_by_binding(tmp_path: Path):
     assert render_workspace_context(ctx) is None
     ctx.workspace_name = "other"
     assert render_workspace_context(ctx)["_injected_hashes"].keys() == {SECTION_NAME}
+
+
+def test_snapshot_drops_segments_and_restore_attributes_structurally(tmp_path: Path):
+    import json
+
+    from engine.context_store import load_context_snapshot, save_context_snapshot
+    from engine.prompt_segments import restore_segments
+
+    messages = assemble_prompt(tmp_path, _node("SYS {{instruction}}"), variables={"instruction": "hi"})
+    messages += [{"role": "user", "content": "q"},
+                 {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function",
+                                                                     "function": {"name": "x", "arguments": "{}"}}]},
+                 {"role": "user", "content": "r", "_meta": {"message_type": "tool_result"}}]
+    ref = save_context_snapshot(tmp_path, "s1", {"node_id": "n", "messages": messages, "step_count": 1})
+    assert SEGMENTS_KEY not in (tmp_path / ref).read_text(encoding="utf-8")
+    assert SEGMENTS_KEY in messages[0]  # 不改调用方的 live 消息
+    restored = restore_segments(load_context_snapshot(tmp_path, ref)["messages"])
+    kinds = [s.kind for s in _assert_covering(restored)]
+    assert kinds == ["history", "history", "assistant", "tool_result"]
+    assert json.loads(json.dumps(restored))  # 仍可序列化
+
+
+def test_request_view_and_resume_inserts_are_attributed():
+    import asyncio
+
+    from engine.context_window import request_view
+    from engine.inference.resume_builder import apply_resume_messages
+
+    tool = {"role": "tool", "tool_call_id": "c1", "name": "read", "content": "x" * 3000}
+    folded = request_view._folded_message(tool, "c1", True)
+    assert folded["content"] == request_view.folded_content(tool["content"], "c1", True)
+    assert [s.kind for s in _assert_covering([folded, request_view.omission_note(2)])] == ["tool_result", "runtime", "runtime"]
+
+    messages: list = []
+    asyncio.run(apply_resume_messages(messages=messages, resume_data={"type": "child_failed", "from_node": "n", "error": "e"},
+                                      formatter=None, node=None, rctx=None))
+    assert [s.kind for s in _assert_covering(messages)] == ["runtime"]

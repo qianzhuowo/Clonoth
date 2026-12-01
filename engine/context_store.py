@@ -44,6 +44,20 @@ def _resolve_ref(workspace_root: Path, context_ref: str) -> Path:
     return p
 
 
+def write_snapshot_file(path: Path, snapshot: dict[str, Any]) -> None:
+    """消息快照落盘的唯一入口（node_contexts 与 cache-warm fork 临时快照）。
+
+    提示词来源段 _segments 是拼装时可重新产出的派生数据，在这里去掉；恢复方用
+    engine.prompt_segments.restore_segments 按结构补登。
+    """
+    from engine.prompt_segments import without_segments
+
+    payload = dict(snapshot or {})
+    if isinstance(payload.get("messages"), list):
+        payload["messages"] = without_segments(payload["messages"])
+    atomic_write_json(path, payload, indent=2)
+
+
 def save_context_snapshot(
     workspace_root: Path,
     session_id: str,
@@ -56,7 +70,7 @@ def save_context_snapshot(
     payload = dict(snapshot or {})
     payload.setdefault("version", 1)
     payload.setdefault("context_id", cid)
-    atomic_write_json(p, payload, indent=2)
+    write_snapshot_file(p, payload)
     return p.relative_to(workspace_root).as_posix()
 
 
@@ -64,7 +78,7 @@ def write_context_snapshot(workspace_root: Path, context_ref: str, snapshot: dic
     p = _resolve_ref(workspace_root, context_ref)
     payload = dict(snapshot or {})
     payload.setdefault("version", 1)
-    atomic_write_json(p, payload, indent=2)
+    write_snapshot_file(p, payload)
     return p.relative_to(workspace_root).as_posix()
 
 

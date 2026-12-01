@@ -453,8 +453,11 @@ async def apply_resume_messages(
     resume types by name. Purpose: keep the entry function slim while resume
     semantics stay in the resume module.
     """
-    messages.extend(_build_resume_messages(resume_data))
     _rtype = str(resume_data.get("type") or "")
+    for _resume_msg in _build_resume_messages(resume_data):
+        if _resume_msg.get("role") == "user" and not _resume_msg.get("tool_call_id"):
+            whole(_resume_msg, "runtime", label=f"恢复通知 {_rtype}", owner="resume", ref={"owner": "resume", "type": _rtype})
+        messages.append(_resume_msg)
     if _rtype == "output_rejected":
         _apply_output_rejected(
             messages=messages, resume_data=resume_data,

@@ -81,10 +81,25 @@ def folded_content(content: str, call_id: str, readback: bool) -> str:
 
 
 def omission_note(count: int) -> dict[str, Any]:
-    return {"role": "user", "content": (
+    from engine.prompt_segments import whole
+
+    return whole({"role": "user", "content": (
         f"[{count} earlier task(s) of this conversation are not included in this request; "
         f"context compaction has not completed yet.]"
-    )}
+    )}, "runtime", label="省略早期任务", owner="request_view", ref={"owner": "request_view"})
+
+
+def _folded_message(message: dict[str, Any], call_id: str, readback: bool) -> dict[str, Any]:
+    """折叠后的工具结果：保留的开头仍是 tool_result，折叠说明是 request_view 的 runtime 段。"""
+    from engine.prompt_segments import SEGMENTS_KEY, SegmentedText
+
+    content = message["content"]
+    body = SegmentedText(scope="dynamic")
+    body.add("tool_result", content[:FOLD_HEAD_CHARS], label=str(message.get("name") or ""), owner="tool",
+             ref={"tool_call_id": call_id, "tool": str(message.get("name") or "")})
+    body.add("runtime", fold_note(call_id, len(content), readback), label="折叠说明", owner="request_view",
+             ref={"owner": "request_view"})
+    return {**message, "content": body.text, SEGMENTS_KEY: body.segments(str(message.get("role") or ""))}
 
 
 def task_state(ls: Any) -> dict[str, Any]:
@@ -186,7 +201,7 @@ def _render(messages: list[dict[str, Any]], frozen: _Frozen, omitted_ids: set[in
         call_id = str(message.get("tool_call_id") or "")
         if call_id and call_id in frozen.folded and is_tool_result_message(message) \
                 and isinstance(message.get("content"), str):
-            view.append({**message, "content": folded_content(message["content"], call_id, frozen.readback)})
+            view.append(_folded_message(message, call_id, frozen.readback))
             continue
         view.append(message)
     return view

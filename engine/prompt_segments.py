@@ -143,13 +143,31 @@ def whole(message: dict[str, Any], kind: str, *, label: str = "", owner: str = "
     return message
 
 
-def _structural(message: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-    role = message.get("role")
-    if role == "tool" or message.get("tool_call_id"):
+def _structural(message: dict[str, Any], *, restored: bool) -> tuple[str, dict[str, Any]]:
+    """没有 _segments 的消息按结构归类：工具结果 / 助手；其余恢复来的是 history，运行中插入而未登记的是 unknown。"""
+    from engine.context_window.request_view import is_tool_result_message
+
+    if is_tool_result_message(message) or message.get("tool_call_id"):
         return "tool_result", {"tool_call_id": str(message.get("tool_call_id") or ""), "tool": str(message.get("name") or "")}
-    if role == "assistant":
+    if message.get("role") == "assistant":
         return "assistant", {"message_id": str(message.get("id") or "")} if message.get("id") else {}
+    if restored:
+        return "history", {"message_id": str(message["id"])} if message.get("id") else {}
     return "unknown", {}
+
+
+def without_segments(messages: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """落盘前去掉段：段是拼装时可重新产出的派生数据，不持久化（唯一调用方：context_store.write_snapshot_file）。"""
+    return [{k: v for k, v in m.items() if k != SEGMENTS_KEY} if isinstance(m, dict) else m for m in messages]
+
+
+def restore_segments(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """从快照恢复的消息没有段：按结构补登（history / tool_result / assistant），原地修改并返回。"""
+    for message in messages:
+        if isinstance(message, dict) and SEGMENTS_KEY not in message:
+            kind, ref = _structural(message, restored=True)
+            whole(message, kind, label="恢复的上下文", owner="snapshot", ref=ref)
+    return messages
 
 
 def flatten(messages: Iterable[dict[str, Any]], *, skipped: Iterable[dict[str, Any]] = ()) -> list[PromptSegment]:
@@ -158,7 +176,7 @@ def flatten(messages: Iterable[dict[str, Any]], *, skipped: Iterable[dict[str, A
     for index, message in enumerate(messages):
         segs = message.get(SEGMENTS_KEY)
         if segs is None:
-            kind, ref = _structural(message)
+            kind, ref = _structural(message, restored=False)
             text = message_text(message)
             segs = [make_segment(kind, text, ref=ref, role=str(message.get("role") or ""), scope="dynamic")]
         for seg in segs:

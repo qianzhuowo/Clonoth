@@ -13,8 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from clonoth_fs import atomic_write_json
-
+from ..context_store import write_snapshot_file
+from ..prompt_segments import whole
 from .resume_builder import _select_attachments
 from ..compact_flow import prepare_compaction
 from ..protocol import TaskAction, ACTION_ASK, ACTION_DISPATCH, ACTION_FINISH
@@ -111,6 +111,8 @@ def _emit_pseudo_tool_result(
     ))
     if meta_patch:
         tool_msg.setdefault("_meta", {}).update(meta_patch)
+    whole(tool_msg, "tool_result", label=pseudo_call.name, owner="pseudo_tool",
+          ref={"tool_call_id": _parsed.id, "tool": pseudo_call.name})
     ls.messages.append(tool_msg)
     if persist:
         _shadow_write(ls, tool_msg, MessageType.TOOL_RESULT)
@@ -819,7 +821,7 @@ async def _handle_pseudo_dispatch(ls: _LoopState, args: dict, pseudo_call) -> No
                 "openai_tools": copy.deepcopy(getattr(ls, "openai_tools", None) or []),
                 "sticky_session_id": parent_sticky_sid,
             }
-            atomic_write_json(snap_path, snap_payload)
+            write_snapshot_file(snap_path, snap_payload)
             dispatch_origin["fork_snapshot_path"] = f"data/temp/fork_snapshots/{snap_name}"
 
     inbound_payload: dict[str, Any] = {

@@ -26,7 +26,7 @@ from .async_tools import _execute_registry_tool_with_span, _snapshot_tool_contex
 
 from ..context_store import load_context_snapshot
 from ..attachments import build_multimodal_content
-from ..prompt_segments import whole
+from ..prompt_segments import restore_segments, whole
 # Phase 1 (Session Conversation Store): 导入 Message 模型用于影子写入。
 # ai_step 在每次 append assistant/tool_result 消息后，best-effort 写入 ConversationStore。
 from ..conversation_store import Message, MessageType, is_dynamic_context
@@ -1205,7 +1205,7 @@ async def run_ai_node(
         # Cache-Warm Fork: reuse parent's exact pre-history + conversation history prefix
         # These dynamic rows are now part of the frozen parent history prefix;
         # do not relocate them past the new worker instruction on its first call.
-        messages = [dict(message) for message in _fork_snap_data["messages"]]
+        messages = restore_segments([dict(message) for message in _fork_snap_data["messages"]])
         for message in messages:
             message.pop("_dynamic", None)
         _worker_task_prompt = (
@@ -1223,7 +1223,7 @@ async def run_ai_node(
         if isinstance(_fork_snap_data.get("openai_tools"), list):
             _cache_warm_fork_tools = list(_fork_snap_data["openai_tools"])
     elif snapshot and isinstance(snapshot.get("messages"), list):
-        messages = list(snapshot.get("messages") or [])
+        messages = restore_segments(list(snapshot.get("messages") or []))
         step_count = int(snapshot.get("step_count") or 0)
     else:
         _assembly = assemble_initial_messages(

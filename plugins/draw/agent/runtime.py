@@ -19,6 +19,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Mapping
 
+from engine.prompt_segments import whole
 from providers.base import ProviderResponse
 
 from ..planner.contract import (
@@ -113,7 +114,8 @@ class PlannerRuntime:
         text = str(info.get("message") or "").strip()
         attachments = info.get("attachments") or []
         if text:
-            self._append(messages, {"role": "user", "content": text, "_meta": {"preempt": True}})
+            self._append(messages, whole({"role": "user", "content": text, "_meta": {"preempt": True}}, "turn_input",
+                                         label="插话输入", owner="preempt"))
             result_sink.append(text)
         consume = getattr(self.rctx, "consume_preempt", None)
         if consume is not None:
@@ -208,7 +210,8 @@ class PlannerRuntime:
                     self._append(messages, self.protocol.tool_result_message(
                         call, json.dumps(SKIPPED_TOOL_NOTE, ensure_ascii=False)))
         else:
-            self._append(messages, {"role": "user", "content": CORRECTION_PREFIX + correction_json})
+            self._append(messages, whole({"role": "user", "content": CORRECTION_PREFIX + correction_json}, "runtime",
+                                         label="规划纠正", owner="draw", ref={"owner": "draw.correction"}))
         return {"errorCode": error.code, "errorMessage": error.message, "feedback": correction}
 
     # ---- main ----

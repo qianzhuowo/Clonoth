@@ -18,6 +18,7 @@ from uuid import uuid4
 
 from engine.conversation_store import Message, MessageType
 from engine.hooks import HookResult
+from engine.prompt_segments import whole
 from engine.protocol import ACTION_FINISH, TaskAction
 
 from ..backends import novelai
@@ -339,7 +340,8 @@ class DrawAgentEntry:
         messages = build_planner_messages(planner.get("layout"), texts,
                                           tool_protocol_text=protocol.tool_protocol_text(tools))
         if retry_correction:
-            messages.append({"role": "user", "content": retry_correction})
+            messages.append(whole({"role": "user", "content": retry_correction}, "runtime", label="重试纠正",
+                                  owner="draw", ref={"owner": "draw.retry_correction"}))
 
         def validate(calls: list[dict[str, Any]]) -> dict[str, Any]:
             return parse_submitted_scene_plan(calls, present_characters=present, center_mode=cfg.profile.center_mode,

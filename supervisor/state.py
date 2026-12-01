@@ -137,6 +137,10 @@ class SupervisorState(SessionMixin, TaskStoreMixin, TaskRouterMixin):
         _supervisor_ctx.contributions.mount("nodes", PluginNodesFace())
         from engine.faces.prompts import PluginPromptsFace
         _supervisor_ctx.contributions.mount("prompts", PluginPromptsFace())
+        # 提示词预览（supervisor/routes/prompts.py）在本进程调用引擎的唯一拼装入口，
+        # 所以这里也挂 prompt_sections：插件在两个进程注册同一批只读 render。
+        from engine.faces.prompt_sections import prompt_section_registry
+        _supervisor_ctx.contributions.mount("prompt_sections", prompt_section_registry)
         _builtin_handlers = auto_discover_and_register(self.hook_registry, context=_supervisor_ctx)
         # Why: the Clonoth runtime may temporarily run with a reduced built-in
         # handler set while features are being rolled out. How: keep optional

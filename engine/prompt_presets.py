@@ -16,15 +16,18 @@ scripts/doctor.py and scripts/migrate_prompts_to_presets.py all call it.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from clonoth_runtime import example_template_path, load_yaml_dict, local_or_template
 
-from engine.faces.prompts import declared_preset, declared_preset_path
+from engine.faces.prompts import declared_preset, declared_preset_path, iter_declared_presets
 
 logger = logging.getLogger(__name__)
 
@@ -208,6 +211,145 @@ def resolve_fragment(root: Path, name: str) -> FragmentResolution:
     if found is None:
         raise PresetError(f"片段 {name} 不存在：{requested} 与模板 {example_template_path(requested)} 都没有")
     return FragmentResolution(name, requested, found)
+
+
+# ---------------------------------------------------------------------------
+# 管理面（supervisor/routes/prompts.py）用的只读查询：来源、内容指纹、枚举与引用关系。
+# 与引擎加载同一套优先级（插件声明 > 私有 > 模板），所以界面看到的就是引擎会用的。
+# ---------------------------------------------------------------------------
+
+
+def revision_of(text: str | None) -> str:
+    """内容指纹；文件不存在为 ""（写入时 revision="" 表示“期望尚不存在”）。"""
+    return "" if text is None else hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def dump_preset(data: dict[str, Any]) -> str:
+    """结构化预设 → YAML 原文（多行文本用 | 块，键序保持）。"""
+    class _Dumper(yaml.SafeDumper):
+        pass
+
+    def _str(dumper: yaml.SafeDumper, value: str) -> yaml.Node:
+        style = "|" if "\n" in value else None
+        return dumper.represent_scalar("tag:yaml.org,2002:str", value, style=style)
+
+    _Dumper.add_representer(str, _str)
+    return yaml.dump(data, Dumper=_Dumper, allow_unicode=True, sort_keys=False, width=100000)
+
+
+@dataclass(frozen=True)
+class SourceInfo:
+    """一个预设或片段当前生效的来源。kind: plugin | private | template | missing。"""
+
+    kind: str
+    path: str
+    text: str | None
+    has_template: bool
+    has_private: bool
+    owner: str = ""
+
+    @property
+    def revision(self) -> str:
+        return revision_of(self.text)
+
+
+def _read(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+
+
+def preset_source(root: Path, preset_id: str) -> SourceInfo:
+    requested = preset_path(root, preset_id)
+    template = example_template_path(requested)
+    has_private, has_template = requested.is_file(), template.is_file()
+    for row in iter_declared_presets():
+        if row["id"] == preset_id:
+            text = _read(Path(row["path"])) if row["path"] else None
+            return SourceInfo("plugin", row["path"], text if text is not None else dump_preset(row["data"]),
+                              has_template, has_private, owner=row["owner"])
+    if has_private:
+        return SourceInfo("private", str(requested), _read(requested), has_template, True)
+    if has_template:
+        return SourceInfo("template", str(template), _read(template), True, False)
+    return SourceInfo("missing", str(requested), None, False, False)
+
+
+def fragment_source(root: Path, name: str) -> SourceInfo:
+    if not FRAGMENT_RE.match(name or ""):
+        raise PresetError(f"片段名 {name!r} 不合法")
+    requested = fragment_path(root, name)
+    template = example_template_path(requested)
+    has_private, has_template = requested.is_file(), template.is_file()
+    if has_private:
+        return SourceInfo("private", str(requested), _read(requested), has_template, True)
+    if has_template:
+        return SourceInfo("template", str(template), _read(template), True, False)
+    return SourceInfo("missing", str(requested), None, False, False)
+
+
+def iter_preset_ids(root: Path) -> list[str]:
+    """插件声明 + config/prompts/ 下的私有与模板文件（不含 fragments/），按 id 排序去重。"""
+    ids = {row["id"] for row in iter_declared_presets()}
+    base = prompts_dir(root)
+    if base.is_dir():
+        for f in base.glob("*.yaml"):
+            pid = f.name[: -len(".yaml")].removesuffix(".example")
+            if PRESET_ID_RE.match(pid):
+                ids.add(pid)
+    return sorted(ids)
+
+
+def iter_fragment_names(root: Path) -> list[str]:
+    base = prompts_dir(root) / "fragments"
+    names: set[str] = set()
+    if base.is_dir():
+        for f in base.rglob("*.md"):
+            rel = f.relative_to(base).as_posix()[: -len(".md")].removesuffix(".example")
+            if FRAGMENT_RE.match(rel):
+                names.add(rel)
+    return sorted(names)
+
+
+def fragment_references(root: Path) -> dict[str, list[str]]:
+    """片段名 → 引用它的预设 id（只统计能解析的预设）。"""
+    refs: dict[str, list[str]] = {}
+    for pid in iter_preset_ids(root):
+        try:
+            preset = load_preset(root, pid)
+        except PresetError:
+            continue
+        for name in dict.fromkeys(e.fragment for e in preset.entries if e.fragment):
+            refs.setdefault(name, []).append(pid)
+    return refs
+
+
+# target 的槽位词表与约束（与 parse_preset 的校验同源，给编辑器用）。
+TARGET_SPECS: dict[str, dict[str, Any]] = {
+    "node": {
+        "label": "引擎节点",
+        "roles": list(ROLES),
+        "scopes": list(SCOPES),
+        "slots": [
+            {"slot": SLOT_HISTORY, "label": "会话历史", "required": True, "max": 1, "can_disable": False},
+            {"slot": SECTION_SLOT_PREFIX + "<name>", "label": "静态 section", "required": False, "max": 1,
+             "can_disable": False, "before": SLOT_HISTORY},
+        ],
+        "implicit": [
+            {"slot": "turn", "label": "本轮输入 + Dynamic", "after": SLOT_HISTORY,
+             "note": "固定紧跟 history，不存入文件；dynamic 条目与 dynamic section 放在这里"},
+            {"slot": "section:*", "label": "未放置的静态 section", "before": SLOT_HISTORY,
+             "note": "按 order 排在 history 前（自动位置）"},
+        ],
+        "entry": {
+            "id_pattern": ENTRY_ID_RE.pattern,
+            "fields": ["id", "name", "role", "enabled", "content|fragment", "depth", "scope"],
+            "rules": ["content 与 fragment 二选一", "depth 为非负整数，只用于 history 之后的静态条目",
+                      "scope: dynamic 的条目不能设 depth", "相邻同角色条目不合并，各成一条消息"],
+        },
+    },
+}
 
 
 _logged_templates: set[str] = set()

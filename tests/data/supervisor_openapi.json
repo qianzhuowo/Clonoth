@@ -990,6 +990,24 @@
     "title": "FallbacksUpdateIn",
     "type": "object"
    },
+   "FragmentWrite": {
+    "properties": {
+     "content": {
+      "title": "Content",
+      "type": "string"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "revision",
+     "content"
+    ],
+    "title": "FragmentWrite",
+    "type": "object"
+   },
    "HTTPValidationError": {
     "properties": {
      "detail": {
@@ -1365,6 +1383,24 @@
     "title": "NodeCreate",
     "type": "object"
    },
+   "NodePresetWrite": {
+    "properties": {
+     "preset": {
+      "default": "",
+      "title": "Preset",
+      "type": "string"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "revision"
+    ],
+    "title": "NodePresetWrite",
+    "type": "object"
+   },
    "OpRequestIn": {
     "properties": {
      "node_id": {
@@ -1539,6 +1575,143 @@
      "entry"
     ],
     "title": "PanelEntry",
+    "type": "object"
+   },
+   "PresetCopy": {
+    "properties": {
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "new_id": {
+      "title": "New Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "new_id"
+    ],
+    "title": "PresetCopy",
+    "type": "object"
+   },
+   "PresetWrite": {
+    "properties": {
+     "preset": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Preset"
+     },
+     "raw": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Raw"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "revision"
+    ],
+    "title": "PresetWrite",
+    "type": "object"
+   },
+   "PreviewRequest": {
+    "properties": {
+     "fragments": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Fragments"
+     },
+     "node_id": {
+      "title": "Node Id",
+      "type": "string"
+     },
+     "preset": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Preset"
+     },
+     "preset_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Preset Id"
+     },
+     "raw": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Raw"
+     },
+     "sample_input": {
+      "default": "",
+      "title": "Sample Input",
+      "type": "string"
+     },
+     "session_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Session Id"
+     }
+    },
+    "required": [
+     "node_id"
+    ],
+    "title": "PreviewRequest",
     "type": "object"
    },
    "RawContent": {
@@ -3048,6 +3221,58 @@
     "summary": "Delete Node"
    }
   },
+  "/v1/admin/config/nodes/{node_id}/preset": {
+   "put": {
+    "description": "换绑：只改节点 YAML 的 preset 字段；不动预设内容，下一次新请求生效。",
+    "operationId": "set_node_preset_v1_admin_config_nodes__node_id__preset_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "node_id",
+      "required": true,
+      "schema": {
+       "title": "Node Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NodePresetWrite"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Set Node Preset V1 Admin Config Nodes  Node Id  Preset Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Set Node Preset"
+   }
+  },
   "/v1/admin/config/nodes/{node_id}/raw": {
    "get": {
     "operationId": "get_node_raw_v1_admin_config_nodes__node_id__raw_get",
@@ -3198,6 +3423,441 @@
      }
     },
     "summary": "Update Policy"
+   }
+  },
+  "/v1/admin/config/prompts": {
+   "get": {
+    "operationId": "list_presets_v1_admin_config_prompts_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response List Presets V1 Admin Config Prompts Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Presets"
+   }
+  },
+  "/v1/admin/config/prompts/fragments": {
+   "get": {
+    "operationId": "list_fragments_v1_admin_config_prompts_fragments_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "title": "Response List Fragments V1 Admin Config Prompts Fragments Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Fragments"
+   }
+  },
+  "/v1/admin/config/prompts/fragments/{name}": {
+   "delete": {
+    "description": "删私有片段：有模板即「恢复默认」；没有模板且仍被预设引用时拒绝。",
+    "operationId": "delete_fragment_v1_admin_config_prompts_fragments__name__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "revision",
+      "required": true,
+      "schema": {
+       "title": "Revision",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Delete Fragment V1 Admin Config Prompts Fragments  Name  Delete",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Fragment"
+   },
+   "get": {
+    "operationId": "get_fragment_v1_admin_config_prompts_fragments__name__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Get Fragment V1 Admin Config Prompts Fragments  Name  Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Fragment"
+   },
+   "put": {
+    "operationId": "put_fragment_v1_admin_config_prompts_fragments__name__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FragmentWrite"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Put Fragment V1 Admin Config Prompts Fragments  Name  Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Put Fragment"
+   }
+  },
+  "/v1/admin/config/prompts/preview": {
+   "post": {
+    "description": "用合成上下文（示例输入或某会话的真实历史，只读）调用唯一拼装入口，返回消息与来源段。",
+    "operationId": "preview_v1_admin_config_prompts_preview_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PreviewRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Preview V1 Admin Config Prompts Preview Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Preview"
+   }
+  },
+  "/v1/admin/config/prompts/targets": {
+   "get": {
+    "operationId": "list_targets_v1_admin_config_prompts_targets_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response List Targets V1 Admin Config Prompts Targets Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Targets"
+   }
+  },
+  "/v1/admin/config/prompts/{preset_id}": {
+   "delete": {
+    "description": "删私有文件：有模板即「恢复默认」；没有模板时等于删除，被节点绑定则拒绝并列出节点。",
+    "operationId": "delete_preset_v1_admin_config_prompts__preset_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "preset_id",
+      "required": true,
+      "schema": {
+       "title": "Preset Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "revision",
+      "required": true,
+      "schema": {
+       "title": "Revision",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Delete Preset V1 Admin Config Prompts  Preset Id  Delete",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Preset"
+   },
+   "get": {
+    "operationId": "get_preset_v1_admin_config_prompts__preset_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "preset_id",
+      "required": true,
+      "schema": {
+       "title": "Preset Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Get Preset V1 Admin Config Prompts  Preset Id  Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Preset"
+   },
+   "put": {
+    "description": "写私有文件（结构化 preset 或原文 raw 二选一，同一套校验）；模板与插件文件不动。",
+    "operationId": "put_preset_v1_admin_config_prompts__preset_id__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "preset_id",
+      "required": true,
+      "schema": {
+       "title": "Preset Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PresetWrite"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Put Preset V1 Admin Config Prompts  Preset Id  Put",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Put Preset"
+   }
+  },
+  "/v1/admin/config/prompts/{preset_id}/copy": {
+   "post": {
+    "description": "复制为新 id 的私有预设（插件预设也可复制，即「复制为自定义」）。",
+    "operationId": "copy_preset_v1_admin_config_prompts__preset_id__copy_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "preset_id",
+      "required": true,
+      "schema": {
+       "title": "Preset Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PresetCopy"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Copy Preset V1 Admin Config Prompts  Preset Id  Copy Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Copy Preset"
    }
   },
   "/v1/admin/config/runtime/raw": {

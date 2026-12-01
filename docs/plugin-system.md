@@ -394,7 +394,7 @@ def register(ctx) -> None:
 
 - `ctx.hooks`（拦截型）：HookRegistry，13 个 hook 点。通道语义集中在 `channels` dict（CHANNEL_SEMANTICS 表：execution 单主、result_override 按键合并、intercepted 或聚合、未知键默认 first），支持 stop_chain 断链。
 - `ctx.providers`（渠道型）：ProviderRegistry，模型后端注册。
-- `ctx.contributions`（声明型容器）：按名挂载 face，用 `get(name)` 取用。当前已挂载：`prompt_sections`（engine）、`routes`（supervisor）、`nodes`、`prompts`（engine + supervisor）。新增 face 不需要改框架，调用 `Contributions.mount(name, face)`。
+- `ctx.contributions`（声明型容器）：按名挂载 face，用 `get(name)` 取用。当前已挂载：`routes`（supervisor）、`prompt_sections`、`nodes`、`prompts`（engine + supervisor）。supervisor 挂 `prompt_sections` 是为了提示词预览走同一拼装入口：section render 必须只读（不写文件、不发请求），`sctx.preview` 为 true 时连命中记录这类内存副作用也不做；只属于 engine 的钩子、工具、门控请以 `tool_visibility` / `tools` face 是否存在来判断进程。新增 face 不需要改框架，调用 `Contributions.mount(name, face)`。
 
 ### nodes face（engine + supervisor 进程）
 

@@ -206,6 +206,21 @@ entries:
 - 槽位：`history`（必须一次；其后的条目在本轮输入与动态上下文之后，带 depth 的倒插）、`section:<name>`（只能在 history 前、不能停用）。没被槽位放置的 static section 按注册 order 排在 history 前。动态 section 与本轮输入固定紧跟历史，不能放置。
 - 预设或片段缺失、校验失败时节点运行报错，`scripts/doctor.py` 用同一套解析检查（片段用模板代替报 warn）。
 
+管理接口（`supervisor/routes/prompts.py`，需管理员鉴权；写操作由配置审计记录）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/v1/admin/config/prompts` | `{presets, bindings}`：每个预设的来源（plugin / private / template）、绑定节点、`revision`、校验错误；每个 AI 节点当前绑定的预设 |
+| GET / PUT / DELETE | `/v1/admin/config/prompts/{id}` | 读（原文 `raw` + 结构化 `preset`）/ 写私有文件（`preset` 或 `raw` 二选一，同一套校验）/ 删私有文件（有模板 = 恢复默认；无模板且被节点绑定时 409） |
+| POST | `/v1/admin/config/prompts/{id}/copy` | `{new_id, name?}` 复制为私有预设（插件预设只读，复制后再改） |
+| GET | `/v1/admin/config/prompts/fragments` | 片段列表与引用它的预设 |
+| GET / PUT / DELETE | `/v1/admin/config/prompts/fragments/{name}` | 片段读 / 写私有文件 / 删私有文件（无模板且被引用时 409） |
+| GET | `/v1/admin/config/prompts/targets` | 各 target 的槽位词表、约束与可放置的 static section |
+| PUT | `/v1/admin/config/nodes/{id}/preset` | 换绑：只改节点 YAML 的 `preset` 行（空或等于节点 id = 缺省绑定），下一次新请求生效 |
+| POST | `/v1/admin/config/prompts/preview` | `{node_id, preset_id?, preset?/raw?（草稿）, fragments?（片段草稿）, session_id?, sample_input?}` → 消息、来源段、体积；走引擎唯一拼装入口，不写盘 |
+
+写接口都带 `revision`（读接口返回的内容指纹；不存在为 `""`），与磁盘不一致返回 409。只写私有文件，`*.example.*` 模板与插件文件不动。预览在 supervisor 进程执行（该进程也挂 `prompt_sections`，section render 以 `preview=True` 只读运行）；工具定义只在 engine 进程生成，预览只列节点的 `tool_mode` 与 `tool_access`。
+
 从旧版（节点 YAML 的 `prompt` / `{{include:…}}` / `# %%DYNAMIC%%`）升级：先 `git pull`，再运行 `python scripts/migrate_prompts_to_presets.py --check`，无错误后去掉 `--check` 运行，然后重启。脚本把 `config/nodes/_*.md` 片段原文搬到 `config/prompts/fragments/`（`_persona.md` → `persona.md`），把仍含 `prompt` 的节点（如 `.local.yaml`）转成预设；对每个节点比较迁移前后拼接的提示词文本，不一致即失败、不写任何文件。脚本离线、幂等。
 
 ### 工具访问控制

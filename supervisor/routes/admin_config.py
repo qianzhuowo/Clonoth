@@ -25,10 +25,6 @@ class NodeCreate(BaseModel):
     content: str
 
 
-class FragmentCreate(BaseModel):
-    content: str
-
-
 def _safe_path(base_dir: Path, rel_path: str, suffix: str = "") -> Path:
     name = rel_path if not suffix or rel_path.endswith(suffix) else rel_path + suffix
     p = (base_dir / name).resolve()
@@ -91,6 +87,8 @@ def _node_row(nid: str, data: dict[str, Any], source: str) -> dict[str, Any]:
         "skills": data.get("skills", {}),
         "description": data.get("description", ""),
         "delegate_targets": list(data.get("delegate_targets") or []),
+        # 绑定的提示词预设（缺省 = 同 id）；换绑走 PUT /v1/admin/config/nodes/{id}/preset。
+        "preset": str(data.get("preset") or nid) if str(data.get("type") or "ai") == "ai" else "",
         "source": source,
     }
 

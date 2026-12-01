@@ -54,6 +54,8 @@ class PromptSectionContext:
     workspace_name: str = ""
     # 会话绑定的工作目录（RunContext.workspace）；None = 未绑定，工具回落到 workspace_root。
     workspace: Path | None = None
+    # 提示词预览（supervisor 进程）：render 只读，不得记录命中、写文件或发请求。
+    preview: bool = False
     extra: dict[str, Any] = field(default_factory=dict)
 
 

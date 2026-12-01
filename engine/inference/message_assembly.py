@@ -12,6 +12,7 @@ from engine.faces.prompt_sections import PromptSectionContext, content_sha1, pro
 from ..attachments import build_multimodal_content
 from ..node import Node
 from ..prompt import PROMPT_DYNAMIC_KEY, assemble_prompt
+from ..prompt_presets import Preset
 from ..prompt_segments import SEGMENTS_KEY, PromptSegment, SegmentedText, flatten, make_segment, whole
 from ..context_window.meter import context_policy
 
@@ -235,17 +236,23 @@ def assemble_initial_messages(
     *, workspace_root: Path, runtime_cfg: dict[str, Any], node: Node, instruction: str,
     history: list[dict[str, Any]], task_context: dict[str, Any] | None = None, session_id: str = "",
     attachments: list[dict[str, Any]] | None = None, workspace_name: str = "", workspace: Path | None = None,
+    preset: Preset | None = None, fragments: dict[str, str] | None = None, preview: bool = False,
 ) -> PromptAssembly:
+    """节点一次请求的初始消息：唯一拼装入口（推理与提示词预览共用）。
+
+    preset / fragments 是预览用的未保存草稿（不读对应文件）；preview=True 告诉 section provider
+    这是预览，不得产生副作用（如记忆命中记录）。"""
     prompt_vars = {"node_id": node.id, "node_name": node.name, "instruction": instruction}
     prompt_vars.update(_load_dynamic_context_vars(
         workspace_root, task_context=task_context, session_id=session_id, node_id=node.id,
         prompt_tokens=_estimate_history_prompt_tokens(history),
         compact_threshold=context_policy(runtime_cfg).compact_threshold,
     ))
-    system_prompt = assemble_prompt(workspace_root, node, variables=prompt_vars)
+    system_prompt = assemble_prompt(workspace_root, node, variables=prompt_vars, preset=preset, fragments=fragments)
     section_context = PromptSectionContext(
         workspace_root=workspace_root, node=node, session_id=session_id, history=history, instruction=instruction,
         task_context=task_context or {}, runtime_cfg=runtime_cfg, workspace_name=workspace_name, workspace=workspace,
+        preview=preview,
     )
     messages, skipped = assemble_messages_with_injections(
         workspace_root=workspace_root, system_prompt=system_prompt, history=history,

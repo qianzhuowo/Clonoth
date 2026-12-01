@@ -22,6 +22,7 @@ from . import (
     inbound,
     monitor,
     plugins,
+    prompts,
     remote,
     session_controls,
     sessions,
@@ -51,4 +52,5 @@ CORE_ROUTERS = (
     session_controls.router,
     monitor.router,
     admin_config.router,
+    prompts.router,
 )

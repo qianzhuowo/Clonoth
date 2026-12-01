@@ -9,6 +9,20 @@
   "match_order": [
    {
     "order": [
+     "http GET /v1/admin/config/prompts/fragments",
+     "http GET /v1/admin/config/prompts/{preset_id}"
+    ],
+    "probe": "GET /v1/admin/config/prompts/fragments"
+   },
+   {
+    "order": [
+     "http GET /v1/admin/config/prompts/targets",
+     "http GET /v1/admin/config/prompts/{preset_id}"
+    ],
+    "probe": "GET /v1/admin/config/prompts/targets"
+   },
+   {
+    "order": [
      "http POST /v1/approvals/request",
      "http POST /v1/approvals/{approval_id}"
     ],
@@ -273,6 +287,16 @@
     "auth": "admin",
     "kind": "http",
     "methods": [
+     "PUT"
+    ],
+    "name": "set_node_preset",
+    "path": "/v1/admin/config/nodes/{node_id}/preset",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
      "GET"
     ],
     "name": "get_node_raw",
@@ -307,6 +331,116 @@
     ],
     "name": "update_policy",
     "path": "/v1/admin/config/policy/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_presets",
+    "path": "/v1/admin/config/prompts",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_fragments",
+    "path": "/v1/admin/config/prompts/fragments",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "delete_fragment",
+    "path": "/v1/admin/config/prompts/fragments/{name:path}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_fragment",
+    "path": "/v1/admin/config/prompts/fragments/{name:path}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "put_fragment",
+    "path": "/v1/admin/config/prompts/fragments/{name:path}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "preview",
+    "path": "/v1/admin/config/prompts/preview",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_targets",
+    "path": "/v1/admin/config/prompts/targets",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "delete_preset",
+    "path": "/v1/admin/config/prompts/{preset_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_preset",
+    "path": "/v1/admin/config/prompts/{preset_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "put_preset",
+    "path": "/v1/admin/config/prompts/{preset_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "copy_preset",
+    "path": "/v1/admin/config/prompts/{preset_id}/copy",
     "response_model": "dict[str, typing.Any]"
    },
    {
@@ -1427,6 +1561,20 @@
   "match_order": [
    {
     "order": [
+     "http GET /v1/admin/config/prompts/fragments",
+     "http GET /v1/admin/config/prompts/{preset_id}"
+    ],
+    "probe": "GET /v1/admin/config/prompts/fragments"
+   },
+   {
+    "order": [
+     "http GET /v1/admin/config/prompts/targets",
+     "http GET /v1/admin/config/prompts/{preset_id}"
+    ],
+    "probe": "GET /v1/admin/config/prompts/targets"
+   },
+   {
+    "order": [
      "http POST /v1/approvals/request",
      "http POST /v1/approvals/{approval_id}"
     ],
@@ -1711,6 +1859,16 @@
     "auth": "admin",
     "kind": "http",
     "methods": [
+     "PUT"
+    ],
+    "name": "set_node_preset",
+    "path": "/v1/admin/config/nodes/{node_id}/preset",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
      "GET"
     ],
     "name": "get_node_raw",
@@ -1745,6 +1903,116 @@
     ],
     "name": "update_policy",
     "path": "/v1/admin/config/policy/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_presets",
+    "path": "/v1/admin/config/prompts",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_fragments",
+    "path": "/v1/admin/config/prompts/fragments",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "delete_fragment",
+    "path": "/v1/admin/config/prompts/fragments/{name:path}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_fragment",
+    "path": "/v1/admin/config/prompts/fragments/{name:path}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "put_fragment",
+    "path": "/v1/admin/config/prompts/fragments/{name:path}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "preview",
+    "path": "/v1/admin/config/prompts/preview",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_targets",
+    "path": "/v1/admin/config/prompts/targets",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "delete_preset",
+    "path": "/v1/admin/config/prompts/{preset_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_preset",
+    "path": "/v1/admin/config/prompts/{preset_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "put_preset",
+    "path": "/v1/admin/config/prompts/{preset_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "copy_preset",
+    "path": "/v1/admin/config/prompts/{preset_id}/copy",
     "response_model": "dict[str, typing.Any]"
    },
    {
@@ -2882,6 +3150,20 @@
   "match_order": [
    {
     "order": [
+     "http GET /v1/admin/config/prompts/fragments",
+     "http GET /v1/admin/config/prompts/{preset_id}"
+    ],
+    "probe": "GET /v1/admin/config/prompts/fragments"
+   },
+   {
+    "order": [
+     "http GET /v1/admin/config/prompts/targets",
+     "http GET /v1/admin/config/prompts/{preset_id}"
+    ],
+    "probe": "GET /v1/admin/config/prompts/targets"
+   },
+   {
+    "order": [
      "http POST /v1/approvals/request",
      "http POST /v1/approvals/{approval_id}"
     ],
@@ -3163,6 +3445,16 @@
     "auth": "admin",
     "kind": "http",
     "methods": [
+     "PUT"
+    ],
+    "name": "set_node_preset",
+    "path": "/v1/admin/config/nodes/{node_id}/preset",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
      "GET"
     ],
     "name": "get_node_raw",
@@ -3197,6 +3489,116 @@
     ],
     "name": "update_policy",
     "path": "/v1/admin/config/policy/raw",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_presets",
+    "path": "/v1/admin/config/prompts",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_fragments",
+    "path": "/v1/admin/config/prompts/fragments",
+    "response_model": "list[dict[str, typing.Any]]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "delete_fragment",
+    "path": "/v1/admin/config/prompts/fragments/{name:path}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_fragment",
+    "path": "/v1/admin/config/prompts/fragments/{name:path}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "put_fragment",
+    "path": "/v1/admin/config/prompts/fragments/{name:path}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "preview",
+    "path": "/v1/admin/config/prompts/preview",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "list_targets",
+    "path": "/v1/admin/config/prompts/targets",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "DELETE"
+    ],
+    "name": "delete_preset",
+    "path": "/v1/admin/config/prompts/{preset_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "GET"
+    ],
+    "name": "get_preset",
+    "path": "/v1/admin/config/prompts/{preset_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "PUT"
+    ],
+    "name": "put_preset",
+    "path": "/v1/admin/config/prompts/{preset_id}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "copy_preset",
+    "path": "/v1/admin/config/prompts/{preset_id}/copy",
     "response_model": "dict[str, typing.Any]"
    },
    {

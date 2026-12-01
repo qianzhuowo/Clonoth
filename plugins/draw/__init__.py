@@ -46,8 +46,14 @@ def register(ctx: Any) -> None:
         client = APIRouter()
         client.include_router(static_router(Path(__file__).parent / "web"), prefix="/web")
         routes.register(client, description="draw 面板静态资源（需鉴权）")
-    if get("tool_visibility") is None and get("prompt_sections") is None:
-        return
+    # 两个进程都挂 prompt_sections（supervisor 用于提示词预览），section 渲染是只读的。
+    sections = get("prompt_sections")
+    if sections is not None:
+        from .image_gen_inject import SECTION_NAME, render_image_tools
+
+        sections.register_section(SECTION_NAME, render_image_tools, order=40, scope="static")
+    if get("tool_visibility") is None:
+        return  # 以下是引擎进程专有的钩子、工具与门控
     from .agent.entry import DrawAgentEntry
     from .finish_requires_tool import FinishRequiresToolGate, FinishSuccessRecorder
     from .gating import FILTER_NAME, image_gen_visibility
@@ -56,11 +62,6 @@ def register(ctx: Any) -> None:
     ctx.hooks.register("terminal_tool", FinishRequiresToolGate())
     # tools face 就是引擎的 ToolRegistry（engine/inference/ai_step.py mount），agent 用它执行 search_web 等自定义工具。
     ctx.hooks.register("before_prompt_build", DrawAgentEntry(registry=ctx.contributions.get("tools")))
-    sections = get("prompt_sections")
-    if sections is not None:
-        from .image_gen_inject import SECTION_NAME, render_image_tools
-
-        sections.register_section(SECTION_NAME, render_image_tools, order=40, scope="static")
 
     # 录入角色的内置工具：节点白名单决定哪个节点看得到（qq.orchestrator），管理员身份由工具自己校验。
     tools = get("tools")
@@ -69,7 +70,4 @@ def register(ctx: Any) -> None:
 
         tools.register_builtin_tool(TOOL_NAME, DESCRIPTION, INPUT_SCHEMA, save_draw_character)
 
-    visibility = ctx.contributions.get("tool_visibility")
-    if visibility is None:
-        raise RuntimeError("draw plugin requires the engine 'tool_visibility' contribution face")
-    visibility.register_filter(FILTER_NAME, image_gen_visibility)
+    get("tool_visibility").register_filter(FILTER_NAME, image_gen_visibility)

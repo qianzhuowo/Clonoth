@@ -358,6 +358,16 @@ def _message_to_history_dict(msg: Message, *, current_task_id: str = "") -> dict
     return d
 
 
+def session_history(stored: list[Message], *, current_task_id: str = "") -> list[dict[str, Any]]:
+    """会话 JSONL 的消息 → 拼装用的 history（主会话、子会话与提示词预览共用这一条路）。
+
+    去掉 system 行；先清理结构化控制流（true native 的 tool_calls / role=tool finish），
+    再剥尾部 fake-native 伪工具文本 marker，使主会话与子会话的历史恢复语义一致。
+    """
+    history = [_message_to_history_dict(m, current_task_id=current_task_id) for m in stored if m.role != "system"]
+    return _strip_trailing_pseudo_call(sanitize_control_tool_history(history))
+
+
 def _strip_trailing_pseudo_call(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Strip trailing pseudo-tool call from the last assistant message in history.
 
@@ -999,9 +1009,7 @@ async def _run_node_task(
 
         # Resume uses the child's own durable history, just like the main session.
         stored = _conv_store.load(child_session_id)
-        history = [_message_to_history_dict(m, current_task_id=task_id) for m in stored if m.role != "system"]
-        history = sanitize_control_tool_history(history)
-        history = _strip_trailing_pseudo_call(history)
+        history = session_history(stored, current_task_id=task_id)
         # child session 模式不使用 context_ref（让 ai_step 重建 system prompt）
         context_ref = ""
     elif _main_conv_enabled:
@@ -1014,14 +1022,7 @@ async def _run_node_task(
         # 此时 context_ref 为空，ai_step 会走 assemble_initial_messages，需要 history 不为空。
         if use_context:
             stored = _conv_store.load(session_id)
-            history = [_message_to_history_dict(m, current_task_id=task_id) for m in stored if m.role != "system"]
-            # 剥离尾部伪工具（finish/dispatch 等），同 child session 路径处理
-            # [2026-05-07] 先执行结构化控制流清理，覆盖 true native 中非文本化的 finish 记录。
-            # 原因：旧 _strip_trailing_pseudo_call 只能处理 fake-native 文本 marker。
-            # 做法：sanitize_control_tool_history 处理 tool_calls/role=tool，再调用旧兼容函数。
-            # 目的：主会话与子会话的历史恢复语义一致。
-            history = sanitize_control_tool_history(history)
-            history = _strip_trailing_pseudo_call(history)
+            history = session_history(stored, current_task_id=task_id)
             # 仅新 inbound（非 resume）需要 pop 尾部重复 instruction：
             # shadow_write 会在本轮再次写入 user 消息，若 JSONL 里上一条就是本轮 instruction，
             # 则要 pop 掉，避免 assemble_initial_messages 再次追加造成重复。

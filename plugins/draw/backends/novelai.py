@@ -645,10 +645,10 @@ def _generate_sync(payload: Mapping[str, Any], *, api_key: str, base_url: str, w
             raise NovelAIError(f"NovelAI API returned an unexpected body: {error_body() or 'not a zip/png'}", code="BAD_BODY")
         if not images:
             raise NovelAIError("No image found in NovelAI response zip", code="BAD_BODY")
-        # 出图成功后才占名：失败的请求不留空文件，文件名的时间就是图落盘的时间。
+        # 出图成功后才占名：失败的请求不留空文件，文件名的时间就是图落盘的时间。占到的名字只属于这次请求，直接写入。
         dst = reserve_output_path(out_dir, requested_name, prefix=prefix)
         try:
-            os.replace(images[0], dst)
+            dst.write_bytes(images[0].read_bytes())
         except OSError:
             dst.unlink(missing_ok=True)
             raise

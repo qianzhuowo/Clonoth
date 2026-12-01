@@ -49,6 +49,12 @@
   /* [2026-12-01] 页面内边距：设置页 PageShell 与 iframe 插件页（themeBridge 按宿主视口解析后注入）
      都只读这一个变量，页内标题左缘因此一致；窄屏 1rem，≥640px（Tailwind sm）1.5rem。 */
   --duties-page-inset: 1rem;
+  /* 详情页内容宽度上限（居中）：普通页 56rem（= max-w-4xl），表格类页 72rem（= max-w-6xl）。
+     --duties-page-gutter 是「内容居中、顶栏/分隔线仍通栏」时用的左右内边距：至少 inset，
+     宽于上限时把多出的宽度平分到两侧（100% 按使用处的包含块宽度解析）。插件页经 themeBridge 拿到同一组值。 */
+  --duties-page-max: 56rem;
+  --duties-page-max-wide: 72rem;
+  --duties-page-gutter: max(var(--duties-page-inset), calc((100% - var(--duties-page-max)) / 2));
   color-scheme: light;
   color: var(--duties-text);
   background: var(--duties-bg);

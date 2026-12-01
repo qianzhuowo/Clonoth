@@ -4,12 +4,12 @@
 // Purpose: new pages stay readable while preserving the existing Duties visual style.
 import type { ReactNode } from 'react';
 
-// [2026-12-01] 设置页内容区左对齐：标题左缘只由 PageShell 的内边距决定，不随主区宽度、侧栏收起、
-// 右栏有无而漂移（此前各页 mx-auto + 不同 max-w 居中，标题左侧间距在 24px–400px 之间变化）。
-// 表格类页面用 wide 放宽上限，左缘不变。
+// [2026-12-01] 详情页内容区水平居中：内边距取 --duties-page-inset，宽度上限取 --duties-page-max（表格类 wide 取
+// --duties-page-max-wide），三个值都只在 styles/index.css 定义；iframe 插件页经 themeBridge 读同一组变量。
+// 顶栏标题不在这里，由 layout/HeaderBar 左对齐。
 export const PageShell = ({ children, wide = false }: { children: ReactNode; wide?: boolean }) => (
   <section className="h-full min-h-0 overflow-y-auto p-[var(--duties-page-inset)]">
-    <div className={`${wide ? 'max-w-6xl' : 'max-w-4xl'} space-y-5`}>{children}</div>
+    <div className={`mx-auto ${wide ? 'max-w-[var(--duties-page-max-wide)]' : 'max-w-[var(--duties-page-max)]'} space-y-5`}>{children}</div>
   </section>
 );
 

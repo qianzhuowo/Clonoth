@@ -12,7 +12,7 @@
     var host = window.parent;
     if (!host || host === window) return;
     var computed = host.getComputedStyle(host.document.documentElement);
-    var names = ['bg', 'panel', 'surface', 'muted', 'text', 'secondary', 'tertiary', 'border', 'accent', 'page-inset'];
+    var names = ['bg', 'panel', 'surface', 'muted', 'text', 'secondary', 'tertiary', 'border', 'accent', 'page-inset', 'page-max'];
     for (var i = 0; i < names.length; i++) {
       var value = computed.getPropertyValue('--duties-' + names[i]).trim();
       if (value) document.documentElement.style.setProperty('--duties-' + names[i], value);

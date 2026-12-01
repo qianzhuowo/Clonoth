@@ -27,7 +27,7 @@
   .toolbar {
     position: sticky; top: 0; z-index: 10;
     background: var(--bg);
-    padding: 14px var(--duties-page-inset) 10px;
+    padding: 14px var(--duties-page-gutter) 10px;
     border-bottom: 1px solid var(--muted);
     display: flex; flex-direction: column; gap: 8px;
   }
@@ -69,7 +69,7 @@
   button.op.armed { color: var(--danger); border-color: var(--danger); font-weight: 600; }
 
   /* ── 列表 ─────────────────────────────────────────────── */
-  .list { padding: 12px var(--duties-page-inset) 24px; }
+  .list { padding: 12px var(--duties-page-gutter) 24px; }
   .section-head {
     display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none;
     color: var(--tertiary); font: 10.5px var(--mono); padding: 10px 0 6px;
@@ -135,20 +135,20 @@
   .errbox pre { font: 10px/1.5 var(--mono); color: var(--danger); white-space: pre-wrap; word-break: break-all; }
   .ops-mobile { display: none; }
 
-  #msg { padding: 0 var(--duties-page-inset) 14px; font: 10.5px var(--mono); color: var(--tertiary); min-height: 15px; }
+  #msg { padding: 0 var(--duties-page-gutter) 14px; font: 10.5px var(--mono); color: var(--tertiary); min-height: 15px; }
   #msg.err { color: var(--danger); }
   .empty { color: var(--tertiary); padding: 36px 0; text-align: center; font-size: 11.5px; }
 
   /* ── 移动端（≤640px） ─────────────────────────────────── */
   @media (max-width: 640px) {
-    .toolbar { padding: 12px var(--duties-page-inset) 8px; }
+    .toolbar { padding: 12px var(--duties-page-gutter) 8px; }
     .toolbar-top { flex-wrap: wrap; }
     .stats { white-space: normal; }
     .toolbar-row2 { flex-direction: column; align-items: stretch; }
     .search { flex: none; width: 100%; padding: 6px 10px; }
     .filters { padding-bottom: 2px; }
     .chip { padding: 3px 11px; font-size: 10.5px; }
-    .list { padding: 8px var(--duties-page-inset) 20px; }
+    .list { padding: 8px var(--duties-page-gutter) 20px; }
     .card-ops { display: none; }           /* 行内按钮退场 */
     .card-main { padding: 9px 12px 9px 15px; }
     .ops-mobile { display: grid; gap: 6px; margin-bottom: 4px; }
@@ -157,7 +157,7 @@
     .meta-grid dt { padding-top: 6px; }
     .meta-grid dd { padding-bottom: 2px; }
     .card-line2 { white-space: normal; }
-    #msg { padding: 0 var(--duties-page-inset) 12px; }
+    #msg { padding: 0 var(--duties-page-gutter) 12px; }
   }
 </style>
 </head>

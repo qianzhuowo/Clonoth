@@ -76,6 +76,40 @@ def strip_protocol_markers(text: str) -> str:
 # ==========================================================================
 
 
+def owns_conversation_key(conv_key: str, config: BotConfig) -> bool:
+    """Return whether a conversation key belongs to the adapter configured by ``config``."""
+    # [2026-05-29 方案C第一步] 为什么：多个 adapter 共享全局事件流，不能在
+    # 去重或创建进度前接管其他平台的事件。怎么改：集中检查 conversation_key
+    # 是否匹配当前 adapter 的 prefix。目的：审批和子进度都先判归属再处理。
+    conv_key = str(conv_key or "").strip()
+    if not conv_key:
+        return False
+    # [AutoC] 归属判定支持主前缀 + 附加前缀。任一前缀匹配即视为本适配器拥有；
+    # 主前缀为空时保持旧的“接受全部”兼容行为。
+    prefixes: list[str] = []
+    main_prefix = config.conversation_key_prefix or ""
+    if main_prefix:
+        prefixes.append(main_prefix)
+    for extra in (getattr(config, "extra_conversation_key_prefixes", None) or []):
+        extra = str(extra or "").strip()
+        if extra and extra not in prefixes:
+            prefixes.append(extra)
+    if not prefixes:
+        return True
+    return any(conv_key.startswith(p + ":") for p in prefixes)
+
+
+def owns_outbound(delivery: dict[str, Any], config: BotConfig) -> bool:
+    """这条回复归不归该适配器投递：它提交的入站（有本地 trigger）或会话键属于它的前缀。
+
+    所有适配器共享同一条事件流；outbound 只在入队前用这里判归属，不属于的（例如 web: 会话）
+    直接忽略：不入发件箱、不发送、不记死信、不上报回执。清理旧死信的维护脚本用同一条规则。
+    """
+    return bool(delivery.get("had_trigger")) or owns_conversation_key(
+        str(delivery.get("conversation_key") or ""), config,
+    )
+
+
 class EventRouter:
     """WebSocket 事件消费主循环 + 协议状态管理 + 适配器分发。
 
@@ -435,12 +469,18 @@ class EventRouter:
             "had_trigger": bool(trigger),
         }
 
+
     async def _dispatch_durable_outbound(self, event: Event) -> bool:
         """Persist/deliver one outbound and report whether local receipt is safe."""
-        try:
-            record = self._outbound_store.enqueue(
-                event, delivery=self._outbound_delivery_metadata(event),
+        delivery = self._outbound_delivery_metadata(event)
+        if not owns_outbound(delivery, self._config):
+            logger.debug(
+                "outbound_not_owned event_id=%s seq=%s conversation_key=%s",
+                event.event_id, event.seq, delivery.get("conversation_key"),
             )
+            return True
+        try:
+            record = self._outbound_store.enqueue(event, delivery=delivery)
         except Exception as exc:
             # Never invoke a platform send if the recovery record could not be
             # made durable; reconnect/replay may still supply the event later.
@@ -901,25 +941,7 @@ class EventRouter:
 
     def _adapter_owns_conversation_key(self, conv_key: str) -> bool:
         """Return whether a conversation key belongs to this adapter prefix."""
-        # [2026-05-29 方案C第一步] 为什么：多个 adapter 共享全局事件流，不能在
-        # 去重或创建进度前接管其他平台的事件。怎么改：集中检查 conversation_key
-        # 是否匹配当前 adapter 的 prefix。目的：审批和子进度都先判归属再处理。
-        conv_key = str(conv_key or "").strip()
-        if not conv_key:
-            return False
-        # [AutoC] 归属判定支持主前缀 + 附加前缀。任一前缀匹配即视为本适配器拥有；
-        # 主前缀为空时保持旧的“接受全部”兼容行为。
-        prefixes: list[str] = []
-        main_prefix = self._config.conversation_key_prefix or ""
-        if main_prefix:
-            prefixes.append(main_prefix)
-        for extra in (getattr(self._config, "extra_conversation_key_prefixes", None) or []):
-            extra = str(extra or "").strip()
-            if extra and extra not in prefixes:
-                prefixes.append(extra)
-        if not prefixes:
-            return True
-        return any(conv_key.startswith(p + ":") for p in prefixes)
+        return owns_conversation_key(conv_key, self._config)
 
     def _structured_parent_conversation_key(self, payload: dict) -> str:
         """Read structured parent route key from dispatch metadata if present."""
@@ -1161,12 +1183,6 @@ class EventRouter:
         except Exception:
             logger.exception("send_response_notice failed")
 
-    async def _handle_outbound_message(self, event: Event) -> None:
-        """Backward-compatible direct handler; normal dispatch is durable."""
-        await self._deliver_outbound_message(
-            event, self._outbound_delivery_metadata(event),
-        )
-
     async def _deliver_outbound_message(
         self,
         event: Event,
@@ -1255,12 +1271,6 @@ class EventRouter:
     # ------------------------------------------------------------------
     #  intermediate_reply — 中间回复（入口节点 / 子节点）
     # ------------------------------------------------------------------
-
-    async def _handle_intermediate_reply(self, event: Event) -> None:
-        """Backward-compatible direct handler; normal dispatch is durable."""
-        await self._deliver_intermediate_reply(
-            event, self._outbound_delivery_metadata(event),
-        )
 
     async def _deliver_intermediate_reply(
         self,
@@ -2002,8 +2012,6 @@ class EventRouter:
     ] = {
         "inbound_message":   _handle_inbound_message,
         "task_created":      _handle_task_created,
-        "outbound_message":  _handle_outbound_message,
-        "intermediate_reply": _handle_intermediate_reply,
         "node_started":      _handle_node_event,
         "node_completed":    _handle_node_event,
         "handoff_progress":  _handle_handoff_progress,

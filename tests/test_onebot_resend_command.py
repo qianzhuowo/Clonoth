@@ -50,7 +50,7 @@ def test_resend_replays_latest_dead_letter_of_this_conversation(
     bot = _FakeBot()
     router = EventRouter(
         object(), SessionState(), bot,
-        BotConfig(base_url="http://127.0.0.1:8765", entry_node_id="n", conversation_key_prefix="qq",
+        BotConfig(base_url="http://127.0.0.1:8765", entry_node_id="n", conversation_key_prefix="qq_group",
                   outbound_store_path=tmp_path / "outbound.sqlite3"),
     )
     monkeypatch.setattr(runtime.state, "_event_router", router)

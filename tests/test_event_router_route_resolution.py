@@ -276,7 +276,7 @@ def test_outbound_fallback_prefers_payload_conversation_key() -> None:
         },
     )
 
-    asyncio.run(router._handle_outbound_message(event))
+    asyncio.run(router._deliver_outbound_message(event, router._outbound_delivery_metadata(event)))
 
     assert len(callbacks.channel_sends) == 1
     sent = callbacks.channel_sends[0]

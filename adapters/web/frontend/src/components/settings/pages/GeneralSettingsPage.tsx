@@ -9,6 +9,7 @@ import { stopEventPump } from '../../../store/eventPump';
 import { useSettingsStore } from '../../../store/settingsStore';
 import type { NodeDef } from '../../../types';
 import { Button } from '../../common';
+import { PageHeader, PageShell } from './settingsPagePrimitives';
 
 export const GeneralSettingsPage = () => {
   const {
@@ -99,19 +100,15 @@ export const GeneralSettingsPage = () => {
   };
 
   return (
-    <section className="mx-auto flex h-full max-w-3xl flex-col overflow-y-auto p-4 sm:p-6">
-      <div className="mb-5">
-        <p className="font-mono text-[0.6rem] uppercase tracking-[0.22em] text-[var(--duties-tertiary)]">设置</p>
-        <h2 className="mt-1 font-mono text-xl font-semibold tracking-[-0.04em]">通用</h2>
-        <p className="mt-2 max-w-xl text-sm text-[var(--duties-secondary)]">管理调度器连接和管理员访问。</p>
-      </div>
+    <PageShell>
+      <PageHeader description="管理调度器连接和管理员访问。" title="通用" />
 
       {window.location.protocol === 'http:' && (
-        <p className="mb-4 text-sm text-[var(--duties-secondary)]" role="note">
+        <p className="text-sm text-[var(--duties-secondary)]" role="note">
           当前使用 HTTP，连接未加密。可用于本地部署；通过不可信网络访问时请使用 HTTPS。
         </p>
       )}
-      <div className="mb-4 border border-[var(--duties-border)] p-4">
+      <div className="border border-[var(--duties-border)] p-4">
         <p className="mb-2 font-mono text-[0.6rem] uppercase tracking-[0.2em] text-[var(--duties-tertiary)]">连接</p>
         <div className="flex items-center gap-2 text-sm">
           <span className={`inline-block h-2 w-2 rounded-full ${isConnected ? 'bg-[var(--duties-success)]' : 'bg-[var(--duties-danger)]'}`} />
@@ -146,6 +143,6 @@ export const GeneralSettingsPage = () => {
           </div>
         )}
       </div>
-    </section>
+    </PageShell>
   );
 };

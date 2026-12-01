@@ -9,6 +9,7 @@ import {
 import { useSettingsStore } from '../../../store/settingsStore';
 import { errorText, notify } from '../../../store/toastStore';
 import { Button } from '../../common';
+import { PageHeader, PageShell } from './settingsPagePrimitives';
 
 // data/config.yaml `audio` block: default TTS backend, Mimo (ASR + TTS), local Ryza ONNX TTS.
 // A backend without a block is not enabled; GET /v1/audio/tts/backends lists the enabled ones.
@@ -179,11 +180,11 @@ export const AudioSettingsPage = () => {
 
   if (!isAuthenticated) {
     return (
-      <section className="mx-auto flex h-full max-w-3xl flex-col overflow-y-auto p-4 sm:p-6">
+      <PageShell>
         <div className="border border-[var(--duties-border)] p-4 text-sm text-[var(--duties-secondary)]">
           请先在“通用”页面登录管理员令牌，然后再配置语音服务。
         </div>
-      </section>
+      </PageShell>
     );
   }
 
@@ -191,15 +192,14 @@ export const AudioSettingsPage = () => {
   const setR = (key: keyof RyzaForm, value: string | boolean) => setRyza(prev => ({ ...prev, [key]: value }));
 
   return (
-    <section className="mx-auto flex h-full max-w-3xl flex-col overflow-y-auto p-4 sm:p-6">
-      <div className="mb-5">
-        <p className="font-mono text-[0.6rem] uppercase tracking-[0.22em] text-[var(--duties-tertiary)]">设置</p>
-        <h2 className="mt-1 font-mono text-xl font-semibold tracking-[-0.04em]">语音</h2>
-        <p className="mt-2 max-w-xl text-sm text-[var(--duties-secondary)]">
+    <PageShell>
+      <PageHeader
+        description={<>
           语音转写（ASR）与语音合成（TTS）。保存后写入 data/config.yaml 的 audio 段并立即生效；未启用的后端不会加载。
           回复里用 &lt;tts voice="" instruction="" backend=""&gt;正文&lt;/tts&gt; 标出要朗读的内容，属性均可省略。
-        </p>
-      </div>
+        </>}
+        title="语音"
+      />
 
       <div className="space-y-4">
         <div className="border border-[var(--duties-border)] p-4">
@@ -265,7 +265,7 @@ export const AudioSettingsPage = () => {
           </Button>
         </div>
       </div>
-    </section>
+    </PageShell>
   );
 };
 

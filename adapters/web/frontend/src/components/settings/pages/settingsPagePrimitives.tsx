@@ -4,13 +4,16 @@
 // Purpose: new pages stay readable while preserving the existing Duties visual style.
 import type { ReactNode } from 'react';
 
-export const PageShell = ({ children }: { children: ReactNode }) => (
+// [2026-12-01] 设置页内容区左对齐：标题左缘只由 PageShell 的内边距决定，不随主区宽度、侧栏收起、
+// 右栏有无而漂移（此前各页 mx-auto + 不同 max-w 居中，标题左侧间距在 24px–400px 之间变化）。
+// 表格类页面用 wide 放宽上限，左缘不变。
+export const PageShell = ({ children, wide = false }: { children: ReactNode; wide?: boolean }) => (
   <section className="h-full min-h-0 overflow-y-auto p-4 sm:p-6">
-    <div className="mx-auto max-w-4xl space-y-5">{children}</div>
+    <div className={`${wide ? 'max-w-6xl' : 'max-w-4xl'} space-y-5`}>{children}</div>
   </section>
 );
 
-export const PageHeader = ({ eyebrow = '设置', title, description }: { eyebrow?: string; title: string; description: string }) => (
+export const PageHeader = ({ eyebrow = '设置', title, description }: { eyebrow?: string; title: string; description: ReactNode }) => (
   <header>
     <p className="font-mono text-[0.6rem] uppercase tracking-[0.22em] text-[var(--duties-tertiary)]">{eyebrow}</p>
     <h1 className="mt-2 font-mono text-xl font-semibold tracking-[-0.04em]">{title}</h1>

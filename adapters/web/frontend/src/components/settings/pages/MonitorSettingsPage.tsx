@@ -11,7 +11,7 @@ import {
   TONE_CLASS, deliveryView, describeFileChange, describeKeyChange, flowStatusView, formatDuration, formatTime,
   pagerView, receiptLabel, taskTone, timelineLabel, type Tone,
 } from './monitorView';
-import { AuthRequired, Card, PageHeader } from './settingsPagePrimitives';
+import { AuthRequired, Card, PageHeader, PageShell } from './settingsPagePrimitives';
 
 const buttonClass = 'border border-[var(--duties-border)] px-3 py-2 font-mono text-xs transition-colors hover:bg-[var(--duties-muted)] disabled:cursor-wait disabled:opacity-50';
 const AUTO_REFRESH_MS = 10_000;
@@ -218,7 +218,7 @@ function ChangesView({ adminToken }: { adminToken: string }) {
 export function MonitorSettingsPage() {
   const adminToken = useSettingsStore(state => state.adminToken);
   const [view, setView] = useState<'flows' | 'changes'>('flows');
-  return <section className="h-full min-h-0 overflow-y-auto p-4 sm:p-6"><div className="mx-auto max-w-6xl space-y-5">
+  return <PageShell wide>
     <div className="flex flex-wrap items-end justify-between gap-4">
       <PageHeader eyebrow="MONITOR" title="监控" description="消息全链路：入站 → 任务树 → LLM 调用 → 出站 → 投递回执；以及配置变更记录。数据来自事件日志、用量库与 LLM 审计文件，只覆盖事件日志可扫描的近期范围。" />
       <div className="flex" role="group" aria-label="监控视图">
@@ -226,5 +226,5 @@ export function MonitorSettingsPage() {
       </div>
     </div>
     {!adminToken ? <AuthRequired /> : view === 'flows' ? <FlowsView adminToken={adminToken} /> : <ChangesView adminToken={adminToken} />}
-  </div></section>;
+  </PageShell>;
 }

@@ -17,6 +17,7 @@ import { useSettingsStore } from '../../../store/settingsStore';
 import type { NodeDef } from '../../../types';
 import { entryNodes } from '../../../utils/entryNodes';
 import { inferToolRisk, riskClassName, riskLabel, type RiskLevel } from '../../../utils/toolRisk';
+import { PageHeader, PageShell } from './settingsPagePrimitives';
 
 function configuredEntryNodeId(config: Awaited<ReturnType<typeof getConfig>> | null, storedEntryNodeId: string): string {
   // [2026-06-02] Prefer the backend's configured entry node when present.
@@ -312,15 +313,12 @@ export const ClientSettingsPage = () => {
   };
 
   return (
-    <section className="h-full min-h-0 overflow-y-auto p-4 sm:p-6">
-      <div className="mx-auto max-w-3xl space-y-6">
-        <header>
-          <p className="font-mono text-[0.6rem] uppercase tracking-[0.22em] text-[var(--duties-tertiary)]">前端本地</p>
-          <h1 className="mt-2 font-mono text-xl font-semibold tracking-[-0.04em]">客户端设置</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--duties-secondary)]">
-            这些偏好只保存在当前浏览器中，不会修改后端策略、共享会话状态或服务器配置。
-          </p>
-        </header>
+    <PageShell>
+        <PageHeader
+          description="这些偏好只保存在当前浏览器中，不会修改后端策略、共享会话状态或服务器配置。"
+          eyebrow="前端本地"
+          title="客户端设置"
+        />
 
         <section className="border border-[var(--duties-border)] bg-[var(--duties-panel)] p-4">
           <h2 className="font-mono text-sm font-semibold">外观主题</h2>
@@ -510,9 +508,8 @@ export const ClientSettingsPage = () => {
                 type="checkbox"
               />
             </label>
-          </div>
-        </section>
       </div>
-    </section>
+      </section>
+    </PageShell>
   );
 };

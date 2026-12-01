@@ -8,7 +8,7 @@ import type {
 import { useSettingsStore } from '../../../store/settingsStore';
 import { errorText, notify } from '../../../store/toastStore';
 import { Modal } from '../../common/Modal';
-import { AuthRequired, Card, FieldLabel, PageHeader, TextInput } from './settingsPagePrimitives';
+import { AuthRequired, Card, FieldLabel, PageHeader, PageShell, TextInput } from './settingsPagePrimitives';
 
 const number = (value: number) => value.toLocaleString();
 const money = (value: number, digits = 4) => `$${value.toFixed(digits)}`;
@@ -205,7 +205,7 @@ export function UsageSettingsPage() {
   }, [adminToken, range, revision]);
 
   const summary = data?.summary;
-  return <section className="h-full min-h-0 overflow-y-auto p-4 sm:p-6"><div className="mx-auto max-w-6xl space-y-5">
+  return <PageShell wide>
     <div className="flex flex-wrap items-end justify-between gap-4">
       <PageHeader eyebrow="USAGE / BILLING" title="用量与计费统计" description="追踪 Token、Prompt 缓存与模型成本。费用按当前模型定价估算，时间范围使用浏览器本地时区。" />
       <div className="flex flex-wrap gap-2">
@@ -242,5 +242,5 @@ export function UsageSettingsPage() {
       </div>}
       {editingModel !== null && pricing && data && <PricingManager key={editingModel} pricing={pricing} models={data.by_model} initialModel={editingModel} onClose={() => setEditingModel(null)} onSaved={refresh} />}
     </>}
-  </div></section>;
+  </PageShell>;
 }

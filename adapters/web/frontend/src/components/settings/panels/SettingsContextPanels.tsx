@@ -25,6 +25,7 @@ import { errorText, notify } from '../../../store/toastStore';
 import { inferToolRisk, riskClassName, riskLabel } from '../../../utils/toolRisk';
 import { YamlEditor } from '../../common';
 import { NodeModelCard } from '../pages/NodeModelCard';
+import { openPromptsPage } from '../pages/promptsRoute';
 
 const PanelShell = ({ title, eyebrow, children }: { title: string; eyebrow?: string; children: ReactNode }) => (
   <section className="flex h-full min-h-0 flex-col overflow-y-auto p-3">
@@ -274,8 +275,9 @@ export const AgentsSettingsRightPanel = () => {
                 {nodeConfigForm.type === 'ai' && (
                   <div className="block">
                     <span className={STRUCTURED_LABEL_CLASS}>系统提示词</span>
-                    <p className="border border-[var(--duties-border)] bg-[var(--duties-bg)] p-2 text-[var(--duties-muted)]">
-                      提示词已迁移至预设：config/prompts/{nodeConfigForm.preset || nodeConfigForm.id}.yaml（缺失时用同名 .example.yaml 模板）。此处只读，编辑页面将在「提示词」页提供。
+                    <p className="flex flex-wrap items-center gap-2 border border-[var(--duties-border)] bg-[var(--duties-bg)] p-2 text-[var(--duties-secondary)]">
+                      <span>当前预设：<span className="font-mono text-[var(--duties-text)]">{nodeConfigForm.preset || nodeConfigForm.id}</span></span>
+                      <button className="underline hover:text-[var(--duties-text)]" onClick={() => openPromptsPage(nodeConfigForm.preset || nodeConfigForm.id)} type="button">（切换 / 编辑）</button>
                     </p>
                   </div>
                 )}

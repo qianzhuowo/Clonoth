@@ -1,0 +1,188 @@
+// 提示词预览抽屉：用当前草稿（含未保存的片段修改）调用 /prompts/preview，
+// 按来源段着色显示每条消息；点段跳到对应条目。工具定义不在预览里（由 engine 在请求时序列化）。
+import { useEffect, useState } from 'react';
+
+import { listSessions, type SessionListItem } from '../../../api/supervisorClient';
+import {
+  PromptApiError, previewPrompt, type PreviewRequest, type PreviewResponse, type PreviewSegment, type PromptBinding,
+} from '../../../api/supervisor/prompts';
+import { errorText } from '../../../store/toastStore';
+import { Button, Icon } from '../../common';
+import { segmentEntryKey, segmentTone, splitMessageBySegments, type DraftEntry } from './promptPresetDraft';
+import { FieldLabel, SelectInput } from './settingsPagePrimitives';
+
+interface PreviewDrawerProps {
+  open: boolean;
+  onClose: () => void;
+  presetId: string;
+  /** 当前草稿：结构化或原文二选一。 */
+  draft: Pick<PreviewRequest, 'preset' | 'raw'>;
+  fragments: Record<string, string>;
+  entries: DraftEntry[];
+  bindings: PromptBinding[];
+  onJump: (entryKey: string) => void;
+}
+
+const toneStyle = (segment: PreviewSegment | null) => {
+  if (!segment) return undefined;
+  const color = `var(${segmentTone(segment.kind).color})`;
+  return { backgroundColor: `color-mix(in srgb, ${color} 16%, transparent)`, boxShadow: `inset 0 -2px 0 ${color}` };
+};
+
+export const PromptPreviewDrawer = ({ open, onClose, presetId, draft, fragments, entries, bindings, onJump }: PreviewDrawerProps) => {
+  const boundHere = bindings.filter((row) => row.preset === presetId && !row.error);
+  const [nodeId, setNodeId] = useState('');
+  const [source, setSource] = useState<'sample' | 'session'>('sample');
+  const [sample, setSample] = useState('你好，介绍一下你自己。');
+  const [sessions, setSessions] = useState<SessionListItem[]>([]);
+  const [sessionId, setSessionId] = useState('');
+  const [result, setResult] = useState<PreviewResponse | null>(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setNodeId((current) => current || boundHere[0]?.node_id || bindings.find((row) => !row.error)?.node_id || '');
+    void listSessions('', 50).then(setSessions);
+  }, [open, presetId]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const handler = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [open, onClose]);
+
+  const run = async () => {
+    if (!nodeId) return;
+    setLoading(true); setError('');
+    try {
+      setResult(await previewPrompt({
+        node_id: nodeId, preset_id: presetId, ...draft,
+        fragments: Object.keys(fragments).length ? fragments : undefined,
+        session_id: source === 'session' ? sessionId || undefined : undefined,
+        sample_input: source === 'sample' ? sample : '',
+      }));
+    } catch (err) {
+      setResult(null);
+      setError(err instanceof PromptApiError ? `${err.status === 422 ? '校验失败：' : ''}${err.message}` : errorText(err, '预览失败'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (!open) return null;
+  const kinds = result ? [...new Set(result.segments.map((segment) => segment.kind))] : [];
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-[var(--duties-overlay)]" onMouseDown={onClose}>
+      <aside
+        aria-label="提示词预览"
+        aria-modal="true"
+        className="flex h-full w-full max-w-[40rem] flex-col border-l border-[var(--duties-border)] bg-[var(--duties-panel)] shadow-xl"
+        onMouseDown={(event) => event.stopPropagation()}
+        role="dialog"
+      >
+        <div className="flex items-center justify-between border-b border-[var(--duties-border)] px-3 py-2">
+          <div>
+            <p className="font-mono text-[0.55rem] uppercase tracking-[0.18em] text-[var(--duties-tertiary)]">预览 · {presetId}</p>
+            <h2 className="font-mono text-sm font-semibold tracking-[-0.03em]">拼装结果</h2>
+          </div>
+          <button aria-label="关闭预览" className="p-1 text-[var(--duties-tertiary)] hover:bg-[var(--duties-muted)] hover:text-[var(--duties-text)]" onClick={onClose} type="button">
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <FieldLabel>按哪个节点拼装</FieldLabel>
+              <SelectInput aria-label="预览节点" onChange={(e) => setNodeId(e.target.value)} value={nodeId}>
+                {bindings.filter((row) => !row.error).map((row) => (
+                  <option key={row.node_id} value={row.node_id}>{row.node_id}{row.preset === presetId ? '（绑定本预设）' : ''}</option>
+                ))}
+              </SelectInput>
+            </div>
+            <div>
+              <FieldLabel>上下文</FieldLabel>
+              <SelectInput aria-label="预览上下文" onChange={(e) => setSource(e.target.value === 'session' ? 'session' : 'sample')} value={source}>
+                <option value="sample">示例输入</option>
+                <option value="session">真实会话（只读历史）</option>
+              </SelectInput>
+            </div>
+          </div>
+          {source === 'sample' ? (
+            <div>
+              <FieldLabel>示例输入（本轮用户消息）</FieldLabel>
+              <textarea
+                aria-label="示例输入"
+                className="w-full resize-y border border-[var(--duties-border)] bg-[var(--duties-bg)] p-2 font-mono text-xs leading-5 text-[var(--duties-text)] outline-none focus:border-[var(--duties-text)]"
+                onChange={(e) => setSample(e.target.value)}
+                rows={3}
+                value={sample}
+              />
+            </div>
+          ) : (
+            <div>
+              <FieldLabel>会话</FieldLabel>
+              <SelectInput aria-label="预览会话" onChange={(e) => setSessionId(e.target.value)} value={sessionId}>
+                <option value="">请选择会话</option>
+                {sessions.map((row) => (
+                  <option key={row.session_id} value={row.session_id}>{row.channel} · {row.conversation_key || row.session_id} · {row.updated_at.slice(0, 16).replace('T', ' ')}</option>
+                ))}
+              </SelectInput>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button disabled={loading || !nodeId || (source === 'session' && !sessionId)} onClick={() => void run()} variant="primary">{loading ? '生成中…' : '生成预览'}</Button>
+            <span className="text-[0.65rem] leading-5 text-[var(--duties-tertiary)]">使用本页未保存的草稿；不调用模型、不写入会话。</span>
+          </div>
+          {error && <p className="border border-[var(--duties-danger)] p-2 text-xs leading-5 text-[var(--duties-danger)]" role="alert">{error}</p>}
+          {result && (
+            <>
+              <div className="border border-[var(--duties-border)] bg-[var(--duties-bg)] p-2 text-xs leading-5 text-[var(--duties-secondary)]">
+                <p>共 {result.summary.messages} 条消息 · 约 {result.summary.tokens_est} tokens · 合并相邻同角色条目：{result.preset.merge_adjacent_roles ? '开' : '关'}</p>
+                <p className="text-[var(--duties-tertiary)]">不含工具定义：{result.tools.note || '工具定义由 engine 在请求时序列化，预览未包含'}</p>
+                {result.warnings.map((text) => <p className="text-[var(--duties-warning)]" key={text}>{text}</p>)}
+              </div>
+              <div className="flex flex-wrap gap-2" aria-label="来源图例">
+                {kinds.map((kind) => (
+                  <span className="px-1.5 py-0.5 font-mono text-[0.6rem] text-[var(--duties-text)]" key={kind} style={toneStyle({ kind } as PreviewSegment)}>{segmentTone(kind).label}</span>
+                ))}
+              </div>
+              <ol className="space-y-2">
+                {result.messages.map((message) => {
+                  const segments = result.segments.filter((segment) => segment.message_index === message.index);
+                  return (
+                    <li className="border border-[var(--duties-border)] bg-[var(--duties-bg)]" key={message.index}>
+                      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--duties-border)] px-2 py-1 font-mono text-[0.65rem] text-[var(--duties-tertiary)]">
+                        <span className="font-semibold text-[var(--duties-text)]">#{message.index} {message.role}</span>
+                        <span>{message.chars} 字 · ~{message.tokens_est} tokens</span>
+                        {message.dynamic && <span>动态区</span>}
+                        {message.multimodal && <span>含图片</span>}
+                      </div>
+                      <pre className="max-h-[28rem] overflow-auto whitespace-pre-wrap break-words p-2 font-mono text-xs leading-5 text-[var(--duties-text)]">
+                        {splitMessageBySegments(message.content, segments).map((part, index) => {
+                          const target = part.segment ? segmentEntryKey(part.segment, entries) : '';
+                          const title = part.segment ? `${segmentTone(part.segment.kind).label}${part.segment.label ? `：${part.segment.label}` : ''}${target ? '（点击跳到条目）' : ''}` : undefined;
+                          return (
+                            <span
+                              className={target ? 'cursor-pointer hover:outline hover:outline-1 hover:outline-[var(--duties-text)]' : ''}
+                              key={index}
+                              onClick={target ? () => onJump(target) : undefined}
+                              style={toneStyle(part.segment)}
+                              title={title}
+                            >{part.text}</span>
+                          );
+                        })}
+                      </pre>
+                    </li>
+                  );
+                })}
+              </ol>
+            </>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+};

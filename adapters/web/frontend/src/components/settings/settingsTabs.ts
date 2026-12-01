@@ -30,6 +30,7 @@ const MonitorSettingsPage = lazyNamed(() => import('./pages/MonitorSettingsPage'
 const SystemSettingsPage = lazyNamed(() => import('./pages/SystemSettingsPage'), 'SystemSettingsPage');
 const ApprovalsSettingsPage = lazyNamed(() => import('./pages/ApprovalsSettingsPage'), 'ApprovalsSettingsPage');
 const AgentsSettingsPage = lazyNamed(() => import('./pages/AgentsSettingsPage'), 'AgentsSettingsPage');
+const PromptsSettingsPage = lazyNamed(() => import('./pages/PromptsSettingsPage'), 'PromptsSettingsPage');
 const ToolsSettingsPage = lazyNamed(() => import('./pages/ToolsSettingsPage'), 'ToolsSettingsPage');
 const AutomationSettingsPage = lazyNamed(() => import('./pages/AutomationSettingsPage'), 'AutomationSettingsPage');
 const AdvancedSettingsPage = lazyNamed(() => import('./pages/AdvancedSettingsPage'), 'AdvancedSettingsPage');
@@ -94,6 +95,7 @@ export const settingsTabs: SettingsTabDefinition[] = ([
   { id: 'system', section: 'system', label: '系统', keywords: '重启 重载 运行状态 runtime', icon: 'settings_power', order: 4, Page: SystemSettingsPage },
   { id: 'approvals', section: 'chat', label: '审批', icon: 'approval', order: 5, Page: ApprovalsSettingsPage },
   { id: 'agents', section: 'chat', label: '节点', keywords: 'agent node yaml 委派', icon: 'smart_toy', order: 6, Page: AgentsSettingsPage, RightPanel: AgentsSettingsRightPanel },
+  { id: 'prompts', section: 'chat', label: '提示词', keywords: 'prompt preset 预设 片段 fragment 系统提示词 role 预览', icon: 'edit_document', order: 6.5, Page: PromptsSettingsPage },
   { id: 'tools', section: 'chat', label: '工具', keywords: 'tool python 脚本 风险', icon: 'build', order: 7, Page: ToolsSettingsPage, RightPanel: ToolsSettingsRightPanel },
   { id: 'automation', section: 'chat', label: '自动化', keywords: '定时 cron schedule', icon: 'schedule', order: 10, Page: AutomationSettingsPage, RightPanel: AutomationSettingsRightPanel },
   { id: 'advanced', section: 'system', label: '高级', keywords: 'yaml runtime policy 安全策略', icon: 'code', order: 11, Page: AdvancedSettingsPage },

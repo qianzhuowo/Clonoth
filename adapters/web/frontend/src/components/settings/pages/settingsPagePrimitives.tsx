@@ -8,7 +8,7 @@ import type { ReactNode } from 'react';
 // 右栏有无而漂移（此前各页 mx-auto + 不同 max-w 居中，标题左侧间距在 24px–400px 之间变化）。
 // 表格类页面用 wide 放宽上限，左缘不变。
 export const PageShell = ({ children, wide = false }: { children: ReactNode; wide?: boolean }) => (
-  <section className="h-full min-h-0 overflow-y-auto p-4 sm:p-6">
+  <section className="h-full min-h-0 overflow-y-auto p-[var(--duties-page-inset)]">
     <div className={`${wide ? 'max-w-6xl' : 'max-w-4xl'} space-y-5`}>{children}</div>
   </section>
 );

@@ -12,7 +12,7 @@
     var host = window.parent;
     if (!host || host === window) return;
     var computed = host.getComputedStyle(host.document.documentElement);
-    var names = ['bg', 'panel', 'surface', 'muted', 'text', 'secondary', 'tertiary', 'border', 'accent'];
+    var names = ['bg', 'panel', 'surface', 'muted', 'text', 'secondary', 'tertiary', 'border', 'accent', 'page-inset'];
     for (var i = 0; i < names.length; i++) {
       var value = computed.getPropertyValue('--duties-' + names[i]).trim();
       if (value) document.documentElement.style.setProperty('--duties-' + names[i], value);
@@ -26,7 +26,6 @@
 <body>
 <div class="app">
   <nav class="side" id="nav">
-    <h1>绘图</h1>
     <a data-view="test">快速测试</a>
     <a data-view="api">API 配置</a>
     <a data-view="agent">场景 Agent</a>
@@ -128,7 +127,7 @@
 <div class="f">模型（留空用渠道方案的模型）<div class="inline"><input type="text" id="ag-model"><button class="op small" id="ag-pull" type="button">拉取模型</button></div><select id="ag-pulled" style="display:none"></select><span class="hint" id="ag-pull-state"></span></div>
 <label class="f">最大输出 Token（0 = 接口默认）<input type="number" id="ag-maxtok" min="0" step="1"></label>
             <label class="f">单次请求超时（秒，0 = 不限）<input type="number" id="ag-timeout" min="0" max="3600" step="1"></label>
-            <label class="f">工具调用格式<select id="ag-tool"><option value="native">原生工具调用（Tool Calling）</option><option value="text">文本协议（&lt;&lt;&lt;TOOL_CALL&gt;&gt;&gt; JSON 块）</option></select></label>
+            <label class="f">工具调用格式<select id="ag-tool"><option value="native">原生工具调用</option><option value="text">文本协议</option></select><span class="hint">原生：接口的 Tool Calling；文本协议：模型输出 &lt;&lt;&lt;TOOL_CALL&gt;&gt;&gt; JSON 块</span></label>
             <label class="f">推理模式（Reasoning）<select id="ag-rmode"><option value="inherit">跟随模型默认</option><option value="on">开启</option><option value="off">关闭</option></select></label>
             <label class="f" id="ag-effort-wrap">思考强度<select id="ag-effort"></select></label>
             <span class="hint wide" id="ag-rnote"></span>
@@ -177,7 +176,7 @@
           </div>
           <h3 style="margin-top:12px">尺寸与参数</h3>
           <div class="form">
-            <label class="f">尺寸<select id="p-size"></select></label>
+            <label class="f">尺寸<select id="p-size"></select><span class="hint">自动：竖图 832×1216 / 横图 1216×832，按构图方向选</span></label>
             <div class="f" id="p-custom-size" style="display:none">宽 × 高（64 的倍数）<div class="inline"><input type="number" id="p-width" placeholder="宽" inputmode="numeric"><input type="number" id="p-height" placeholder="高" inputmode="numeric"></div></div>
             <label class="f">步数<input type="number" id="p-steps" step="1" inputmode="numeric"></label>
             <label class="f">提示词引导强度（CFG）<input type="number" id="p-scale" step="0.1"></label>

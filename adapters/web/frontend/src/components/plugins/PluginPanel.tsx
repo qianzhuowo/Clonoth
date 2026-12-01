@@ -120,9 +120,18 @@ export const PluginPanel = ({ entry, title, sessionId, onClose, overlayId, chrom
     // 宿主切换浅/暗主题只改 <html> 的 class / style，监听它以重新注入，已打开的面板同步生效。
     const themeObserver = new MutationObserver(inject);
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
+    // 部分变量随宿主视口变化（--duties-page-inset 在窄屏/宽屏取值不同），宿主窗口尺寸变了也重新注入。
+    let resizeFrame = 0;
+    const onResize = () => {
+      cancelAnimationFrame(resizeFrame);
+      resizeFrame = requestAnimationFrame(inject);
+    };
+    window.addEventListener('resize', onResize);
     return () => {
       frame.removeEventListener('load', inject);
       themeObserver.disconnect();
+      window.removeEventListener('resize', onResize);
+      cancelAnimationFrame(resizeFrame);
     };
   }, [frameKey, panelReady]);
 

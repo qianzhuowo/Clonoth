@@ -18,7 +18,7 @@
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font: 12px/1.6 'Inter', ui-sans-serif, system-ui, sans-serif; background: var(--bg); color: var(--text); }
 
-  .bar { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 14px 20px 10px; border-bottom: 1px solid var(--muted); display: flex; align-items: baseline; gap: 12px; }
+  .bar { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 14px var(--duties-page-inset) 10px; border-bottom: 1px solid var(--muted); display: flex; align-items: baseline; gap: 12px; }
   .bar h1 { font-family: var(--mono); font-size: 13px; font-weight: 600; letter-spacing: -0.02em; }
   .bar .count { flex: 1; color: var(--tertiary); font: 10.5px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* [2026-09-04] 搜索框：id/内容/关键词三维度，结果在主区分组渲染 */
@@ -54,12 +54,12 @@
   .book .sub { padding-left: 14px; opacity: .85; }
 
   .main-pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-  .book-bar { display: flex; align-items: center; gap: 8px; padding: 10px 20px; border-bottom: 1px solid var(--muted); background: var(--bg); position: sticky; top: 0; z-index: 4; }
+  .book-bar { display: flex; align-items: center; gap: 8px; padding: 10px var(--duties-page-inset); border-bottom: 1px solid var(--muted); background: var(--bg); position: sticky; top: 0; z-index: 4; }
   .book-bar .path { font: 600 11px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .book-bar .meta { color: var(--tertiary); font: 10px var(--mono); white-space: nowrap; }
   .book-bar .sp { flex: 1; }
 
-  .entries { flex: 1; overflow-y: auto; padding: 12px 20px 30px; display: flex; flex-direction: column; gap: 8px; }
+  .entries { flex: 1; overflow-y: auto; padding: 12px var(--duties-page-inset) 30px; display: flex; flex-direction: column; gap: 8px; }
   .entry { text-align: left; cursor: pointer; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 8px 10px; transition: border-color .15s; }
   .entry:hover { border-color: var(--secondary); }
   .entry.sel { border-color: var(--text); background: var(--panel); }

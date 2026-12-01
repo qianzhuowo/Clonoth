@@ -13,12 +13,12 @@ body { font: 12px/1.6 'Inter', ui-sans-serif, system-ui, sans-serif; background:
 button, input, select, textarea { font: inherit; color: inherit; }
 
 .app { display: flex; min-height: 100vh; }
-nav.side { flex: 0 0 150px; border-right: 1px solid var(--muted); padding: 14px 0; position: sticky; top: 0; height: 100vh; }
-nav.side h1 { font: 600 13px var(--mono); padding: 0 16px 12px; }
+nav.side { flex: 0 0 150px; border-right: 1px solid var(--muted); padding: var(--duties-page-inset) 0; position: sticky; top: 0; height: 100vh; }
 nav.side a { display: block; padding: 7px 16px; color: var(--secondary); text-decoration: none; cursor: pointer; border-left: 2px solid transparent; }
 nav.side a:hover { color: var(--text); }
 nav.side a.active { color: var(--accent); border-left-color: var(--accent); background: var(--panel); }
-main { flex: 1; min-width: 0; padding: 16px 20px 80px; }
+/* 页面内边距只用宿主注入的 --duties-page-inset（与设置页 PageShell 同一个值），底部留白给窄屏底栏导航。 */
+main { flex: 1; min-width: 0; padding: var(--duties-page-inset) var(--duties-page-inset) 80px; }
 section.view { display: none; }
 section.view.active { display: block; }
 .head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
@@ -28,10 +28,14 @@ section.view.active { display: block; }
 
 .card { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; margin-bottom: 12px; }
 .card h3 { font: 600 11.5px var(--mono); color: var(--secondary); margin-bottom: 8px; }
-.form { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 14px; }
-.form.narrow { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
-label.f, div.f { display: flex; flex-direction: column; gap: 3px; font: 10.5px var(--mono); color: var(--tertiary); min-width: 0; }
-label.f.wide, .form > .wide { grid-column: 1 / -1; }
+/* 表单排布：字段按 220px 起步自动换行并均分余宽。下拉框的最小宽度取最长选项（下方 label.f > select），
+   放不下时这一格自己变宽或独占一行，不再被固定列宽截断；选项文字只写名称，说明放控件下方的 .hint。 */
+.form { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.form > * { flex: 1 1 220px; max-width: 100%; }
+.form.narrow > * { flex-basis: 160px; }
+.form > .wide { flex-basis: 100%; }
+label.f, div.f { display: flex; flex-direction: column; gap: 3px; font: 10.5px var(--mono); color: var(--tertiary); }
+label.f > select { width: auto; max-width: 100%; }
 label.f.row { flex-direction: row; align-items: center; gap: 6px; }
 label.f.row > input[type="checkbox"] { flex: none; margin: 0; }
 label.f.row > span { flex: 1 1 auto; min-width: 0; color: var(--secondary); }
@@ -156,8 +160,7 @@ pre.code { background: var(--bg); border: 1px solid var(--border); border-radius
   .app { flex-direction: column; }
   nav.side { position: fixed; bottom: 0; left: 0; right: 0; top: auto; height: auto; flex: none; display: flex; overflow-x: auto;
              border-right: none; border-top: 1px solid var(--muted); padding: 0; background: var(--bg); z-index: 20; }
-  nav.side h1 { display: none; }
   nav.side a { border-left: none; border-top: 2px solid transparent; padding: 8px 12px; white-space: nowrap; }
   nav.side a.active { border-top-color: var(--accent); }
-  main { padding: 12px 12px 90px; }
+  main { padding-bottom: 90px; }
 }

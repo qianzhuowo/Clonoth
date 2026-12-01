@@ -265,7 +265,7 @@ function pFillOptions() {
   const o = pOpt(), custom = '<option value="custom">自定义…</option>';
   const opts = list => (list || []).map(x => `<option value="${esc(x.value)}">${esc(x.label)}</option>`).join('');
   for (const [id, [, listKey]] of Object.entries(P_PICKS)) $(id + '-sel').innerHTML = opts(o[listKey]) + custom;
-  $('p-size').innerHTML = '<option value="auto">自动（按构图：竖图 832×1216 / 横图 1216×832）</option>' + opts(o.sizes) + custom;
+  $('p-size').innerHTML = '<option value="auto">自动（按构图）</option>' + opts(o.sizes) + custom;
   $('p-uc').innerHTML = opts(o.uc_presets);
   $('p-v5-quality').innerHTML = opts(o.v5_quality_presets); $('p-v5-uc').innerHTML = opts(o.v5_uc_presets);
   const lim = o.limits || {}, dim = o.dimension || {};

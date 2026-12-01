@@ -46,10 +46,17 @@
   --duties-scrollbar-track: transparent;
   --duties-scrollbar-thumb: var(--duties-border);
   --duties-scrollbar-thumb-hover: var(--duties-secondary);
+  /* [2026-12-01] 页面内边距：设置页 PageShell 与 iframe 插件页（themeBridge 按宿主视口解析后注入）
+     都只读这一个变量，页内标题左缘因此一致；窄屏 1rem，≥640px（Tailwind sm）1.5rem。 */
+  --duties-page-inset: 1rem;
   color-scheme: light;
   color: var(--duties-text);
   background: var(--duties-bg);
   font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
+}
+
+@media (min-width: 640px) {
+  :root { --duties-page-inset: 1.5rem; }
 }
 
 /* 暗色：暖炭灰底，延续浅色的低饱和中性层级；正文 / 次级 / 三级文字对 bg 的对比度约 14 / 9 / 5:1 */

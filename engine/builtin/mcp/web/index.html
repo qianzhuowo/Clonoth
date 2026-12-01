@@ -20,7 +20,7 @@
 
   .bar {
     position: sticky; top: 0; z-index: 5; background: var(--bg);
-    padding: 14px 20px 10px; border-bottom: 1px solid var(--muted);
+    padding: 14px var(--duties-page-inset) 10px; border-bottom: 1px solid var(--muted);
     display: flex; align-items: baseline; gap: 12px;
   }
   .bar h1 { font-family: var(--mono); font-size: 13px; font-weight: 600; letter-spacing: -0.02em; }
@@ -40,7 +40,7 @@
   .cols { display: flex; gap: 0; height: calc(100vh - 44px); }
   /* [AutoC 2026-08-28] 固定高度而非 min-height：列表/树面板各自内部滚动，
      页面本体不再被内容撑高（此前树面板被撑到数千像素高）。 */
-  .list-pane { flex: 0 0 300px; border-right: 1px solid var(--muted); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .list-pane { flex: 0 0 300px; border-right: 1px solid var(--muted); padding: 14px var(--duties-page-inset); display: flex; flex-direction: column; gap: 10px; }
   .new-row { display: flex; gap: 6px; }
   .new-row input {
     flex: 1; min-width: 0; font: 11px var(--mono); color: var(--text);

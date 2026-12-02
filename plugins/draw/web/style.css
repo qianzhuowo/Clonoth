@@ -58,6 +58,7 @@ input[type=text], input[type=number], input[type=password], select, textarea {
 }
 input:focus, select:focus, textarea:focus { border-color: var(--secondary); }
 textarea { min-height: 72px; resize: vertical; line-height: 1.5; }
+textarea.tall { min-height: 260px; }
 input[type=checkbox] { accent-color: var(--accent); }
 
 button.op { font: 10.5px var(--mono); cursor: pointer; padding: 4px 10px; background: transparent; color: var(--secondary);
@@ -69,6 +70,12 @@ button.op.danger:hover:not(:disabled), button.op.armed { color: var(--danger); b
 button.op.small { padding: 2px 7px; font-size: 10px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
 .actions .sp { flex: 1; }
+
+.tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 10px; }
+.tabs button { font: 10.5px var(--mono); cursor: pointer; padding: 3px 10px; background: transparent; color: var(--tertiary);
+               border: 1px solid var(--border); border-radius: 999px; }
+.tabs button.active { color: var(--accent); border-color: var(--accent); }
+.tabs button .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); margin-left: 5px; vertical-align: middle; }
 
 .list { display: flex; flex-direction: column; gap: 6px; }
 /* 列表项两行：第一行名称（单行，过长省略，悬停看全名），第二行附属信息（模型 / 默认标记 / 别名）。 */
@@ -111,6 +118,23 @@ button.op.small { padding: 2px 7px; font-size: 10px; }
 pre.code { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 8px 10px; font: 10.5px var(--mono);
            white-space: pre-wrap; word-break: break-all; max-height: 320px; overflow: auto; color: var(--secondary); }
 .result-img { max-width: 100%; max-height: 520px; border-radius: 6px; border: 1px solid var(--border); margin-top: 8px; display: block; }
+
+.conflict { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 10px; margin-bottom: 10px;
+            border: 1px solid var(--warn); border-radius: 4px; color: var(--warn); font: 11px var(--mono); }
+.conflict[hidden] { display: none; }
+.conflict span { flex: 1; min-width: 200px; }
+
+.chain { display: flex; flex-direction: column; gap: 6px; }
+.chain .msg { border: 1px solid var(--border); border-radius: 4px; }
+.chain .msg > .bar { display: flex; gap: 8px; align-items: center; padding: 5px 10px; cursor: pointer; font: 10.5px var(--mono); }
+.chain .role { padding: 0 6px; border-radius: 3px; font-weight: 600; }
+.chain .role.system { color: var(--warn); } .chain .role.user { color: var(--ok); } .chain .role.assistant { color: var(--accent); }
+.chain .role.tool, .chain .role.tools { color: var(--secondary); }
+.chain .bar .sum { flex: 1; color: var(--tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chain .body { display: none; padding: 6px 10px 10px; border-top: 1px solid var(--muted); }
+.chain .msg.open .body { display: block; }
+.chain .sec { margin-top: 6px; }
+.chain .sec .k { font: 10px var(--mono); color: var(--tertiary); margin-bottom: 2px; }
 
 #msg { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%) translateY(20px); opacity: 0; transition: .2s; pointer-events: none;
        background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 8px 14px; font: 11px var(--mono); max-width: 80vw; z-index: 99; }

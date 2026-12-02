@@ -147,6 +147,12 @@ def test_draw_planner_messages_are_attributed():
         assert any(s.kind == "fragment" and s.ref["fragment"] == "novelai/top-system" for s in segments)
         assert any(s.kind == "slot_section" and s.ref.get("section") == "draw.stage.approval" for s in segments)
         assert any(s.ref.get("section") == "draw.tool_protocol" for s in segments) is bool(protocol)
+        # tool 返回是 JSON 包装：包装里仍按块登记，块的 range 切出来是该块的 JSON 转义文本
+        guide = next(s for s in segments if s.ref.get("fragment") == "novelai/tag-guide")
+        assert messages[guide.message_index]["role"] == "tool"
+        assert message_text(messages[guide.message_index])[guide.range[0]:guide.range[1]] == "GUIDE"
+        rules = next(s for s in segments if s.ref.get("fragment") == "novelai/scene-rules")
+        assert rules.message_index == guide.message_index and rules.range[0] > guide.range[1]
 
 
 def test_workspace_context_section_dedups_by_binding(tmp_path: Path):

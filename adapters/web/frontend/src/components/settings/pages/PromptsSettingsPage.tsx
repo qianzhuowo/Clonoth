@@ -21,6 +21,7 @@ import {
   SECTION_PREFIX, SLOT_HISTORY, isSlot, issueCount, newEntryKey, nextEntryId, presetFingerprint, sectionOf, toDraftEntries, toPresetData, validateDraft,
   type DraftEntry,
 } from './promptPresetDraft';
+import { openPluginPanelView } from '../../plugins/panelView';
 import { readPresetParam, writePresetParam } from './promptsRoute';
 import { AuthRequired, Card, FieldLabel, PageHeader, PageShell, SelectInput, TextInput } from './settingsPagePrimitives';
 
@@ -305,6 +306,7 @@ export const PromptsSettingsPage = () => {
                       <span className="mt-1 flex flex-wrap gap-1">
                         <span className={BADGE_CLASS}>{sourceText(row)}</span>
                         {row.bound_nodes.length > 0 && <span className={BADGE_CLASS}>{row.bound_nodes.length} 个节点</span>}
+                        {targets[row.target]?.editor && <span className={BADGE_CLASS}>在{targets[row.target].editor!.label}编辑</span>}
                       </span>
                     </button>
                   </li>
@@ -327,6 +329,17 @@ export const PromptsSettingsPage = () => {
 
             {!detail ? (
               <Card><p className="text-sm text-[var(--duties-secondary)]">{presets.length ? '正在加载预设…' : '还没有预设。'}</p></Card>
+            ) : target?.editor ? (
+              // 插件 target 声明了自己的编辑器（如 draw.planner → 绘图面板「提示词模板」）：同一预设只在那里编辑。
+              <Card title={detail.name || detail.id}>
+                <p className="break-all font-mono text-[0.65rem] text-[var(--duties-tertiary)]">{detail.id} · {sourceText(detail)} · {detail.path}</p>
+                <p className="mt-2 text-sm text-[var(--duties-secondary)]">
+                  这是{target.label}（{detail.target}）的预设，在{target.editor.label}里可视化编辑（请求结构、内置块文本、内容模板、链预览），这里不提供第二个编辑器。
+                </p>
+                <Button className="mt-3" onClick={() => openPluginPanelView(target.editor!.plugin, target.editor!.panel, target.editor!.view)}>
+                  <Icon className="mr-1" name="open_in_new" size={14} />在{target.editor.label}编辑
+                </Button>
+              </Card>
             ) : (
               <section className="min-w-0 space-y-3 border border-[var(--duties-border)] bg-[var(--duties-panel)] p-4" aria-label="预设编辑">
                 <div className="flex flex-wrap items-start gap-2">
@@ -439,7 +452,13 @@ export const PromptsSettingsPage = () => {
             bindings={bindings}
             existingIds={presets.map((row) => row.id)}
             onClose={() => setImportOpen(false)}
-            onImported={(id) => { setImportOpen(false); setFragmentDrafts({}); void loadLists().then(() => setSelectedId(id)); }}
+            onImported={(id, importedTarget) => {
+                setImportOpen(false); setFragmentDrafts({});
+                const editor = targets[importedTarget]?.editor;
+                // 插件编辑器的 target：保存后直接去那里编辑。
+                if (editor) { void loadLists(); openPluginPanelView(editor.plugin, editor.panel, editor.view); return; }
+                void loadLists().then(() => setSelectedId(id));
+              }}
             open={importOpen}
             targets={targets}
           />

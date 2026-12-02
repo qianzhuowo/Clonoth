@@ -854,10 +854,174 @@ async function runTest(dry) {
 $('t-dry').onclick = () => runTest(true);
 $('t-run').onclick = () => runTest(false);
 
-/* ═══ 工具字段说明 ═══ */
-// 规划提示词（开场、内容模板、TAG 指南、场景规则、自定义消息）是主设置「提示词」页的预设 draw.novelai_planner；
-// 这里只留 submit_scene_plan 的字段说明（工具 schema，不是提示词）。
-loaders.fields = () => loadFields();
+/* ═══ 提示词模板 ═══ */
+// 绘图规划的提示词就是预设 draw.novelai_planner（target draw.planner，config/prompts/draw.novelai_planner.yaml）
+// 与它的阶段槽位引用的片段（config/prompts/fragments/novelai/*）。这里是它唯一的编辑器，读写主设置的
+// /v1/admin/config/prompts/*：结构约束来自 GET /prompts/targets 与后端校验，并发靠 revision（409），
+// 必需占位符缺失 422；链预览走主预览接口（与实际规划同一拼装入口）。
+const PLANNER_PRESET = 'draw.novelai_planner';
+const PLANNER_TARGET = 'draw.planner';
+const PREVIEW_SAMPLE = '画一张她在樱花树下读书的插图';
+async function adminApi(path, body, method) {
+  const t = token();
+  const resp = await fetch('/v1/admin/config' + path, {
+    method: method || (body === undefined ? 'GET' : 'POST'),
+    headers: { 'Content-Type': 'application/json', ...(t ? { Authorization: 'Bearer ' + t } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let data = null;
+  try { data = await resp.json(); } catch (e) {}
+  if (!resp.ok) {
+    const d = data && data.detail;
+    const msg = typeof d === 'string' ? d : (d && d.message) || (Array.isArray(d) ? d.map(x => x.msg).join('；') : '') || ('HTTP ' + resp.status);
+    const err = new Error(msg); err.status = resp.status; err.detail = d; throw err;
+  }
+  return data;
+}
+const fragPath = name => '/prompts/fragments/' + name.split('/').map(encodeURIComponent).join('/');
+const PR = { spec: null, row: null, node: PLANNER_PRESET, frags: {}, conflict: false };
+const PR_TABS = ['layout', 'content', 'fields', 'preview'];
+let prKey = 'layout';
+let layoutEditor = null;
+
+/* 片段：内置块的就地编辑与“内容模板”页签读写同一份缓存 */
+const layoutPrompts = {
+  get(name) {
+    const f = PR.frags[name];
+    return f ? { content: f.content, isDefault: f.source !== 'private', canReset: !!(f.has_private && f.has_template) } : undefined;
+  },
+  async load(name) { PR.frags[name] = await adminApi(fragPath(name)); },
+  async save(name, content, { force } = {}) {
+    if (!PR.frags[name]) await layoutPrompts.load(name);
+    const revision = force ? (await adminApi(fragPath(name))).revision : PR.frags[name].revision;
+    await adminApi(fragPath(name), { revision, content }, 'PUT');
+    await layoutPrompts.load(name);
+  },
+  async reset(name) {
+    const f = PR.frags[name];
+    await adminApi(fragPath(name) + '?revision=' + encodeURIComponent(f.revision), undefined, 'DELETE');
+    await layoutPrompts.load(name);
+  },
+};
+// 内容模板（setup 阶段的 content 块）当前引用的片段：取自草稿里该阶段槽位的片段位。
+function contentFragment() {
+  const slot = PR.spec.slots.find(s => (s.blocks || []).some(b => b.key === 'content'));
+  const part = slot.blocks.find(b => b.key === 'content').parts[0];
+  const entry = layoutEditor.getEntries().find(e => e.slot === slot.slot);
+  return entry && entry.fragments ? entry.fragments[part] || null : null;
+}
+const mergeSaved = () => PR.row.preset.merge_adjacent_roles !== false;
+const mergeDirty = () => !!PR.row && $('pr-merge').checked !== mergeSaved();
+const draftPreset = entries => ({ ...PR.row.preset, merge_adjacent_roles: $('pr-merge').checked, entries: entries || layoutEditor.getEntries() });
+const previewRequest = (entries, fragments) => adminApi('/prompts/preview',
+  { node_id: PR.node, preset_id: PLANNER_PRESET, preset: draftPreset(entries), fragments, sample_input: PREVIEW_SAMPLE });
+
+loaders.prompts = async () => {
+  const [targets, list] = await Promise.all([adminApi('/prompts/targets'), adminApi('/prompts')]);
+  PR.spec = targets.targets[PLANNER_TARGET];
+  const row = (list.presets || []).find(p => p.id === PLANNER_PRESET);
+  PR.node = (row && row.bound_nodes && row.bound_nodes[0]) || PLANNER_PRESET;
+  window.DrawLayoutEditor.configure(PR.spec);
+  layoutEditor = window.DrawLayoutEditor.mount($('layout-editor-root'), {
+    say, prompts: layoutPrompts, collapseId: PLANNER_PRESET,
+    preview: ({ entries, fragments }) => previewRequest(entries, fragments),
+    onChange: () => renderLayoutState(),
+  });
+  await loadPlannerPreset(true);
+  showPromptTab(prKey);
+};
+function renderPromptTabs() {
+  for (const b of $('pr-tabs').querySelectorAll('button')) {
+    b.classList.toggle('active', b.dataset.key === prKey);
+    const dot = b.querySelector('.dot'); if (dot) dot.remove();
+    const f = b.dataset.key === 'content' && layoutEditor ? PR.frags[contentFragment()] : null;
+    if (f && f.source === 'private') b.insertAdjacentHTML('beforeend', '<span class="dot" title="已自定义"></span>');
+  }
+}
+function renderLayoutState() {
+  const row = PR.row;
+  if (!row) return;
+  const notes = [row.source === 'private' ? '已保存的是自定义预设' : '当前为模板（尚未保存过）'];
+  if (row.error) notes.push('预设有误：' + row.error);
+  for (const w of row.warnings || []) notes.push(w);
+  $('pr-layout-state').textContent = notes.join('；');
+  $('pr-layout-conflict').hidden = !PR.conflict;
+}
+async function loadPlannerPreset(force) {
+  // 结构草稿有未保存的改动时不重新拉取：切到别的标签页再回来不能把草稿冲掉。
+  if (!force && (layoutEditor.isDirty() || mergeDirty())) { layoutEditor.refreshBuiltinTexts(); return; }
+  PR.row = await adminApi('/prompts/' + PLANNER_PRESET);
+  if (!PR.row.preset || !Array.isArray(PR.row.preset.entries)) throw new Error('预设 ' + PLANNER_PRESET + ' 无法解析：' + (PR.row.error || '缺少 entries'));
+  PR.conflict = false;
+  $('pr-merge').checked = mergeSaved();
+  layoutEditor.setEntries(PR.row.preset.entries);
+  renderLayoutState();
+}
+async function showPromptTab(key) {
+  prKey = PR_TABS.includes(key) ? key : 'layout'; renderPromptTabs();
+  $('pr-editor').style.display = prKey === 'content' ? '' : 'none'; $('pr-fields').style.display = prKey === 'fields' ? '' : 'none';
+  $('pr-layout').style.display = prKey === 'layout' ? '' : 'none'; $('pr-preview').style.display = prKey === 'preview' ? '' : 'none';
+  try {
+    if (prKey === 'content') await showContent();
+    else if (prKey === 'fields') await loadFields();
+    else if (prKey === 'layout') await loadPlannerPreset(false);
+    else if (prKey === 'preview') await loadPreview();
+  } catch (e) { fail(e); }
+}
+$('pr-tabs').onclick = e => { const b = e.target.closest('button[data-key]'); if (b) showPromptTab(b.dataset.key); };
+
+/* 请求结构：保存 = PUT 预设（带 revision）；409 时给出“重新加载 / 覆盖”，422 报后端校验信息 */
+async function savePlannerPreset(force) {
+  const revision = force ? (await adminApi('/prompts/' + PLANNER_PRESET)).revision : PR.row.revision;
+  try {
+    await adminApi('/prompts/' + PLANNER_PRESET, { revision, preset: draftPreset() }, 'PUT');
+  } catch (e) {
+    if (e.status === 409) { PR.conflict = true; renderLayoutState(); say('预设已被其他地方修改', 'err'); return; }
+    throw e;
+  }
+  await loadPlannerPreset(true);
+  say('结构已保存', 'ok');
+}
+$('pr-layout-save').onclick = () => savePlannerPreset(false).catch(fail);
+$('pr-layout-overwrite').onclick = () => savePlannerPreset(true).catch(fail);
+$('pr-layout-reload').onclick = () => loadPlannerPreset(true).then(() => say('已重新加载', 'ok')).catch(fail);
+$('pr-layout-discard').onclick = async () => {
+  if ((layoutEditor.isDirty() || mergeDirty()) && !confirm('放弃请求结构里未保存的改动，回到已保存的结构？')) return;
+  try { await loadPlannerPreset(true); say('已回到已保存的结构', 'ok'); } catch (e) { fail(e); }
+};
+// 结构草稿或内置块文本没保存就关页面时提醒一次。
+window.addEventListener('beforeunload', e => { if (layoutEditor && (layoutEditor.isDirty() || mergeDirty() || layoutEditor.hasUnsavedText())) { e.preventDefault(); e.returnValue = ''; } });
+$('pr-merge').onchange = () => layoutEditor.refreshPreview();
+
+/* 内容模板 */
+async function showContent() {
+  const name = contentFragment();
+  if (!name) { $('pr-text').value = ''; $('pr-text').disabled = true; $('pr-state').textContent = '预设里内容模板已停用'; return; }
+  if (!PR.frags[name]) await layoutPrompts.load(name);
+  const f = layoutPrompts.get(name);
+  $('pr-text').disabled = false; $('pr-text').value = f.content;
+  $('pr-state').textContent = (f.isDefault ? '当前为默认模板' : '已自定义') + '（片段 ' + name + '）';
+  renderPromptTabs();
+}
+async function saveContent(force) {
+  const name = contentFragment();
+  try { await layoutPrompts.save(name, $('pr-text').value, { force }); }
+  catch (e) {
+    if (e.status === 409 && confirm('内容模板已被其他地方修改。确定用当前内容覆盖？（取消则重新加载）')) return saveContent(true);
+    if (e.status === 409) { await layoutPrompts.load(name); await showContent(); return; }
+    throw e;
+  }
+  layoutEditor.refreshBuiltinTexts(); await showContent(); say('已保存', 'ok');
+}
+$('pr-save').onclick = () => saveContent(false).catch(fail);
+$('pr-reset').onclick = async () => {
+  const name = contentFragment(), f = name && layoutPrompts.get(name);
+  if (!f || !f.canReset) { say('当前已是默认模板'); return; }
+  if (!confirm('恢复此模板为默认？将删除私有片段 ' + name + '.md。')) return;
+  try { await layoutPrompts.reset(name); layoutEditor.refreshBuiltinTexts(); await showContent(); say('已恢复默认', 'ok'); } catch (e) { fail(e); }
+};
+
+/* 工具字段说明（submit_scene_plan 的 schema 说明，不是提示词，存在 settings 里） */
 async function loadFields() {
   S.fields = await api('/fields');
   const ov = S.fields.overrides || {};
@@ -869,6 +1033,38 @@ $('pr-fields-save').onclick = async () => {
   try { await api('/settings', { planner: { field_descriptions: out } }); await loadFields(); say('已保存', 'ok'); } catch (e) { fail(e); }
 };
 $('pr-fields-reset').onclick = async () => { if (!confirm('所有字段说明恢复默认？')) return; try { await api('/settings', { planner: { field_descriptions: {} } }); await loadFields(); say('已恢复默认', 'ok'); } catch (e) { fail(e); } };
+
+/* 链预览：主预览接口的消息与来源段；每条消息按段分节，工具定义（原生协议，不在消息里）附在最后 */
+const ROLE_LABELS = { system: '系统', user: '用户', assistant: '模型', tool: '工具返回' };
+function chainOf(data, fields) {
+  const segs = data.segments || [];
+  const chain = data.messages.map((m, i) => {
+    const own = segs.filter(s => s.message_index === i && Array.isArray(s.range) && s.kind !== 'separator').sort((a, b) => a.range[0] - b.range[0]);
+    const sections = own.map(s => ({
+      summary: s.label || s.kind, builtin: s.kind !== 'preset_entry',
+      content: m.content.slice(s.range[0], s.range[1]),
+    }));
+    const ref = own.map(s => s.ref && s.ref.section).find(x => typeof x === 'string' && x.startsWith('draw.')) || '';
+    const labels = [...new Set(sections.map(x => x.summary))];
+    return { role: m.role, roleLabel: ROLE_LABELS[m.role] || m.role, summary: labels.join(' + '), stageId: ref.split('.').pop(), sections: sections.length ? sections : [{ summary: '内容', builtin: true, content: m.content }] };
+  });
+  chain.push({ role: 'tools', roleLabel: '工具定义', summary: fields.tool && fields.tool.function ? fields.tool.function.name : 'submit_scene_plan', fields: fields.fields, tool: fields.tool });
+  return chain;
+}
+async function loadPreview() {
+  // 请求结构里有未保存的草稿（结构或内置块文本）时，预览按草稿组装，并在旁边注明。
+  const draft = layoutEditor.isDirty() || mergeDirty() || layoutEditor.hasUnsavedText();
+  $('pr-preview-note').textContent = draft ? '当前按“请求结构”里尚未保存的草稿组装。' : '';
+  const [data, fields] = await Promise.all([previewRequest(layoutEditor.getEntries(), layoutEditor.getDraftTexts()), api('/fields')]);
+  $('pr-chain').innerHTML = chainOf(data, fields).map((m, i) => {
+    const body = m.role === 'tools'
+      ? `<div class="sec"><div class="k">字段说明</div><pre class="code">${esc((m.fields || []).map(f => f.path + ': ' + f.description).join('\n'))}</pre></div><div class="sec"><div class="k">工具 schema</div><pre class="code">${esc(JSON.stringify(m.tool, null, 2))}</pre></div>`
+      : m.sections.map(s => `<div class="sec"><div class="k">${esc(s.summary)}${s.builtin ? '' : ' · 自定义'}</div><pre class="code">${esc(s.content || '（空）')}</pre></div>`).join('');
+    return `<div class="msg" data-i="${i}"><div class="bar"><span class="role ${esc(m.role)}">${esc(m.roleLabel)}</span><span class="sum">${esc(m.summary)}</span>${m.stageId ? `<span class="hint">${esc(m.stageId)}</span>` : ''}</div><div class="body">${body}</div></div>`;
+  }).join('');
+}
+$('pr-chain').onclick = e => { const bar = e.target.closest('.bar'); if (bar) bar.parentElement.classList.toggle('open'); };
+$('pr-preview-reload').onclick = () => loadPreview().catch(fail);
 
 /* ── 启动 ── */
 const initial = (location.hash || '#test').slice(1);

@@ -3,7 +3,7 @@
 // conditional. How: each tab provides a label, order, main Page, and optional right
 // panel component. Purpose: the settings sidebar, host, and right panel all resolve
 // pages from the same data source.
-import { createElement, lazy, useMemo, type ComponentType } from 'react';
+import { createElement, lazy, useMemo, useState, type ComponentType } from 'react';
 
 import { SessionConfigPanel } from './SessionConfigPanel';
 
@@ -130,6 +130,7 @@ export function getSettingsTab(tabId: string): SettingsTabDefinition {
 // constraint is the layout itself.
 import { usePluginsStore } from '../../store/pluginsStore';
 import { PluginPanel } from '../plugins/PluginPanel';
+import { takePanelView } from '../plugins/panelView';
 
 function pluginSettingsTabs(): SettingsTabDefinition[] {
   const panels = usePluginsStore.getState().settingsPanels;
@@ -139,14 +140,18 @@ function pluginSettingsTabs(): SettingsTabDefinition[] {
     section: 'plugin' as const,
     icon: panel.icon || 'extension',
     order: 100,
-    Page: () =>
-      createElement(PluginPanel, {
+    Page: function PluginSettingsPage() {
+      // 从别处跳来时要落到的面板内视图（openPluginPanelView），只在页签打开时取一次。
+      const [view] = useState(() => takePanelView(panel.key));
+      return createElement(PluginPanel, {
         chrome: false,
+        view,
         entry: panel.entry,
         sessionId: '',
         title: panel.title,
         onClose: () => undefined,
-      }),
+      });
+    },
   }));
 }
 

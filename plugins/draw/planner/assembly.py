@@ -12,16 +12,17 @@
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 
 from engine.prompt import EntryText, entry_texts, merge_entry_texts
 from engine.prompt_presets import Preset, PresetEntry
-from engine.prompt_segments import SEGMENTS_KEY, SegmentedText, whole
+from engine.prompt_segments import SEGMENTS_KEY, SegmentedText, make_segment, whole
 
 from .handoff import SCENE_PLANNER_ACTION, build_exchange, render_message
-from .preset import SLOT_APPROVAL, SLOT_GUIDE, SLOT_MATERIALS, SLOT_SETUP
+from .preset import BLOCK_LABELS, SLOT_APPROVAL, SLOT_GUIDE, SLOT_MATERIALS, SLOT_SETUP, STAGE_BLOCKS
 
 SEPARATOR = "\n\n"
 TOOL_PROTOCOL_MARKER = "\u2063CLONOTH_DRAW_TOOL_PROTOCOL\u2063"
@@ -37,12 +38,6 @@ class Block:
     ref: Mapping[str, Any] = field(default_factory=dict)
 
 
-# 各阶段由哪些块组成（块名 → planner_texts 的键），顺序即发送顺序。
-STAGE_BLOCKS: dict[str, tuple[str, ...]] = {
-    SLOT_SETUP: ("opening", "frame", "tools"),
-    SLOT_MATERIALS: ("content",),
-    SLOT_GUIDE: ("guide", "rules", "limits"),
-}
 _EXCHANGE_KIND = {SLOT_MATERIALS: "materials", SLOT_GUIDE: "guide", SLOT_APPROVAL: "approval"}
 
 
@@ -50,7 +45,7 @@ def _stage_pieces(slot: str, blocks: Mapping[str, Block]) -> SegmentedText:
     pieces = SegmentedText()
     for key in STAGE_BLOCKS[slot]:
         if key == "tools":
-            block = Block(TOOL_PROTOCOL_MARKER, label="可用工具", ref={"section": "draw.tool_protocol"})
+            block = Block(TOOL_PROTOCOL_MARKER, label=BLOCK_LABELS["tools"], ref={"section": "draw.tool_protocol"})
         else:
             block = blocks.get(key)
             if block is None or not block.text.strip():
@@ -79,9 +74,11 @@ def plan_messages(root: Path, preset: Preset, blocks: Mapping[str, Block], *,
         if slot == SLOT_MATERIALS:
             templates.append({"role": "user", "template": SCENE_PLANNER_ACTION, "blockIds": []})
         kind = _EXCHANGE_KIND[slot]
-        document = _stage_pieces(slot, blocks).text if slot in STAGE_BLOCKS else ""
-        for exchange in build_exchange(kind, document, list(STAGE_BLOCKS.get(slot, ()))):
+        pieces = _stage_pieces(slot, blocks) if slot in STAGE_BLOCKS else None
+        for exchange in build_exchange(kind, pieces.text if pieces is not None else "", list(STAGE_BLOCKS.get(slot, ()))):
             exchange["stageId"] = kind
+            if exchange["role"] == "tool" and pieces is not None:
+                exchange["pieces"] = pieces
             templates.append(exchange)
     return templates
 
@@ -105,6 +102,23 @@ def _resolve_protocol(pieces: SegmentedText, tool_protocol_text: str | None) -> 
     return out
 
 
+def _wrapped_segments(rendered: str, body: SegmentedText, role: str, wrapper_ref: dict[str, Any]) -> list[dict[str, Any]]:
+    """tool 返回的 JSON 包装（``{"content": "..."}`` 且 content 是最后一个键）里按块登记段：
+    JSON 转义逐字符进行，各块转义后的文本首尾相接就是 content 字符串的原样，range 仍切在消息原文上。"""
+    escaped = [json.dumps(p.text, ensure_ascii=False)[1:-1] for p in body.pieces]
+    end = len(rendered) - 2  # 末尾的 '"}'
+    start = end - sum(len(e) for e in escaped)
+    out = [make_segment("slot_section", rendered[:start], label="工具返回包装", owner="draw", ref=wrapper_ref, role=role)]
+    pos = start
+    for p, text in zip(body.pieces, escaped):
+        out.append(make_segment(p.kind, text, start=pos, label=p.label, owner=p.owner, ref=p.ref, role=role,
+                                scope=body.scope))
+        pos += len(text)
+    out.append(make_segment("slot_section", rendered[end:], start=end, label="工具返回包装", owner="draw",
+                            ref=wrapper_ref, role=role))
+    return out
+
+
 def render_messages(templates: list[dict[str, Any]], *, tool_protocol_text: str | None = None) -> list[dict[str, Any]]:
     """模板 → 实际消息（带 _segments）。非 tool 角色且内容为空的消息被丢弃。"""
     messages: list[dict[str, Any]] = []
@@ -115,13 +129,15 @@ def render_messages(templates: list[dict[str, Any]], *, tool_protocol_text: str 
         if item["role"] != "tool" and not content.strip() and not item.get("tool_calls"):
             continue
         message = render_message(item, content)
+        stage = item.get("stageId") or "action"
+        stage_ref = {"section": f"draw.stage.{stage}", "blocks": list(item.get("blockIds") or [])}
         if body is not None and message["content"] == content:
             message[SEGMENTS_KEY] = body.segments(item["role"])
+        elif body is not None:
+            message[SEGMENTS_KEY] = _wrapped_segments(message["content"], body, item["role"], stage_ref)
         else:
-            # 预置交换（调用 + JSON 包装的返回）与 REQUIRED ACTION 是协议文本，按阶段整条登记。
-            stage = item.get("stageId") or "action"
-            whole(message, "slot_section", label=f"阶段 {stage}", owner="draw",
-                  ref={"section": f"draw.stage.{stage}", "blocks": list(item.get("blockIds") or [])}, scope="static")
+            # 预置调用、提交确认的返回与 REQUIRED ACTION 是协议文本，按阶段整条登记。
+            whole(message, "slot_section", label=f"阶段 {stage}", owner="draw", ref=stage_ref, scope="static")
         messages.append(message)
     return messages
 

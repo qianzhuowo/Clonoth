@@ -214,6 +214,7 @@ entries:
 - 槽位由插件定义，可声明 `required` / `max` / `can_disable`，`ordered_slots: true` 时槽位按词表顺序出现；没有 `history`，所以文本条目不能设 `depth` / `scope: dynamic`。
 - 槽位的**片段位**：`fragments: {part: 片段名 | null}`，每个声明的 part 都要写，可选 part 写 `null` 即停用；part 可声明必需占位符，保存预设、保存被引用的片段时缺了返回 422（预览只给警告）。
 - 节点要求的 target 由 `bindings[].target` 给出；换绑只能绑到同 target 的预设。预览对插件 target 调用插件注册的 `preview`（与插件运行时同一个拼装入口）。
+- 可选 `editor: {plugin, panel, view, label}`：这类预设由插件面板编辑。主「提示词」页仍列出它们（标注“在…编辑”），选中后不显示条目编辑器，只给跳转按钮（打开设置页签 `plugin:<plugin>:<panel>`，并把 `view` 作为 iframe 地址的 hash 交给面板页）；导入酒馆预设时选了这类 target，保存后也跳过去。
 
 `draw.novelai_planner` 的预设是 `config/prompts/draw.novelai_planner(.example).yaml`，四个阶段槽位各一次、顺序固定、不能停用：
 
@@ -224,7 +225,15 @@ entries:
 | `draw.stage.guide` | 预建 `read_drawing_guide`；返回 TAG 指南（按当前默认画风预设的模型选 V4.5 / V5）+ 场景规则 + 数量约束 | `guide`（`novelai/tag-guide`）、`guide_v5`（`novelai/tag-guide-v5`）、`rules`（`novelai/scene-rules`），均可停用 |
 | `draw.approval` | 预建 `request_draw_approval` → APPROVED | — |
 
-槽位之间的文本条目是自定义消息（按 `merge_adjacent_roles` 合并，槽位打断合并，不会并进阶段消息）；放在 `draw.approval` 之后即“提交确认之后”。材料说明、数量约束、角色清单由插件按配置生成，不是片段。`submit_scene_plan` 的字段说明仍在绘图面板「工具字段说明」（`tools/drawtools/settings.yaml` 的 `planner.field_descriptions`）。
+槽位之间的文本条目是自定义消息（按 `merge_adjacent_roles` 合并，槽位打断合并，不会并进阶段消息）；放在 `draw.approval` 之后即“提交确认之后”。材料说明、数量约束、角色清单由插件按配置生成，不是片段。`submit_scene_plan` 的字段说明在 `tools/drawtools/settings.yaml` 的 `planner.field_descriptions`。
+
+这个预设的编辑器是绘图面板「提示词模板」页（`editor` 指向它；主「提示词」页只列出并跳转），四个页签都读写上面的管理接口：
+
+- **请求结构**（`plugins/draw/web/layout-editor.js`）：四个阶段成组显示，阶段里是固定消息（执行步骤、预构建调用 / 返回，原文取自预览）和内置块；自定义消息可加在最前、各阶段之后或提交确认之后，拖拽 / 键盘排序、启停、改名称 / role / 内容、多选复制删除、撤销。阶段的先后不能改（交互里只做这一条顺序检查，其余约束由后端校验，422 原样提示）。列表下方的“合并相邻同角色的自定义消息”即预设的 `merge_adjacent_roles`。“保存结构”= PUT 预设（条目 + `merge_adjacent_roles`），带 `revision`，409 时给出“重新加载 / 覆盖”。
+- **内置块就地编辑**：开场、内容模板、TAG 指南（当前默认画风预设的模型用的那份：`guide` 或 `guide_v5`）、场景规则 = 编辑阶段槽位片段位引用的片段（写 `config/prompts/fragments/<name>.md`）；“恢复默认”= 删私有片段；409 同样给出重新加载 / 覆盖。材料说明、可用工具、数量约束由插件生成，只能预览。
+- **内容模板**：与请求结构里“角色与绘图请求”行是同一个片段。
+- **链预览**：主预览接口的消息按来源段分节（自定义条目标“自定义”），最后附 `submit_scene_plan` 的字段说明与 schema；有未保存的草稿（结构或片段）时按草稿组装。
+- **工具字段说明**：`planner.field_descriptions`。
 
 管理接口（`supervisor/routes/prompts.py`，需管理员鉴权；写操作由配置审计记录）：
 

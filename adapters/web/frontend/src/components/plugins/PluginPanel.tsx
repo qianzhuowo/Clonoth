@@ -33,9 +33,11 @@ interface PluginPanelProps {
    * title bar and close button — the settings-view variant where the sidebar
    * already names the tab and closing is navigation, not an overlay. */
   chrome?: boolean;
+  /** 面板内视图：作为 iframe 地址的 hash 交给面板页（面板页用 location.hash 切视图）。 */
+  view?: string;
 }
 
-export const PluginPanel = ({ entry, title, sessionId, onClose, overlayId, chrome = true }: PluginPanelProps) => {
+export const PluginPanel = ({ entry, title, sessionId, onClose, overlayId, chrome = true, view = '' }: PluginPanelProps) => {
   // remount the frame whenever entry or session changes; the effect below
   // re-publishes the boot object before the new page's scripts run.
   const adminToken = useSettingsStore((state) => state.adminToken);
@@ -200,7 +202,7 @@ export const PluginPanel = ({ entry, title, sessionId, onClose, overlayId, chrom
       {panelReady && <iframe
         key={frameKey}
         ref={frameRef}
-        src={entry}
+        src={view ? `${entry}#${encodeURIComponent(view)}` : entry}
         title={title}
         className="min-h-0 w-full flex-1 border-0 bg-[var(--duties-bg)]"
       />}

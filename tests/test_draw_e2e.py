@@ -198,7 +198,7 @@ def test_supervisor_process_mounts_panel_and_api(tmp_path: Path, monkeypatch, re
     face.attach(app, workspace_root=root)
     client = TestClient(app)
     page = client.get("/v1/plugins/draw/web/")
-    assert page.status_code == 200 and 'id="view-fields"' in page.text and "layout-editor" not in page.text
+    assert page.status_code == 200 and 'id="view-prompts"' in page.text and 'src="layout-editor.js"' in page.text
     for asset in ("app.js", "gallery.js", "style.css"):
         assert client.get(f"/v1/plugins/draw/web/{asset}").status_code == 200
     assert client.get("/v1/plugins/draw/web/../__init__.py").status_code in (403, 404)

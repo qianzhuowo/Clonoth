@@ -102,6 +102,8 @@ export interface PromptTargetSpec {
   implicit: TargetImplicitSpec[];
   preset_fields: TargetPresetField[];
   entry: { id_pattern: string; fields: string[]; rules: string[] };
+  /** 这类预设在插件面板里编辑（主「提示词」页只列出并跳转）：设置页签 plugin:<plugin>:<panel> 的面板内视图 view。 */
+  editor?: { plugin: string; panel: string; view: string; label: string };
   sections: TargetSection[];
   dynamic_sections: TargetSection[];
 }

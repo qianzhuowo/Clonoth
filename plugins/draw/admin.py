@@ -6,8 +6,8 @@
   example 模板永不改动。“恢复默认”= 删除私有文件。
 - API key 不回显：settings 视图只给 api_key_configured；保存时 api_key 留空表示不改，
   clear_api_key=true 才清空。
-- 规划提示词不在这里：它是 config/prompts 的预设 draw.novelai_planner（target draw.planner），
-  在主设置「提示词」页编辑（supervisor/routes/prompts.py）。
+- 规划提示词不在这里：它是 config/prompts 的预设 draw.novelai_planner（target draw.planner）与其片段，
+  面板「提示词模板」页直接读写 /v1/admin/config/prompts/*（supervisor/routes/prompts.py）。
 - 场景 Agent 预设（settings.yaml 的 agent 段）只经 get_agent_view / save_agent 读写，key 同样不回显：
   预设的 api_key 留空表示沿用已保存的，clear_api_key=true 才清空。
 """
@@ -447,13 +447,16 @@ def import_characters(root: Path, body: Mapping[str, Any]) -> dict[str, Any]:
 
 def get_field_descriptions(root: Path) -> dict[str, Any]:
     from .agent.config import load_planner_config
+    from .agent.texts import submit_tool
 
     planner = load_draw_settings(Path(root)).get("planner") or {}
     overrides = planner.get("field_descriptions") if isinstance(planner.get("field_descriptions"), Mapping) else {}
     profile = load_planner_config(Path(root)).profile
     defaults = default_field_descriptions(profile)
     tool = create_submit_scene_plan_tool(profile=profile, descriptions=overrides or None)
-    return {"fields": list_field_descriptions(tool), "defaults": defaults, "overrides": dict(overrides)}
+    # tool：规划请求实际带的 submit_scene_plan 定义（含画风预设与数量上限），面板链预览的最后一项。
+    return {"fields": list_field_descriptions(tool), "defaults": defaults, "overrides": dict(overrides),
+            "tool": submit_tool(load_planner_config(Path(root)))}
 
 
 # ---- images ----

@@ -10,7 +10,7 @@ from engine.prompt_presets import Preset
 
 from ..planner.assembly import Block, build_planner_messages
 from ..planner.frame import build_character_info, build_content_block, build_frame_text, build_guide_section, build_limits_line, build_rules_section
-from ..planner.preset import PART_CONTENT, PART_OPENING, PART_RULES, SLOT_GUIDE, SLOT_MATERIALS, SLOT_SETUP
+from ..planner.preset import BLOCK_LABELS, PART_CONTENT, PART_OPENING, PART_RULES, SLOT_GUIDE, SLOT_MATERIALS, SLOT_SETUP
 from ..planner.tool import create_submit_scene_plan_tool
 from ..presets import effective_max_characters
 from .config import PlannerConfig, guide_key_for_preset, iter_presets
@@ -89,24 +89,24 @@ def planner_texts(cfg: PlannerConfig, preset: Preset, *, root: Path, present: Se
                   draw_request: str, fragments: dict[str, str] | None = None) -> dict[str, Block]:
     """阶段块名 → Block。用户写的文本来自预设阶段槽位引用的片段（fragments 是未保存草稿）；
     材料说明、数量约束、角色清单由配置生成。TAG 指南按当前默认画风预设的模型选 guide / guide_v5。"""
-    blocks: dict[str, Block] = {"frame": Block(build_frame_text(cfg.profile), label="材料说明与输出去向",
+    blocks: dict[str, Block] = {"frame": Block(build_frame_text(cfg.profile), label=BLOCK_LABELS["frame"],
                                                ref={"section": "draw.frame"})}
     opening = _part_text(root, preset, SLOT_SETUP, PART_OPENING, fragments)
     if opening is not None:
-        blocks["opening"] = Block(opening[0], "fragment", "开场与视角", opening[1])
+        blocks["opening"] = Block(opening[0], "fragment", BLOCK_LABELS["opening"], opening[1])
     content = _part_text(root, preset, SLOT_MATERIALS, PART_CONTENT, fragments)
     template, ref = content if content is not None else ("", {})
     blocks["content"] = Block(build_content_block(template, character_info=build_character_info(present),
-                                                  draw_request=draw_request), "fragment", "角色与绘图请求", ref)
+                                                  draw_request=draw_request), "fragment", BLOCK_LABELS["content"], ref)
     guide = _part_text(root, preset, SLOT_GUIDE, guide_key_for_preset(cfg.preset), fragments)
     if guide is not None:
-        blocks["guide"] = Block(build_guide_section(guide[0], cfg.profile), "fragment", "TAG指南", guide[1])
+        blocks["guide"] = Block(build_guide_section(guide[0], cfg.profile), "fragment", BLOCK_LABELS["guide"], guide[1])
     rules = _part_text(root, preset, SLOT_GUIDE, PART_RULES, fragments)
     if rules is not None:
-        blocks["rules"] = Block(build_rules_section(rules[0]), "fragment", "场景规则", rules[1])
+        blocks["rules"] = Block(build_rules_section(rules[0]), "fragment", BLOCK_LABELS["rules"], rules[1])
     limits = planner_limits(cfg)
     blocks["limits"] = Block(build_limits_line(limits["max_images"], limits["max_characters_per_image"],
-                                               limits["max_plan_images"]), label="数量约束", ref={"section": "draw.limits"})
+                                               limits["max_plan_images"]), label=BLOCK_LABELS["limits"], ref={"section": "draw.limits"})
     return blocks
 
 

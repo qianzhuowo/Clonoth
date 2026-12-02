@@ -35,6 +35,11 @@ def _part(key: str, label: str, default: str, *, optional: bool = True, **extra:
     return {"key": key, "label": label, "default": default, "optional": optional, **extra}
 
 
+def _block(key: str, label: str, role: str, *parts: str) -> dict[str, Any]:
+    """阶段里的一块：parts 是它的文本来自哪个片段位（多个 = 按画风模型选其一）；没有 parts 的由插件生成。"""
+    return {"key": key, "label": label, "role": role, "parts": list(parts)}
+
+
 TARGET_SPEC: dict[str, Any] = {
     "label": "绘图规划",
     "nodes": [NODE_ID],
@@ -44,20 +49,29 @@ TARGET_SPEC: dict[str, Any] = {
     "slots": [
         {"slot": SLOT_SETUP, "label": "角色与工具", "required": True, "max": 1, "can_disable": False,
          "note": "一条 system：开场 + 材料说明与输出去向（按画风模型生成）+ 工具说明（文本工具协议时）",
-         "parts": [_part(PART_OPENING, "开场与视角", "novelai/top-system")]},
+         "parts": [_part(PART_OPENING, "开场与视角", "novelai/top-system")],
+         "blocks": [_block("opening", "开场与视角", "system", PART_OPENING),
+                    _block("frame", "材料说明与输出去向", "system"),
+                    _block("tools", "可用工具", "system")]},
         {"slot": SLOT_MATERIALS, "label": "知识材料", "required": True, "max": 1, "can_disable": False,
          "note": "本轮动作提示 + 预建 read_scene_materials 调用；返回内容 = 内容模板（已录入角色 + 绘图请求）",
          "parts": [_part(PART_CONTENT, "内容模板", "novelai/content", optional=False,
-                         placeholders=list(CONTENT_PLACEHOLDERS))]},
+                         placeholders=list(CONTENT_PLACEHOLDERS))],
+         "blocks": [_block("content", "角色与绘图请求", "tool", PART_CONTENT)]},
         {"slot": SLOT_GUIDE, "label": "绘图规范", "required": True, "max": 1, "can_disable": False,
          "note": "预建 read_drawing_guide 调用；返回内容 = TAG 指南（按当前默认画风预设的模型选 V4.5 / V5）"
                  " + 场景规则 + 数量约束",
          "parts": [_part(PART_GUIDE, "TAG 指南（V4.5）", "novelai/tag-guide"),
                    _part(PART_GUIDE_V5, "TAG 指南（V5）", "novelai/tag-guide-v5"),
-                   _part(PART_RULES, "场景规则", "novelai/scene-rules")]},
+                   _part(PART_RULES, "场景规则", "novelai/scene-rules")],
+         "blocks": [_block("guide", "TAG指南", "tool", PART_GUIDE, PART_GUIDE_V5),
+                    _block("rules", "场景规则", "tool", PART_RULES),
+                    _block("limits", "数量约束", "tool")]},
         {"slot": SLOT_APPROVAL, "label": "提交确认", "required": True, "max": 1, "can_disable": False,
-         "note": "预建 request_draw_approval → APPROVED；之后的条目排在提交确认之后", "parts": []},
+         "note": "预建 request_draw_approval → APPROVED；之后的条目排在提交确认之后", "parts": [], "blocks": []},
     ],
+    # 这个 target 的预设在绘图面板「提示词模板」页编辑（主设置「提示词」页只列出并跳转过去）。
+    "editor": {"plugin": "draw", "panel": "manager", "view": "prompts", "label": "绘图面板「提示词模板」"},
     "implicit": [],
     "preset_fields": [
         {"key": "merge_adjacent_roles", "label": "合并相邻同角色条目", "type": "bool", "default": True,
@@ -70,6 +84,13 @@ TARGET_SPEC: dict[str, Any] = {
                   "四个阶段槽位各出现一次、顺序固定、不能停用"],
     },
 }
+
+
+# 各阶段由哪些块组成、发送顺序与标签（planner/assembly.py 拼装、agent/texts.py 生成文本、面板编辑器显示都用这一份）。
+STAGE_BLOCKS: dict[str, tuple[str, ...]] = {
+    s["slot"]: tuple(b["key"] for b in s["blocks"]) for s in TARGET_SPEC["slots"] if s["blocks"]
+}
+BLOCK_LABELS: dict[str, str] = {b["key"]: b["label"] for s in TARGET_SPEC["slots"] for b in s["blocks"]}
 
 
 def register_target(face: Any) -> None:

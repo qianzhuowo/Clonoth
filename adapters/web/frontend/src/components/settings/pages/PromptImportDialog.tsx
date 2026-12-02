@@ -16,7 +16,7 @@ interface PromptImportDialogProps {
   targets: Record<string, PromptTargetSpec>;
   bindings: PromptBinding[];
   existingIds: string[];
-  onImported: (id: string) => void;
+  onImported: (id: string, target: string) => void;
 }
 
 const TEXTAREA = 'w-full resize-y border border-[var(--duties-border)] bg-[var(--duties-bg)] p-2 font-mono text-xs leading-5 text-[var(--duties-text)] outline-none focus:border-[var(--duties-text)]';
@@ -97,7 +97,7 @@ export const PromptImportDialog = ({ open, onClose, targets, bindings, existingI
     try {
       const saved = await saveStImport({ ...body(), bind: row ? { node_id: row.node_id, revision: row.revision } : undefined });
       notify.success(saved.bound ? `已导入预设 ${saved.id}，${saved.bound.node_id} 已改用它` : `已导入预设 ${saved.id}`);
-      onImported(saved.id);
+      onImported(saved.id, target);
       setText(''); setFileName(''); setResult(null); setBindNode('');
     } catch (err) {
       if (err instanceof PromptApiError && err.status === 409) setError(`${err.message}（预设 id 冲突或节点已被其他地方修改）`);

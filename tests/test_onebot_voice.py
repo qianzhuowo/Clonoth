@@ -54,7 +54,7 @@ def test_voice_plan():
     seg = voice.SpeechSegment
     assert voice.voice_plan("正文<tts voice=\"v\">早点睡</tts>", group, "text", ON) == ("正文早点睡", [seg(text="早点睡", voice="v")])
     assert voice.voice_plan("纯文字", group, "text", ON) == ("纯文字", [])
-    assert voice.voice_plan("收到```code```", group, "voice", ON) == ("收到```code```", [seg(text="收到")])
+    assert voice.voice_plan("收到\n```\ncode\n```", group, "voice", ON) == ("收到\n```\ncode\n```", [seg(text="收到")])
     assert voice.voice_plan("<tts>嗨</tts>", group, "text", VoiceReply(enabled=True, group=False)) == ("嗨", [])
 
 

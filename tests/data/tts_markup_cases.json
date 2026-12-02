@@ -22,5 +22,8 @@
   {"name": "old bracket marker is plain text", "input": "[[tts]]旧[[/tts]]", "display": "[[tts]]旧[[/tts]]", "segments": []},
   {"name": "multiline segment", "input": "  <tts>第一行\n第二行</tts>\n", "display": "第一行\n第二行",
    "segments": [{"text": "第一行\n第二行", "voice": "", "instruction": "", "backend": ""}]},
-  {"name": "not a tts tag", "input": "<ttsx>a</ttsx>", "display": "<ttsx>a</ttsx>", "segments": []}
+  {"name": "not a tts tag", "input": "<ttsx>a</ttsx>", "display": "<ttsx>a</ttsx>", "segments": []},
+  {"name": "tilde fence is literal", "input": "~~~\n<tts>y</tts>\n~~~\n<tts>z</tts>", "display": "~~~\n<tts>y</tts>\n~~~\nz", "segments": [{"text": "z", "voice": "", "instruction": "", "backend": ""}]},
+  {"name": "unclosed fence runs to the end", "input": "<tts>a</tts>\n```py\n<tts>b</tts>", "display": "a\n```py\n<tts>b</tts>", "segments": [{"text": "a", "voice": "", "instruction": "", "backend": ""}]},
+  {"name": "closing fence needs the same marker", "input": "````\n```\n<tts>b</tts>\n````\n<tts>c</tts>", "display": "````\n```\n<tts>b</tts>\n````\nc", "segments": [{"text": "c", "voice": "", "instruction": "", "backend": ""}]}
 ]

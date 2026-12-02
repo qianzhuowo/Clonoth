@@ -7,7 +7,8 @@ optional: ``voice`` is a backend voice/preset name, ``instruction`` a performanc
 Supervisor unchanged; ``/v1/audio/synthesize`` validates them against the backend limits.
 
 Rules (shared with the Web parser through tests/data/tts_markup_cases.json):
-- markers inside fenced code blocks or inline code are literal text;
+- markers inside fenced code blocks (``clonoth_sdk.markdown_code``: ``` / ~~~, unclosed runs to the end)
+  or inline code are literal text;
 - tags are case-insensitive; nested ``<tts>`` tags are flattened into the outer segment;
 - a stray ``</tts>`` is dropped; an unclosed ``<tts>`` is dropped and its text is shown but not spoken;
 - empty segments are skipped; attribute values may use ``&quot; &#39; &lt; &gt; &amp;``.
@@ -19,9 +20,10 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from .markdown_code import INLINE_CODE_RE, split_fences
+
 logger = logging.getLogger("clonoth_sdk.speech")
 
-_CODE_RE = re.compile(r"```[\s\S]*?(?:```|\Z)|`[^`\n]*`")
 _TAG_RE = re.compile(r"<tts\b([^>]*)>|</tts\s*>", re.IGNORECASE)
 _ATTR_RE = re.compile(r"([A-Za-z_][\w-]*)\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'>]+))")
 _ATTRS = ("voice", "instruction", "backend")
@@ -57,12 +59,16 @@ def _attributes(raw: str) -> dict[str, str]:
 
 def _tokens(text: str):
     """Yield ("text", str) / ("open", attrs) / ("close", "") with code spans kept as text."""
-    pos = 0
-    for code in _CODE_RE.finditer(text):
-        yield from _tag_tokens(text[pos:code.start()])
-        yield "text", code.group(0)
-        pos = code.end()
-    yield from _tag_tokens(text[pos:])
+    for piece, is_code in split_fences(text):
+        if is_code:
+            yield "text", piece
+            continue
+        pos = 0
+        for code in INLINE_CODE_RE.finditer(piece):
+            yield from _tag_tokens(piece[pos:code.start()])
+            yield "text", code.group(0)
+            pos = code.end()
+        yield from _tag_tokens(piece[pos:])
 
 
 def _tag_tokens(chunk: str):
@@ -103,8 +109,8 @@ def parse_segments(text: str) -> tuple[str, list[SpeechSegment]]:
 
 def fallback_text(display: str, limit: int = 600) -> str:
     """Speakable text when a voice reply is required but nothing was marked."""
-    text = re.sub(r"```[\s\S]*?(?:```|\Z)", "", display or "")
-    text = re.sub(r"`([^`\n]*)`", r"\1", text)
+    prose = "".join(piece for piece, is_code in split_fences(display or "") if not is_code)
+    text = INLINE_CODE_RE.sub(lambda m: m.group(2), prose)
     text = re.sub(r"\s+", " ", text).strip()
     return text[:limit].rstrip() + "。" if len(text) > limit else text
 

@@ -8,7 +8,8 @@ export interface TtsSegment {
   backend: string;
 }
 
-const CODE_RE = /```[\s\S]*?(?:```|$)|`[^`\n]*`/g;
+const INLINE_CODE_RE = /(`+)(?!`)([^\n]*?)(?<!`)\1(?!`)/g;
+const FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const TAG_RE = /<tts\b([^>]*)>|<\/tts\s*>/gi;
 const ATTR_RE = /([A-Za-z_][\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g;
 const ATTRS = new Set(['voice', 'instruction', 'backend']);
@@ -41,16 +42,56 @@ function tagTokens(chunk: string, out: Token[]) {
   if (pos < chunk.length) out.push({ kind: 'text', value: chunk.slice(pos) });
 }
 
+/** Fenced code blocks, same rules as clonoth_sdk/markdown_code.py: [piece, isCode] covering the text. */
+function splitFences(text: string): Array<[string, boolean]> {
+  const pieces: Array<[string, boolean]> = [];
+  let pos = 0;
+  let last = 0;
+  let open: { start: number; marker: string } | null = null;
+  while (pos < text.length) {
+    const newline = text.indexOf('\n', pos);
+    const lineEnd = newline < 0 ? text.length : newline;
+    const line = text.slice(pos, lineEnd).replace(/\r$/, '');
+    if (!open) {
+      const m = FENCE_OPEN_RE.exec(line);
+      if (m && !(m[1][0] === '`' && m[2].includes('`'))) open = { start: pos, marker: m[1] };
+    } else {
+      const stripped = line.replace(/[ \t]+$/, '');
+      const body = stripped.replace(/^ +/, '');
+      if (stripped.length - body.length <= 3 && body.length >= open.marker.length && body === open.marker[0].repeat(body.length)) {
+        if (open.start > last) pieces.push([text.slice(last, open.start), false]);
+        pieces.push([text.slice(open.start, lineEnd), true]);
+        last = lineEnd;
+        open = null;
+      }
+    }
+    pos = lineEnd + 1;
+  }
+  if (open) {
+    if (open.start > last) pieces.push([text.slice(last, open.start), false]);
+    pieces.push([text.slice(open.start), true]);
+  } else if (last < text.length) {
+    pieces.push([text.slice(last), false]);
+  }
+  return pieces;
+}
+
 function tokens(text: string): Token[] {
   const out: Token[] = [];
-  let pos = 0;
-  for (const m of text.matchAll(CODE_RE)) {
-    const start = m.index ?? 0;
-    tagTokens(text.slice(pos, start), out);
-    out.push({ kind: 'text', value: m[0] });
-    pos = start + m[0].length;
+  for (const [piece, isCode] of splitFences(text)) {
+    if (isCode) {
+      out.push({ kind: 'text', value: piece });
+      continue;
+    }
+    let pos = 0;
+    for (const m of piece.matchAll(INLINE_CODE_RE)) {
+      const start = m.index ?? 0;
+      tagTokens(piece.slice(pos, start), out);
+      out.push({ kind: 'text', value: m[0] });
+      pos = start + m[0].length;
+    }
+    tagTokens(piece.slice(pos), out);
   }
-  tagTokens(text.slice(pos), out);
   return out;
 }
 

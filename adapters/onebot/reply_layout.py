@@ -9,12 +9,13 @@ from __future__ import annotations
 import re
 
 from clonoth_qq_behavior import Forward, Pacing, QQBehavior
+from clonoth_sdk.markdown_code import Fence, find_fences, split_fences
 
 SPLIT_SIGNAL = "[SPLIT]"
 
 _EMOJI = re.compile(r"\[(?:QQ_EMOJI|表情|emoji|收藏表情)\s*[:：]\s*.+?\]", re.I)
 _URL = re.compile(r"https?://[^\s<>，。！？；“”‘’（）]+", re.I)
-_FENCE = re.compile(r"^\s*(```|~~~)", re.M)
+_BLANK_LINE = re.compile(r"\n[ \t]*\n")
 _OPEN = {"“": "”", "‘": "’", "「": "」", "『": "』", "（": "）", "(": ")", "【": "】", "[": "]"}
 _ENDS = "。！？!?"
 _SENTENCE_END = re.compile(r"[。！？!?；;…]+[”’」』）)]*|\.(?=\s)")
@@ -42,31 +43,44 @@ def plan_units(text: str, cfg: QQBehavior) -> list[str]:
 
 
 def _paragraphs(text: str) -> list[str]:
-    """按空行切段；``` / ~~~ 围栏内的空行不切。"""
+    """按空行切段；代码围栏内的空行不切。"""
     out: list[str] = []
-    current: list[str] = []
-    in_fence = False
-    for line in text.split("\n"):
-        if _FENCE.match(line):
-            in_fence = not in_fence
-        if not in_fence and not line.strip():
-            if current:
-                out.append("\n".join(current))
-                current = []
+    current = ""
+    for piece, is_code in split_fences(text):
+        if is_code:
+            current += piece
             continue
-        current.append(line)
-    if current:
-        out.append("\n".join(current))
+        first, *rest = _BLANK_LINE.split(piece)
+        current += first
+        for part in rest:
+            if current.strip():
+                out.append(current)
+            current = part
+    if current.strip():
+        out.append(current)
     return out
 
 
 def chunk_text(text: str, limit: int) -> list[str]:
-    """把超过 limit 的单元切块，拼接后与原文一致：优先空行，其次换行，再其次句末标点，最后硬切。"""
+    """把超过 limit 的单元切块：优先空行，其次换行，再其次句末标点，最后硬切；切点优先落在代码围栏外。
+
+    围栏比一块还长、只能切在里面时，前块补上收尾围栏、后块重开同样的开头行，
+    每块的代码块都是完整的。不切进围栏时各块拼接后与原文一致。
+    """
     chunks: list[str] = []
     rest = text
     while len(rest) > limit:
-        window = rest[:limit]
-        cut = _last_cut(window)
+        fences = find_fences(rest)
+        cut = _last_cut(rest[:limit], fences)
+        fence = _fence_at(cut, fences)
+        if fence is not None:
+            reserve = len(fence.marker) + 1  # 收尾围栏和它前面的换行
+            cut = _last_cut(rest[:limit - reserve], [])
+            if cut > len(fence.opener) + 1 and _fence_at(cut, fences) is fence:
+                head = rest[:cut]
+                chunks.append(head + ("" if head.endswith("\n") else "\n") + fence.marker)
+                rest = fence.opener + "\n" + rest[cut:]
+                continue
         chunks.append(rest[:cut])
         rest = rest[cut:]
     if rest:
@@ -74,14 +88,37 @@ def chunk_text(text: str, limit: int) -> list[str]:
     return chunks
 
 
-def _last_cut(window: str) -> int:
-    floor = len(window) // 2  # 不切出过短的前块
+def _fence_at(pos: int, fences: list[Fence]) -> Fence | None:
+    return next((f for f in fences if f.start < pos < f.end), None)
+
+
+def _last_cut(window: str, fences: list[Fence]) -> int:
+    # 先不切出过短的前块（至少半个窗口）；有围栏时宁可前块短，也先找围栏外的切点。
+    for floor in (len(window) // 2, 1) if fences else (len(window) // 2,):
+        cut = _outside_cut(window, fences, floor)
+        if cut:
+            return cut
+    if fences:  # 围栏外找不到切点：交给调用方在围栏内切
+        return _last_cut(window, [])
+    return len(window)
+
+
+def _outside_cut(window: str, fences: list[Fence], floor: int) -> int:
+    outside = lambda pos: pos >= floor and _fence_at(pos, fences) is None  # noqa: E731
     for pattern in ("\n\n", "\n"):
-        index = window.rfind(pattern)
-        if index >= floor:
-            return index + len(pattern)
-    ends = [m.end() for m in _SENTENCE_END.finditer(window) if m.end() >= floor]
-    return ends[-1] if ends else len(window)
+        cuts = [i + len(pattern) for i in _find_all(window, pattern) if outside(i + len(pattern))]
+        if cuts:
+            return cuts[-1]
+    ends = [m.end() for m in _SENTENCE_END.finditer(window) if outside(m.end())]
+    return ends[-1] if ends else 0
+
+
+def _find_all(text: str, pattern: str) -> list[int]:
+    out, index = [], text.find(pattern)
+    while index >= 0:
+        out.append(index)
+        index = text.find(pattern, index + 1)
+    return out
 
 
 def gap_seconds(prev_visible_chars: int, cfg: Pacing, *, elapsed: float) -> float:

@@ -15,6 +15,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List
 
+from clonoth_sdk.markdown_code import INLINE_CODE_RE, split_fences
+
 from clonoth_fs import atomic_write_json, atomic_write_text
 
 logger = logging.getLogger(__name__)
@@ -122,7 +124,7 @@ _custom_face_cache: Dict[int, tuple[float, List[Any]]] = {}
 
 
 def _extract_reactions(text: str) -> tuple[str, List[str]]:
-    """从文本中提取 [REACT:emoji_id] 标记，返回 (清理后文本, emoji_id列表)。"""
+    """从文本中提取 [REACT:emoji_id] 标记，返回 (清理后文本, emoji_id列表)；代码围栏内是字面量。"""
     reactions: List[str] = []
 
     def _repl(m: re.Match) -> str:
@@ -131,19 +133,20 @@ def _extract_reactions(text: str) -> tuple[str, List[str]]:
             reactions.append(inner)
         return ""
 
-    cleaned = _REACT_RE.sub(_repl, text).strip()
+    cleaned = "".join(
+        piece if is_code else _REACT_RE.sub(_repl, piece) for piece, is_code in split_fences(text)
+    ).strip()
     return cleaned, reactions
 
 
-# Markdown 在 QQ 中不会按预期渲染。以下规则只做轻量剥离，保留正文内容。
-_CODE_BLOCK_RE = re.compile(r"```(?:\w+)?\n?(.*?)```", re.DOTALL)
-_INLINE_CODE_RE = re.compile(r"`([^`]*)`")
+# Markdown 在 QQ 中不会按预期渲染。以下规则只对代码围栏外的正文做轻量剥离，保留正文内容；
+# 围栏（clonoth_sdk.markdown_code）连同 ``` 行原样发送。
 _LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
 _BOLD_RE = re.compile(r"\*\*(.*?)\*\*", re.DOTALL)
 _UNDERLINE_BOLD_RE = re.compile(r"__(.*?)__", re.DOTALL)
 _ITALIC_RE = re.compile(r"(?<!\*)\*(?!\*)(.*?)(?<!\*)\*(?!\*)", re.DOTALL)
 _UNDERLINE_ITALIC_RE = re.compile(r"(?<!_)_(?!_)(.*?)(?<!_)_(?!_)", re.DOTALL)
-_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s*", re.MULTILINE)
+_HEADING_RE = re.compile(r"^[ \t]{0,3}#{1,6}[ \t]*", re.MULTILINE)
 
 
 def _load_name_lines(path: str) -> List[str]:
@@ -262,26 +265,39 @@ def strip_output_markers(
     单下划线常用于 PUB_CACHE、user_id 等标识符；解析它可能跨越多处标识符
     并误删内容。``strip_markdown_styles`` 仅作为旧调用方的兼容总开关。
     """
-    if not text:
-        return ""
-
     if strip_markdown_styles is not None:
         strip_asterisk_styles = strip_markdown_styles
         strip_underscore_styles = strip_markdown_styles
+    return "".join(piece for piece, _is_code in _cleaned_pieces(
+        text or "", asterisk=strip_asterisk_styles, underscore=strip_underscore_styles,
+    ))
 
+
+def _cleaned_pieces(text: str, *, asterisk: bool, underscore: bool) -> List[tuple[str, bool]]:
+    """按代码围栏切开：正文清理标记，围栏原样；只裁整条回复首尾的正文空白。"""
+    pieces = [
+        (piece if is_code else _clean_prose(piece, asterisk=asterisk, underscore=underscore), is_code)
+        for piece, is_code in split_fences(text)
+    ]
+    if pieces and not pieces[0][1]:
+        pieces[0] = (pieces[0][0].lstrip(), False)
+    if pieces and not pieces[-1][1]:
+        pieces[-1] = (pieces[-1][0].rstrip(), False)
+    return [(piece, is_code) for piece, is_code in pieces if piece]
+
+
+def _clean_prose(text: str, *, asterisk: bool, underscore: bool) -> str:
     text = _DC_EMOJI_RE.sub("", text)
     text = _REACT_RE.sub("", text)
-    text = _CODE_BLOCK_RE.sub(lambda m: m.group(1), text)
-    text = _INLINE_CODE_RE.sub(lambda m: m.group(1), text)
+    text = INLINE_CODE_RE.sub(lambda m: m.group(2), text)
     text = _LINK_RE.sub(lambda m: f"{m.group(1)}（{m.group(2)}）", text)
-    if strip_asterisk_styles:
+    if asterisk:
         text = _BOLD_RE.sub(lambda m: m.group(1), text)
         text = _ITALIC_RE.sub(lambda m: m.group(1), text)
-    if strip_underscore_styles:
+    if underscore:
         text = _UNDERLINE_BOLD_RE.sub(lambda m: m.group(1), text)
         text = _UNDERLINE_ITALIC_RE.sub(lambda m: m.group(1), text)
-    text = _HEADING_RE.sub("", text)
-    return text.strip()
+    return _HEADING_RE.sub("", text)
 
 
 def invalidate_custom_face_cache(bot: Any | None = None) -> None:
@@ -697,27 +713,24 @@ async def process_emojis(
     """处理文本中的 QQ 收藏表情标记，返回可发送的消息段描述。
 
     处理方式如下：
-    1. 先移除 Discord 表情、Reaction 标记和 Markdown 标记。
-    2. 遇到 [表情:name] / [emoji:name] / [QQ_EMOJI:name] 时拆分文本。
+    1. 代码围栏原样作为文本段（缩进、空行、* _ #、[表情:..] / [at:..] 字样都不动）；
+       围栏外先移除 Discord 表情、Reaction 标记和 Markdown 标记。
+    2. 围栏外遇到 [表情:name] / [emoji:name] / [QQ_EMOJI:name] / [at:..] 时拆分文本。
     3. 通过 NapCat fetch_custom_face_detail 获取收藏表情详情，并按别名索引取图。
 
     返回 dict 而不是直接返回 MessageSegment，是为了让该模块保持轻量，避免
     在工具层直接依赖 NoneBot2 的消息段实现。
     """
-    text = strip_output_markers(
-        text,
-        strip_asterisk_styles=strip_asterisk_styles,
-        strip_underscore_styles=strip_underscore_styles,
-        strip_markdown_styles=strip_markdown_styles,
-    )
+    if strip_markdown_styles is not None:
+        strip_asterisk_styles = strip_markdown_styles
+        strip_underscore_styles = strip_markdown_styles
+    pieces = _cleaned_pieces(text or "", asterisk=strip_asterisk_styles, underscore=strip_underscore_styles)
     segments: List[Dict[str, Any]] = []
-    last_end = 0
     # 元数据只负责“名称 -> md5/resId”定位；真正发送用的 URL 优先取 NapCat
     # 实时详情（fetch_custom_face_details 自带短 TTL 缓存）。元数据里保存的
     # URL 带 rkey，会过期，只在实时详情拉取失败或未命中时兜底使用。
     meta_index: Dict[str, Any] = build_metadata_face_index(metadata) if metadata else {}
     live_faces: List[Any] | None = None
-    live_index: Dict[str, Any] | None = None
 
     async def _load_live_faces() -> List[Any]:
         nonlocal live_faces
@@ -729,6 +742,33 @@ async def process_emojis(
                 live_faces = []
         return live_faces
 
+    # 有代码块时围栏之间的换行也是排版的一部分，空白正文不丢。
+    keep_blank = any(is_code for _piece, is_code in pieces)
+    for piece, is_code in pieces:
+        if is_code:
+            segments.append({"type": "text", "content": piece})
+        else:
+            await _prose_segments(
+                piece, segments, _load_live_faces, meta_index, bqbs, preferred_names, metadata,
+                keep_blank=keep_blank,
+            )
+    return segments
+
+
+async def _prose_segments(
+    text: str,
+    segments: List[Dict[str, Any]],
+    load_live_faces: Any,
+    meta_index: Dict[str, Any],
+    bqbs: List[str],
+    preferred_names: List[str] | None,
+    metadata: List[Dict[str, Any]] | None,
+    *,
+    keep_blank: bool,
+) -> None:
+    """围栏外的一段正文：按 [表情:..] / [at:..] 拆成文本、at、图片段，追加到 segments。"""
+    live_index: Dict[str, Any] | None = None
+    last_end = 0
     # 合并 QQ 收藏表情和 at 标记，按位置排序统一处理。
     emoji_matches = [(m.start(), m.end(), "emoji", m) for m in _QQ_EMOJI_RE.finditer(text)]
     at_matches = [(m.start(), m.end(), "at", m) for m in _AT_RE.finditer(text)]
@@ -736,7 +776,7 @@ async def process_emojis(
 
     for start, end, match_type, match in all_matches:
         before = text[last_end:start]
-        if before.strip():
+        if before if keep_blank else before.strip():
             segments.append({"type": "text", "content": before})
 
         if match_type == "at":
@@ -769,13 +809,13 @@ async def process_emojis(
         if name:
             key = _normalize_name(name)
             meta_entry = meta_index.get(key)
-            url = _metadata_entry_live_url(meta_entry, await _load_live_faces()) if meta_entry else ""
+            url = _metadata_entry_live_url(meta_entry, await load_live_faces()) if meta_entry else ""
             if not url:
                 # 元数据未命中（或命中但实时/元数据都没有 URL）：按实时详情别名索引查找，
                 # 兼容名称文件与收藏列表短暂不一致、或直接用序号/md5 调用的情况。
                 if live_index is None:
                     live_index = build_custom_face_index(
-                        await _load_live_faces(), bqbs, preferred_names, metadata,
+                        await load_live_faces(), bqbs, preferred_names, metadata,
                     )
                 face = live_index.get(key)
                 url = _custom_face_url(face) if face is not None else ""
@@ -791,7 +831,5 @@ async def process_emojis(
         last_end = end
 
     after = text[last_end:]
-    if after.strip():
+    if after if keep_blank else after.strip():
         segments.append({"type": "text", "content": after})
-
-    return segments

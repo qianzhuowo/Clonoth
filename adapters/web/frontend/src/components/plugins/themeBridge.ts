@@ -80,7 +80,10 @@ export function collectHostThemeCss(): string {
       const isGlobalChrome =
         selector === '*' ||
         selector.startsWith('*::-webkit-scrollbar') ||
-        selector === '::selection';
+        selector === '::selection' ||
+        // 原生下拉弹出列表的选项配色（styles/index.css）
+        selector === 'option, optgroup' ||
+        selector === 'option:disabled';
       if (isRoot || isGlobalChrome) chunks.push(rule.cssText);
     }
   }
@@ -90,11 +93,10 @@ export function collectHostThemeCss(): string {
 /** Copy the live host theme onto another same-origin document's root element. */
 export function applyHostTheme(target: Document | null | undefined): void {
   if (!target) return;
-  // 暗色主题以 html.dark 类 + color-scheme 表达；镜像到面板根元素，使面板页的原生控件与
-  // dark 规则和宿主一致。
+  // 暗色以 html.dark 类表达，color-scheme 与配色变量都写在宿主的 :root / html.dark 规则里（随下方
+  // 规则文本注入）；镜像这个类，面板的原生控件与 dark 规则就和宿主一致。
   const hostRoot = document.documentElement;
   target.documentElement.classList.toggle('dark', hostRoot.classList.contains('dark'));
-  target.documentElement.style.colorScheme = hostRoot.style.colorScheme;
   const vars = collectHostCssVariables();
   const rootStyle = target.documentElement.style;
   for (const [name, value] of Object.entries(vars)) {

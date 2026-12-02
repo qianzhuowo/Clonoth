@@ -12,12 +12,12 @@ function runInitScript(stored: string | null, systemDark: boolean) {
   const match = html.match(/<script id="clonoth-theme-init">([\s\S]*?)<\/script>/);
   if (!match) throw new Error('index.html 缺少 clonoth-theme-init 脚本');
   const classes = new Set<string>();
-  const root = { classList: { add: (name: string) => classes.add(name) }, style: { colorScheme: '' } };
+  const root = { classList: { add: (name: string) => classes.add(name) } };
   const queries: string[] = [];
   const window = { matchMedia: (query: string) => { queries.push(query); return { matches: systemDark }; } };
   const localStorage = { getItem: (key: string) => (key === LS_KEY_CLIENT_PREFS ? stored : null) };
   new Function('window', 'document', 'localStorage', match[1])(window, { documentElement: root }, localStorage);
-  return { dark: classes.has('dark'), colorScheme: root.style.colorScheme, queries };
+  return { dark: classes.has('dark'), queries };
 }
 
 describe('theme', () => {
@@ -35,7 +35,6 @@ describe('theme', () => {
         const result = runInitScript(JSON.stringify({ theme: pref }), systemDark);
         const expected = resolveTheme(pref, systemDark);
         expect(result.dark).toBe(expected === 'dark');
-        expect(result.colorScheme).toBe(expected);
       }
     }
     expect(runInitScript(JSON.stringify({ theme: 'system' }), true).queries).toEqual([SYSTEM_DARK_QUERY]);

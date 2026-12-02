@@ -148,6 +148,20 @@ textarea {
   color: var(--duties-text);
 }
 
+/* 原生下拉的弹出列表：Tailwind preflight 让 select/optgroup 底色透明、文字继承，option 于是带着主题的浅色字，
+   而 Chrome/Edge（Windows）弹出层遇到透明底会画成白底，暗色下就成了白底白字；Firefox 同样按 option 的
+   background-color 绘制。这里给选项统一指定主题底色与字色，浅/暗都由 --duties-* 决定；原生控件的其余部分
+   （滚动条、日期面板、datalist）跟随上面 :root / html.dark 声明的 color-scheme。插件 iframe 经 themeBridge 收到同一条规则。 */
+option,
+optgroup {
+  background-color: var(--duties-card);
+  color: var(--duties-text);
+}
+
+option:disabled {
+  color: var(--duties-tertiary);
+}
+
 /* [AutoC 2026-08-24] 消息体防横向溢出：长 URL、长代码行等不得撑宽卡片，
    pre 已有 overflow-x: auto，其余内容强制断词换行。 */
 .markdown-body {

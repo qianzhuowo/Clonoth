@@ -17,10 +17,10 @@ SPEC = {'description': '科学计算器。支持 LaTeX 表达式输入，进行�
                                  'mode': {'default': 'eval',
                                           'description': '计算模式：eval(求值，默认) / simplify(化简) / '
                                                          'solve(求解，需指定 var) / diff(微分) / '
-                                                         'integrate(积分) / limit(极限) / expand(展开) / '
+                                                         'integrate(积分) / limit(var→0 的极限) / expand(展开) / '
                                                          'factor(因式分解) / matrix(矩阵运算)',
                                           'type': 'string'},
-                                 'raw': {'description': '如果 LaTeX 解析失败，可直接传 sympy 表达式字符串作为备选',
+                                 'raw': {'description': 'sympy 表达式字符串（如 y**2 - 4）；提供时优先于 expr，不再按 LaTeX 解析',
                                          'type': 'string'},
                                  'var': {'default': 'x',
                                          'description': '变量名（用于 solve/diff/integrate/limit），默认 x',
@@ -58,22 +58,22 @@ if __name__ == "__main__":
     except:
         var = symbols('x')
     
-    # Try parsing LaTeX first, fall back to raw sympy string
+    # An explicit sympy string wins: the LaTeX parser accepts sympy syntax such as
+    # "y**2" without error but misreads it, so it must not see raw input first.
     parsed = None
-    try:
-        parsed = parse_latex(expr_str)
-    except Exception as e:
-        latex_err = str(e)
-        if raw:
-            try:
-                parsed = sympify(raw)
-            except Exception as e2:
-                fail(f'LaTeX parse failed: {latex_err}; raw parse also failed: {e2}')
-        else:
-            # Try direct sympify on the expr
+    if raw:
+        try:
+            parsed = sympify(raw)
+        except Exception as e:
+            fail(f'raw parse failed: {e}')
+    else:
+        try:
+            parsed = parse_latex(expr_str)
+        except Exception as e:
+            latex_err = str(e)
             try:
                 parsed = sympify(expr_str)
-            except:
+            except Exception:
                 fail(f'LaTeX parse failed: {latex_err}. Try passing a raw sympy expression.')
     
     if parsed is None:

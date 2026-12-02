@@ -389,6 +389,16 @@
     "methods": [
      "POST"
     ],
+    "name": "import_st_preset",
+    "path": "/v1/admin/config/prompts/import",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
     "name": "preview",
     "path": "/v1/admin/config/prompts/preview",
     "response_model": "dict[str, typing.Any]"
@@ -1953,6 +1963,16 @@
     ],
     "name": "put_fragment",
     "path": "/v1/admin/config/prompts/fragments/{name:path}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "import_st_preset",
+    "path": "/v1/admin/config/prompts/import",
     "response_model": "dict[str, typing.Any]"
    },
    {
@@ -3539,6 +3559,16 @@
     ],
     "name": "put_fragment",
     "path": "/v1/admin/config/prompts/fragments/{name:path}",
+    "response_model": "dict[str, typing.Any]"
+   },
+   {
+    "auth": "admin",
+    "kind": "http",
+    "methods": [
+     "POST"
+    ],
+    "name": "import_st_preset",
+    "path": "/v1/admin/config/prompts/import",
     "response_model": "dict[str, typing.Any]"
    },
    {

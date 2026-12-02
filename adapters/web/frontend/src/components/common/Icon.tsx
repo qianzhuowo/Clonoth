@@ -97,6 +97,8 @@ import { QuickPhrasesW400 } from '@material-symbols-svg/react/icons/quick-phrase
 import { ShieldW400 } from '@material-symbols-svg/react/icons/shield';
 import { BoltW400 } from '@material-symbols-svg/react/icons/bolt';
 import { LockOpenW400 } from '@material-symbols-svg/react/icons/lock-open';
+import { LockW400 } from '@material-symbols-svg/react/icons/lock';
+import { UploadFileW400 } from '@material-symbols-svg/react/icons/upload-file';
 
 type SvgIcon = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -201,6 +203,8 @@ const ICON_MAP: Record<string, SvgIcon> = {
   shield: ShieldW400,
   bolt: BoltW400,
   lock_open: LockOpenW400,
+  lock: LockW400,
+  upload_file: UploadFileW400,
 };
 
 interface IconProps {

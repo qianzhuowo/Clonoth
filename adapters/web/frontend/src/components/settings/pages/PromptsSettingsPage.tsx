@@ -15,6 +15,7 @@ import { useSettingsStore } from '../../../store/settingsStore';
 import { errorText, notify } from '../../../store/toastStore';
 import { Button, Icon, YamlEditor } from '../../common';
 import { ConflictNotice, PromptEntryList } from './PromptEntryList';
+import { PromptImportDialog } from './PromptImportDialog';
 import { PromptPreviewDrawer } from './PromptPreviewDrawer';
 import {
   SECTION_PREFIX, SLOT_HISTORY, isSlot, issueCount, newEntryKey, nextEntryId, presetFingerprint, sectionOf, toDraftEntries, toPresetData, validateDraft,
@@ -55,6 +56,7 @@ export const PromptsSettingsPage = () => {
   const [copyId, setCopyId] = useState('');
   const [copyName, setCopyName] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [focusKey, setFocusKey] = useState('');
 
   const readOnly = detail?.source === 'plugin';
@@ -308,6 +310,11 @@ export const PromptsSettingsPage = () => {
                   </li>
                 ))}
               </ul>
+              <div className="mt-3 border-t border-[var(--duties-border)] pt-3">
+                <Button className="w-full" onClick={() => { if (confirmDiscardUnsaved()) setImportOpen(true); }}>
+                  <Icon className="mr-1" name="upload_file" size={14} />导入酒馆预设…
+                </Button>
+              </div>
               {detail && (
                 <div className="mt-3 space-y-2 border-t border-[var(--duties-border)] pt-3">
                   <p className="text-xs font-semibold text-[var(--duties-secondary)]">新建 = 复制当前预设</p>
@@ -428,6 +435,14 @@ export const PromptsSettingsPage = () => {
             )}
           </div>
 
+          <PromptImportDialog
+            bindings={bindings}
+            existingIds={presets.map((row) => row.id)}
+            onClose={() => setImportOpen(false)}
+            onImported={(id) => { setImportOpen(false); setFragmentDrafts({}); void loadLists().then(() => setSelectedId(id)); }}
+            open={importOpen}
+            targets={targets}
+          />
           {detail && (
             <PromptPreviewDrawer
               bindings={bindings}

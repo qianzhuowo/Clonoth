@@ -9,11 +9,15 @@
   prompt_sections face（supervisor/state.py），section render 以只读方式运行。插件 target 的预设
   （如 draw.planner）调用该 target 注册的 preview（与插件运行时同一个拼装入口）。
 - 插件 target 的片段位可声明必需占位符：保存预设、保存片段时检查（missing_placeholders），缺了返回 422。
+- 导入酒馆预设：``POST /prompts/import`` 用 engine/prompt_presets_st.py 一次性转换成 A 的预设，
+  dry_run 只返回转换结果、报告与校验结果；确认后写私有文件（id 已存在 409），可选同时换绑节点。
 """
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+
+import json
 
 import yaml
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -76,6 +80,20 @@ class FragmentWrite(BaseModel):
 class NodePresetWrite(BaseModel):
     revision: str
     preset: str = ""
+
+
+class ImportBind(BaseModel):
+    node_id: str
+    revision: str
+
+
+class ImportRequest(BaseModel):
+    source: dict[str, Any] | str          # 酒馆预设 JSON（对象或原文）
+    preset_id: str
+    name: str = ""
+    target: str = TARGET_NODE
+    dry_run: bool = True
+    bind: ImportBind | None = None        # 保存后把这个节点换绑到新预设
 
 
 class PreviewRequest(BaseModel):
@@ -229,14 +247,18 @@ def set_node_preset(
     workspace_root: Path = Depends(get_workspace_root),
 ) -> dict[str, Any]:
     """换绑：只改节点 YAML 的 preset 字段；不动预设内容，下一次新请求生效。"""
+    return _bind_node(workspace_root, node_id, payload.preset, payload.revision)
+
+
+def _bind_node(workspace_root: Path, node_id: str, preset_id: str, revision: str) -> dict[str, Any]:
     path, declared = _node_file(workspace_root, node_id)
     if declared:
         raise _bad(400, "插件声明的节点不能在这里换绑，请修改所属插件")
     if not path.is_file():
         raise _bad(404, f"节点 {node_id} 不存在")
     text = path.read_text(encoding="utf-8")
-    _check_revision(revision_of(text), payload.revision)
-    target = (payload.preset or "").strip() or node_id
+    _check_revision(revision_of(text), revision)
+    target = (preset_id or "").strip() or node_id
     try:
         preset = load_preset(workspace_root, _valid_preset_id(target))
     except PresetError as exc:
@@ -458,6 +480,70 @@ def preview(
 
 
 # ----- 单个预设（参数路径放最后）-----
+
+# ----- 导入酒馆预设（固定路径先于 /prompts/{preset_id}）-----
+
+@router.post("/prompts/import")
+def import_st_preset(payload: ImportRequest, workspace_root: Path = Depends(get_workspace_root)) -> dict[str, Any]:
+    """酒馆 Chat Completion 预设 → A 预设（一次性转换）。
+
+    dry_run：返回 {preset, raw, report, error, exists}，校验失败只在 error 里报告；
+    保存：id 已存在 409，校验失败 422，写 config/prompts/<id>.yaml，bind 给出时再换绑节点。
+    """
+    from engine.prompt_presets_st import StImportError, convert_st_preset
+
+    pid = _valid_preset_id(payload.preset_id)
+    target = (payload.target or TARGET_NODE).strip()
+    specs = iter_target_specs()
+    if target not in specs:
+        raise _bad(400, f"未知 target {target!r}（可用 {', '.join(specs)}）")
+    source: Any = payload.source
+    if isinstance(source, str):
+        try:
+            source = json.loads(source)
+        except json.JSONDecodeError as exc:
+            raise _bad(422, f"JSON 解析失败：{exc}") from exc
+    try:
+        result = convert_st_preset(source, preset_id=pid, name=(payload.name or "").strip(), target=target,
+                                   target_slots=None if target == TARGET_NODE else list(specs[target].get("slots") or []))
+    except StImportError as exc:
+        raise _bad(422, str(exc)) from exc
+    text = dump_preset(result.preset)
+    error: str | None = None
+    try:
+        preset = parse_preset(result.preset, preset_id=pid, source=f"导入的预设 {pid}")
+        missing = _missing_fragments(workspace_root, preset)
+        if missing:
+            error = f"引用的片段不存在：{', '.join(missing)}"
+    except PresetError as exc:
+        error = str(exc)
+    exists = preset_source(workspace_root, pid).kind != "missing"
+    if payload.dry_run:
+        return {"ok": error is None and not exists, "preset": result.preset, "raw": text, "report": result.report(),
+                "error": error, "exists": exists}
+    if exists:
+        raise _bad(409, f"预设 {pid} 已存在，请换一个 id")
+    if error is not None:
+        raise _bad(422, error, report=result.report())
+    if payload.bind is not None:  # 先检查换绑能否成功，避免预设写了、绑定却失败
+        _check_bindable(workspace_root, payload.bind, target)
+    atomic_write_text(preset_path(workspace_root, pid), text)
+    row: dict[str, Any] = {"ok": True, "id": pid, "source": "private", "revision": revision_of(text), "bound": None}
+    if payload.bind is not None:
+        row["bound"] = _bind_node(workspace_root, payload.bind.node_id, pid, payload.bind.revision)
+    return row
+
+
+def _check_bindable(workspace_root: Path, bind: ImportBind, target: str) -> None:
+    path, declared = _node_file(workspace_root, bind.node_id)
+    if declared:
+        raise _bad(400, "插件声明的节点不能在这里换绑，请修改所属插件")
+    if not path.is_file():
+        raise _bad(404, f"节点 {bind.node_id} 不存在")
+    _check_revision(revision_of(path.read_text(encoding="utf-8")), bind.revision)
+    if node_target(bind.node_id) != target:
+        raise _bad(422, f"节点 {bind.node_id} 需要 target {node_target(bind.node_id)} 的预设，导入的是 {target}")
+
 
 @router.get("/prompts/{preset_id}")
 def get_preset(preset_id: str, workspace_root: Path = Depends(get_workspace_root)) -> dict[str, Any]:

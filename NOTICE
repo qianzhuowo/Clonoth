@@ -15,3 +15,8 @@ ported or adapted from LittleWhiteBox `modules/draw/`:
 - config/prompts/fragments/novelai/top-system.example.md   (opening.md)
 - config/prompts/fragments/novelai/tag-guide.example.md    (TAG编写指南-V4.5.md)
 - config/prompts/fragments/novelai/scene-rules.example.md  (scene-rules.md)
+
+tests/data/sillytavern/openai-default.json is trimmed from the default Chat Completion
+preset shipped with SillyTavern 1.19.0 (default/content/presets/openai/Default.json),
+licensed under the GNU Affero General Public License v3.0.
+https://github.com/SillyTavern/SillyTavern

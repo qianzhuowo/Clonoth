@@ -147,6 +147,38 @@ export interface PreviewRequest {
   sample_input?: string;
 }
 
+/** 导入酒馆（SillyTavern）预设的报告（engine/prompt_presets_st.py StImport.report）。 */
+export interface StImportReport {
+  order_source: string;
+  merge_note: string;
+  skipped_markers: { identifier: string; name: string; meaning: string; enabled: boolean }[];
+  macros_mapped: { entry_id: string; macro: string; to: string; count: number }[];
+  macros_unmapped: { entry_id: string; macro: string; count: number }[];
+  ignored_fields: string[];
+  notes: string[];
+  warnings: string[];
+}
+
+export interface StImportRequest {
+  source: string | Record<string, unknown>;
+  preset_id: string;
+  name?: string;
+  target?: string;
+  dry_run: boolean;
+  bind?: { node_id: string; revision: string };
+}
+
+export interface StImportPreview {
+  ok: boolean;
+  preset: PresetData;
+  raw: string;
+  report: StImportReport;
+  /** 转换结果未通过 A 的预设校验时的错误。 */
+  error: string | null;
+  /** 同 id 的预设已存在（保存会 409）。 */
+  exists: boolean;
+}
+
 export class PromptApiError extends Error {
   readonly status: number;
   readonly detail: Record<string, unknown>;
@@ -208,3 +240,10 @@ export const setNodePreset = (nodeId: string, revision: string, preset: string) 
   request<{ ok: boolean; node_id: string; preset: string; revision: string }>(`/nodes/${part(nodeId)}/preset`, json('PUT', { revision, preset }));
 
 export const previewPrompt = (body: PreviewRequest) => request<PreviewResponse>('/prompts/preview', json('POST', body));
+
+export const previewStImport = (body: Omit<StImportRequest, 'dry_run' | 'bind'>) =>
+  request<StImportPreview>('/prompts/import', json('POST', { ...body, dry_run: true }));
+
+export const saveStImport = (body: Omit<StImportRequest, 'dry_run'>) =>
+  request<{ ok: boolean; id: string; revision: string; bound: { node_id: string; preset: string } | null }>(
+    '/prompts/import', json('POST', { ...body, dry_run: false }));

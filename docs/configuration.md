@@ -235,6 +235,7 @@ entries:
 | POST | `/v1/admin/config/prompts/{id}/copy` | `{new_id, name?}` 复制为私有预设（插件预设只读，复制后再改） |
 | GET | `/v1/admin/config/prompts/fragments` | 片段列表与引用它的预设 |
 | GET / PUT / DELETE | `/v1/admin/config/prompts/fragments/{name}` | 片段读 / 写私有文件（引用它的预设声明的占位符缺失时 422）/ 删私有文件（有模板 = 恢复默认；无模板且被引用时 409） |
+| POST | `/v1/admin/config/prompts/import` | 导入酒馆预设：`{source（JSON 对象或原文）, preset_id, name?, target?, dry_run, bind?: {node_id, revision}}`；dry_run 返回 `{ok, preset, raw, report, error, exists}`，保存时 id 已存在 409、校验失败 422（见下文「导入 SillyTavern 预设」） |
 | GET | `/v1/admin/config/prompts/targets` | 各 target（`node` 与插件注册的）的槽位词表、片段位、约束与可放置的 static section |
 | PUT | `/v1/admin/config/nodes/{id}/preset` | 换绑：只改节点 YAML 的 `preset` 行（空或等于节点 id = 缺省绑定），下一次新请求生效 |
 | POST | `/v1/admin/config/prompts/preview` | `{node_id, preset_id?, preset?/raw?（草稿）, fragments?（片段草稿）, session_id?, sample_input?}` → 消息、来源段、体积；`node` 走引擎唯一拼装入口，插件 target 走插件注册的 preview，不写盘 |
@@ -244,6 +245,24 @@ entries:
 从旧版（节点 YAML 的 `prompt` / `{{include:…}}` / `# %%DYNAMIC%%`）升级：先 `git pull`，再运行 `python scripts/migrate_prompts_to_presets.py --check`，无错误后去掉 `--check` 运行，然后重启。脚本把 `config/nodes/_*.md` 片段原文搬到 `config/prompts/fragments/`（`_persona.md` → `persona.md`），把仍含 `prompt` 的节点（如 `.local.yaml`）转成预设；对每个节点比较迁移前后拼接的提示词文本，不一致即失败、不写任何文件。脚本离线、幂等。
 
 同一个脚本也迁移绘图规划提示词：`tools/drawtools/prompts/novelai/{top-system,tag-guide,tag-guide-v5,scene-rules}.md`（私有文件）逐字搬到 `config/prompts/fragments/novelai/`，`settings.yaml` 的 `planner.content_template`（非空时）写成 `config/prompts/fragments/novelai/content.md`，并从 `settings.yaml` 删掉 `planner.layout` / `planner.content_template`；目标已存在且内容不同、`planner.layout` 含自定义消息（需在提示词页重建）、私有 `config/prompts/draw.novelai_planner.yaml` 仍是旧 node 预设时报错不写。自检：冻结的旧拼装与新拼装在 V4.5/V5 × 原生/文本工具协议 × 有/无角色 8 种组合下逐条比较 role / content / tool_calls，不一致即失败。
+
+#### 导入 SillyTavern（酒馆）预设
+
+「设置 · 提示词」左栏「导入酒馆预设…」：上传或粘贴酒馆的 Chat Completion 预设 JSON（或 Prompt Manager 导出文件）→ 转换预览（条目、说明与警告，不写文件）→ 填新预设 id / 名称 / target，保存为私有预设 `config/prompts/<id>.yaml`，可选同时把一个节点换绑过去。只在导入时一次性转换（`engine/prompt_presets_st.py`），运行时不认酒馆格式；结果必须通过上面的预设校验，否则预览里报告、保存返回 422。
+
+| 酒馆 | 导入为 |
+| --- | --- |
+| `prompt_order` | 取 `character_id` 100001 的一组（酒馆 Chat Completion 的 Prompt Manager 用全局策略，dummyId 即 100001）；没有就取条目最多的一组并警告；旧格式平铺列表直接用；没有 `prompt_order` 则按 `prompts` 顺序全部启用。不在所选顺序里的条目不导入（酒馆也不发送） |
+| 文本条目（`main`、`nsfw`、`jailbreak`、`enhanceDefinitions`、自定义条目） | 文本条目：`identifier` → `id`（非法字符换成 `_`，重名加后缀）、`name`、`role`（缺省 / 非法 → system）、`enabled`（取自 prompt_order）、`content`；空内容保留（两边都不发送） |
+| `chatHistory` | `slot: history`；其后的相对条目（如 Post-History Instructions）= history 之后、本轮输入之后的条目；缺失时 history 放在末尾并警告 |
+| `injection_position: 1`（绝对位置）+ `injection_depth` / `injection_order` | history 之后带 `depth` 的条目；同深度按酒馆的时间顺序排（order 小的先，assistant → user → system）。差异：A 从整个消息列表末尾倒数，酒馆只在聊天记录里倒数；酒馆把同深度同 order 同角色的多条合成一条，A 各自一条 |
+| 标记位 `worldInfoBefore` / `worldInfoAfter` / `charDescription` / `charPersonality` / `scenario` / `personaDescription` / `dialogueExamples` 及未知标记位 | 不转换（A 没有世界书、角色卡、Persona），在报告里列出 |
+| `squash_system_messages` | `merge_adjacent_roles` 按源值写，缺省写 `false`（酒馆缺省 false）。差异：酒馆只合并相邻、无 name 的 system 消息，且包括聊天记录与注入的 system；A 合并相邻同角色的静态条目，槽位打断，带 depth 的条目不参与；两边都用一个换行连接 |
+| 宏 | `{{char}}` → `{{node_name}}`、`{{input}}` → `{{instruction}}`、`{{newline}}` → 换行、`{{noop}}` → 空、`{{// 注释}}` → 删除（大小写不敏感）；其余（`{{user}}`、`{{random::…}}`、`{{setvar::…}}`、`{{time}}` 等）原样保留并逐条列出——A 不认识的 `{{…}}` 会按原文发给模型 |
+| `injection_trigger`、`forbid_overrides` | 忽略；`injection_trigger` 非空时警告（A 没有生成类型，总是发送） |
+| 其余顶层字段（采样参数、模型与接口设置、`new_chat_prompt`、`assistant_prefill` 等） | 不导入，字段名列在报告里；`new_chat_prompt` / `assistant_prefill` 非空时警告（酒馆普通生成会发送） |
+
+target 选插件 target（如 `draw.planner`）时，该 target 的槽位按顺序放在原 Chat History 处（片段位用默认片段），绝对位置条目去掉 depth 放在末尾并警告。
 
 ### 工具访问控制
 

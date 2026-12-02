@@ -1056,6 +1056,75 @@
     "title": "HealthOut",
     "type": "object"
    },
+   "ImportBind": {
+    "properties": {
+     "node_id": {
+      "title": "Node Id",
+      "type": "string"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "node_id",
+     "revision"
+    ],
+    "title": "ImportBind",
+    "type": "object"
+   },
+   "ImportRequest": {
+    "properties": {
+     "bind": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ImportBind"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "dry_run": {
+      "default": true,
+      "title": "Dry Run",
+      "type": "boolean"
+     },
+     "name": {
+      "default": "",
+      "title": "Name",
+      "type": "string"
+     },
+     "preset_id": {
+      "title": "Preset Id",
+      "type": "string"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "title": "Source"
+     },
+     "target": {
+      "default": "node",
+      "title": "Target",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "preset_id"
+    ],
+    "title": "ImportRequest",
+    "type": "object"
+   },
    "InboundAckIn": {
     "properties": {
      "worker_id": {
@@ -3605,6 +3674,47 @@
      }
     },
     "summary": "Put Fragment"
+   }
+  },
+  "/v1/admin/config/prompts/import": {
+   "post": {
+    "description": "酒馆 Chat Completion 预设 → A 预设（一次性转换）。\n\ndry_run：返回 {preset, raw, report, error, exists}，校验失败只在 error 里报告；\n保存：id 已存在 409，校验失败 422，写 config/prompts/<id>.yaml，bind 给出时再换绑节点。",
+    "operationId": "import_st_preset_v1_admin_config_prompts_import_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ImportRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Import St Preset V1 Admin Config Prompts Import Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Import St Preset"
    }
   },
   "/v1/admin/config/prompts/preview": {

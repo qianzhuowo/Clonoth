@@ -11,7 +11,6 @@ import pytest
 from plugins.draw.agent.protocol import create_tool_protocol, normalize_stored_tool_calls
 from plugins.draw.agent.runtime import CORRECTION_PREFIX, PlannerRequest, PlannerRuntime
 from plugins.draw.planner import contract
-from plugins.draw.planner.assembly import build_planner_messages
 from plugins.draw.planner.tool import create_submit_scene_plan_tool
 from providers.base import ProviderResponse, ToolCall
 
@@ -180,13 +179,39 @@ def test_provider_failure_and_timeout_map_to_codes():
     assert info.value.code == "REQUEST_TIMEOUT"
 
 
+def _planner_messages(texts, tool_protocol_text=None):
+    """模板预设（target draw.planner）+ 给定阶段文本 → 规划消息链。"""
+    from pathlib import Path
+
+    import yaml
+
+    from engine.faces.prompts import PluginPromptsFace, declared_target
+    from engine.prompt_presets import parse_preset
+    from plugins.draw.planner.assembly import Block, build_planner_messages
+    from plugins.draw.planner.preset import TARGET, TARGET_SPEC
+
+    repo = Path(__file__).resolve().parents[1]
+    dispose = None if declared_target(TARGET) else PluginPromptsFace().register_target(TARGET, TARGET_SPEC)
+    try:
+        data = yaml.safe_load((repo / "config/prompts/draw.novelai_planner.example.yaml").read_text(encoding="utf-8"))
+        preset = parse_preset(data, preset_id="draw.novelai_planner")
+        fragment_refs = {"opening": "novelai/top-system", "content": "novelai/content", "guide": "novelai/tag-guide",
+                         "rules": "novelai/scene-rules"}
+        blocks = {k: Block(v, "fragment", k, {"fragment": fragment_refs[k]}) if k in fragment_refs else Block(v)
+                  for k, v in texts.items()}
+        return build_planner_messages(repo, preset, blocks, tool_protocol_text=tool_protocol_text)
+    finally:
+        if dispose is not None:
+            dispose()
+
+
 def test_text_protocol_parses_json_block_and_injects_tool_text():
     proto = create_tool_protocol("text")
     tool = create_submit_scene_plan_tool()
     tool_text = proto.tool_protocol_text([tool])
     assert "<<<TOOL_CALL>>>" in tool_text and "submit_scene_plan" in tool_text
-    messages = build_planner_messages(None, {"opening": "开", "frame": "f", "content": "c", "guide": "", "rules": "", "limits": "l"},
-                                      tool_protocol_text=tool_text)
+    messages = _planner_messages({"opening": "开", "frame": "f", "content": "c", "guide": "", "rules": "", "limits": "l"},
+                                 tool_protocol_text=tool_text)
     llm = proto.to_llm(messages)
     # 文本协议下预置的 tool 返回变成 user 文本，assistant 的 tool_calls 变成 JSON 块
     assert all(m["role"] != "tool" for m in llm)

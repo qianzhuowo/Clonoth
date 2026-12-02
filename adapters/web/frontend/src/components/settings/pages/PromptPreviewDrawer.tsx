@@ -20,6 +20,8 @@ interface PreviewDrawerProps {
   fragments: Record<string, string>;
   entries: DraftEntry[];
   bindings: PromptBinding[];
+  /** 预设的 target：只列出要求这个 target 的节点；插件 target 只有示例输入（没有会话历史）。 */
+  presetTarget: string;
   onJump: (entryKey: string) => void;
 }
 
@@ -29,8 +31,10 @@ const toneStyle = (segment: PreviewSegment | null) => {
   return { backgroundColor: `color-mix(in srgb, ${color} 16%, transparent)`, boxShadow: `inset 0 -2px 0 ${color}` };
 };
 
-export const PromptPreviewDrawer = ({ open, onClose, presetId, draft, fragments, entries, bindings, onJump }: PreviewDrawerProps) => {
-  const boundHere = bindings.filter((row) => row.preset === presetId && !row.error);
+export const PromptPreviewDrawer = ({ open, onClose, presetId, presetTarget, draft, fragments, entries, bindings, onJump }: PreviewDrawerProps) => {
+  const nodes = bindings.filter((row) => !row.error && (row.target || 'node') === presetTarget);
+  const isNode = presetTarget === 'node';
+  const boundHere = nodes.filter((row) => row.preset === presetId);
   const [nodeId, setNodeId] = useState('');
   const [source, setSource] = useState<'sample' | 'session'>('sample');
   const [sample, setSample] = useState('你好，介绍一下你自己。');
@@ -42,9 +46,10 @@ export const PromptPreviewDrawer = ({ open, onClose, presetId, draft, fragments,
 
   useEffect(() => {
     if (!open) return;
-    setNodeId((current) => current || boundHere[0]?.node_id || bindings.find((row) => !row.error)?.node_id || '');
-    void listSessions('', 50).then(setSessions);
-  }, [open, presetId]);
+    setNodeId((current) => (nodes.some((row) => row.node_id === current) ? current : boundHere[0]?.node_id || nodes[0]?.node_id || ''));
+    if (isNode) void listSessions('', 50).then(setSessions);
+    else setSource('sample');
+  }, [open, presetId, presetTarget]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -97,22 +102,23 @@ export const PromptPreviewDrawer = ({ open, onClose, presetId, draft, fragments,
             <div>
               <FieldLabel>按哪个节点拼装</FieldLabel>
               <SelectInput aria-label="预览节点" onChange={(e) => setNodeId(e.target.value)} value={nodeId}>
-                {bindings.filter((row) => !row.error).map((row) => (
+                {!nodes.length && <option value="">没有使用这类预设的节点</option>}
+                {nodes.map((row) => (
                   <option key={row.node_id} value={row.node_id}>{row.node_id}{row.preset === presetId ? '（绑定本预设）' : ''}</option>
                 ))}
               </SelectInput>
             </div>
             <div>
               <FieldLabel>上下文</FieldLabel>
-              <SelectInput aria-label="预览上下文" onChange={(e) => setSource(e.target.value === 'session' ? 'session' : 'sample')} value={source}>
-                <option value="sample">示例输入</option>
-                <option value="session">真实会话（只读历史）</option>
+              <SelectInput aria-label="预览上下文" disabled={!isNode} onChange={(e) => setSource(e.target.value === 'session' ? 'session' : 'sample')} value={source}>
+                <option value="sample">{isNode ? '示例输入' : '示例绘图请求'}</option>
+                {isNode && <option value="session">真实会话（只读历史）</option>}
               </SelectInput>
             </div>
           </div>
           {source === 'sample' ? (
             <div>
-              <FieldLabel>示例输入（本轮用户消息）</FieldLabel>
+              <FieldLabel>{isNode ? '示例输入（本轮用户消息）' : '示例绘图请求（按同一规则匹配已录入角色）'}</FieldLabel>
               <textarea
                 aria-label="示例输入"
                 className="w-full resize-y border border-[var(--duties-border)] bg-[var(--duties-bg)] p-2 font-mono text-xs leading-5 text-[var(--duties-text)] outline-none focus:border-[var(--duties-text)]"

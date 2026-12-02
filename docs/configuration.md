@@ -207,6 +207,25 @@ entries:
 - 槽位：`history`（必须一次；其后的条目在本轮输入与动态上下文之后，带 depth 的倒插）、`section:<name>`（只能在 history 前、不能停用）。没被槽位放置的 static section 按注册 order 排在 history 前。动态 section 与本轮输入固定紧跟历史，不能放置。
 - 预设或片段缺失、校验失败时节点运行报错，`scripts/doctor.py` 用同一套解析检查（片段用模板代替报 warn）。
 
+#### 插件 target（以绘图规划 `draw.planner` 为例）
+
+被插件接管拼装的节点不用 `node` 词表，而用插件经 prompts face 注册的 target（`PluginPromptsFace.register_target(name, spec, preview=…)`，engine 与 supervisor 两个进程都注册；spec 格式见 `engine/prompt_presets.py`「registered targets」）。解析、校验、片段读取、相邻合并仍是同一套实现，target 只给出词表与约束：
+
+- 槽位由插件定义，可声明 `required` / `max` / `can_disable`，`ordered_slots: true` 时槽位按词表顺序出现；没有 `history`，所以文本条目不能设 `depth` / `scope: dynamic`。
+- 槽位的**片段位**：`fragments: {part: 片段名 | null}`，每个声明的 part 都要写，可选 part 写 `null` 即停用；part 可声明必需占位符，保存预设、保存被引用的片段时缺了返回 422（预览只给警告）。
+- 节点要求的 target 由 `bindings[].target` 给出；换绑只能绑到同 target 的预设。预览对插件 target 调用插件注册的 `preview`（与插件运行时同一个拼装入口）。
+
+`draw.novelai_planner` 的预设是 `config/prompts/draw.novelai_planner(.example).yaml`，四个阶段槽位各一次、顺序固定、不能停用：
+
+| 槽位 | 内容 | 片段位（模板默认片段） |
+| --- | --- | --- |
+| `draw.stage.setup` | 一条 system：开场 + 材料说明与输出去向 + 工具说明（文本工具协议时） | `opening`（`novelai/top-system`，可停用） |
+| `draw.stage.materials` | REQUIRED ACTION + 预建 `read_scene_materials`；返回内容 = 内容模板 | `content`（`novelai/content`，必需，须含 `{{characterInfo}}` 与 `{{drawRequest}}`） |
+| `draw.stage.guide` | 预建 `read_drawing_guide`；返回 TAG 指南（按当前默认画风预设的模型选 V4.5 / V5）+ 场景规则 + 数量约束 | `guide`（`novelai/tag-guide`）、`guide_v5`（`novelai/tag-guide-v5`）、`rules`（`novelai/scene-rules`），均可停用 |
+| `draw.approval` | 预建 `request_draw_approval` → APPROVED | — |
+
+槽位之间的文本条目是自定义消息（按 `merge_adjacent_roles` 合并，槽位打断合并，不会并进阶段消息）；放在 `draw.approval` 之后即“提交确认之后”。材料说明、数量约束、角色清单由插件按配置生成，不是片段。`submit_scene_plan` 的字段说明仍在绘图面板「工具字段说明」（`tools/drawtools/settings.yaml` 的 `planner.field_descriptions`）。
+
 管理接口（`supervisor/routes/prompts.py`，需管理员鉴权；写操作由配置审计记录）：
 
 | 方法 | 路径 | 说明 |
@@ -215,14 +234,16 @@ entries:
 | GET / PUT / DELETE | `/v1/admin/config/prompts/{id}` | 读（原文 `raw` + 结构化 `preset`）/ 写私有文件（`preset` 或 `raw` 二选一，同一套校验）/ 删私有文件（有模板 = 恢复默认；无模板且被节点绑定时 409） |
 | POST | `/v1/admin/config/prompts/{id}/copy` | `{new_id, name?}` 复制为私有预设（插件预设只读，复制后再改） |
 | GET | `/v1/admin/config/prompts/fragments` | 片段列表与引用它的预设 |
-| GET / PUT / DELETE | `/v1/admin/config/prompts/fragments/{name}` | 片段读 / 写私有文件 / 删私有文件（无模板且被引用时 409） |
-| GET | `/v1/admin/config/prompts/targets` | 各 target 的槽位词表、约束与可放置的 static section |
+| GET / PUT / DELETE | `/v1/admin/config/prompts/fragments/{name}` | 片段读 / 写私有文件（引用它的预设声明的占位符缺失时 422）/ 删私有文件（有模板 = 恢复默认；无模板且被引用时 409） |
+| GET | `/v1/admin/config/prompts/targets` | 各 target（`node` 与插件注册的）的槽位词表、片段位、约束与可放置的 static section |
 | PUT | `/v1/admin/config/nodes/{id}/preset` | 换绑：只改节点 YAML 的 `preset` 行（空或等于节点 id = 缺省绑定），下一次新请求生效 |
-| POST | `/v1/admin/config/prompts/preview` | `{node_id, preset_id?, preset?/raw?（草稿）, fragments?（片段草稿）, session_id?, sample_input?}` → 消息、来源段、体积；走引擎唯一拼装入口，不写盘 |
+| POST | `/v1/admin/config/prompts/preview` | `{node_id, preset_id?, preset?/raw?（草稿）, fragments?（片段草稿）, session_id?, sample_input?}` → 消息、来源段、体积；`node` 走引擎唯一拼装入口，插件 target 走插件注册的 preview，不写盘 |
 
 写接口都带 `revision`（读接口返回的内容指纹；不存在为 `""`），与磁盘不一致返回 409。只写私有文件，`*.example.*` 模板与插件文件不动。预览在 supervisor 进程执行（该进程也挂 `prompt_sections`，section render 以 `preview=True` 只读运行）；工具定义只在 engine 进程生成，预览只列节点的 `tool_mode` 与 `tool_access`。
 
 从旧版（节点 YAML 的 `prompt` / `{{include:…}}` / `# %%DYNAMIC%%`）升级：先 `git pull`，再运行 `python scripts/migrate_prompts_to_presets.py --check`，无错误后去掉 `--check` 运行，然后重启。脚本把 `config/nodes/_*.md` 片段原文搬到 `config/prompts/fragments/`（`_persona.md` → `persona.md`），把仍含 `prompt` 的节点（如 `.local.yaml`）转成预设；对每个节点比较迁移前后拼接的提示词文本，不一致即失败、不写任何文件。脚本离线、幂等。
+
+同一个脚本也迁移绘图规划提示词：`tools/drawtools/prompts/novelai/{top-system,tag-guide,tag-guide-v5,scene-rules}.md`（私有文件）逐字搬到 `config/prompts/fragments/novelai/`，`settings.yaml` 的 `planner.content_template`（非空时）写成 `config/prompts/fragments/novelai/content.md`，并从 `settings.yaml` 删掉 `planner.layout` / `planner.content_template`；目标已存在且内容不同、`planner.layout` 含自定义消息（需在提示词页重建）、私有 `config/prompts/draw.novelai_planner.yaml` 仍是旧 node 预设时报错不写。自检：冻结的旧拼装与新拼装在 V4.5/V5 × 原生/文本工具协议 × 有/无角色 8 种组合下逐条比较 role / content / tool_calls，不一致即失败。
 
 ### 工具访问控制
 

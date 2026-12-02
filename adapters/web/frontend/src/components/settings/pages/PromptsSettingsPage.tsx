@@ -1,4 +1,5 @@
 // 设置 ·「提示词」页：节点绑定、预设列表、条目编辑（结构化 / 原文 YAML）、预览抽屉。
+// 编辑器按预设的 target 词表工作：node（引擎节点）或插件注册的 target（如 draw.planner 绘图规划）。
 // 数据全部来自 /v1/admin/config/prompts*（supervisor/routes/prompts.py）；保存带 revision，
 // 409 = 已被其他地方修改，422 = 校验失败（就地显示）。未保存修改走全局 useUnsavedChanges，
 // 切预设、切页签、离开页面都经同一个 confirmDiscardUnsaved。
@@ -16,7 +17,7 @@ import { Button, Icon, YamlEditor } from '../../common';
 import { ConflictNotice, PromptEntryList } from './PromptEntryList';
 import { PromptPreviewDrawer } from './PromptPreviewDrawer';
 import {
-  SECTION_PREFIX, SLOT_HISTORY, issueCount, newEntryKey, nextEntryId, presetFingerprint, sectionOf, toDraftEntries, toPresetData, validateDraft,
+  SECTION_PREFIX, SLOT_HISTORY, isSlot, issueCount, newEntryKey, nextEntryId, presetFingerprint, sectionOf, toDraftEntries, toPresetData, validateDraft,
   type DraftEntry,
 } from './promptPresetDraft';
 import { readPresetParam, writePresetParam } from './promptsRoute';
@@ -39,7 +40,7 @@ export const PromptsSettingsPage = () => {
   const { isAuthenticated } = useSettingsStore();
   const [presets, setPresets] = useState<PromptPresetRow[]>([]);
   const [bindings, setBindings] = useState<PromptBinding[]>([]);
-  const [target, setTarget] = useState<PromptTargetSpec>();
+  const [targets, setTargets] = useState<Record<string, PromptTargetSpec>>({});
   const [fragments, setFragments] = useState<PromptFragmentRow[]>([]);
   const [selectedId, setSelectedId] = useState(readPresetParam);
   const [detail, setDetail] = useState<PromptPresetDetail | null>(null);
@@ -57,11 +58,13 @@ export const PromptsSettingsPage = () => {
   const [focusKey, setFocusKey] = useState('');
 
   const readOnly = detail?.source === 'plugin';
+  const target: PromptTargetSpec | undefined = targets[detail?.target || 'node'];
+  const isNode = (detail?.target || 'node') === 'node';
   const savedFingerprint = useMemo(() => presetFingerprint(detail?.preset), [detail]);
   const draftData = useMemo(() => toPresetData(base, entries), [base, entries]);
   const dirty = !!detail && (mode === 'raw' ? rawText !== (detail.raw ?? '') : presetFingerprint(draftData) !== savedFingerprint);
   useUnsavedChanges(dirty);
-  const issues = useMemo(() => validateDraft(entries, target?.entry.id_pattern), [entries, target]);
+  const issues = useMemo(() => validateDraft(entries, target), [entries, target]);
 
   const loadLists = async () => {
     const [list, frags] = await Promise.all([listPrompts(), listFragments()]);
@@ -93,7 +96,7 @@ export const PromptsSettingsPage = () => {
     void (async () => {
       try {
         const [list, targets] = await Promise.all([loadLists(), getPromptTargets()]);
-        setTarget(targets.targets.node);
+        setTargets(targets.targets);
         setSelectedId((current) => (current && list.presets.some((row) => row.id === current) ? current : list.presets[0]?.id || ''));
       } catch (err) {
         notify.error(errorText(err, '加载提示词预设失败'));
@@ -212,10 +215,13 @@ export const PromptsSettingsPage = () => {
   });
 
   const addEntry = () => {
-    const history = entries.findIndex((entry) => entry.data.slot === SLOT_HISTORY);
+    // node：放在会话历史之前；槽位顺序固定的 target：放在最后一个槽位（如提交确认）之前。
+    const anchor = isNode
+      ? entries.findIndex((entry) => entry.data.slot === SLOT_HISTORY)
+      : entries.map((entry) => isSlot(entry.data)).lastIndexOf(true);
     const id = nextEntryId(entries);
-    const entry: DraftEntry = { key: newEntryKey(), data: { id, name: '新条目', role: 'system', content: '' } };
-    const at = history >= 0 ? history : entries.length;
+    const entry: DraftEntry = { key: newEntryKey(), data: { id, name: '新条目', role: isNode ? 'system' : 'user', content: '' } };
+    const at = anchor >= 0 ? anchor : entries.length;
     setEntries([...entries.slice(0, at), entry, ...entries.slice(at)]);
     setFocusKey(entry.key);
   };
@@ -234,10 +240,11 @@ export const PromptsSettingsPage = () => {
     if (window.matchMedia('(max-width: 1023px)').matches) setPreviewOpen(false);
   };
 
-  const bindable = presets.filter((row) => row.target === 'node' && !row.error);
+  const bindableFor = (row: PromptBinding) => presets.filter((p) => p.target === (row.target || 'node') && !p.error);
   const placedSections = new Set(entries.map((entry) => sectionOf(entry.data)).filter(Boolean));
   const unplaced = (target?.sections || []).filter((section) => !placedSections.has(section.name));
-  const nodesNotHere = bindings.filter((row) => row.editable && !row.error && row.preset !== detail?.id);
+  const nodesNotHere = bindings.filter((row) => row.editable && !row.error && row.preset !== detail?.id
+    && (row.target || 'node') === (detail?.target || 'node'));
 
   return (
     <PageShell wide>
@@ -265,8 +272,8 @@ export const PromptsSettingsPage = () => {
                     onChange={(e) => void bind(row, e.target.value)}
                     value={row.preset}
                   >
-                    {!bindable.some((p) => p.id === row.preset) && <option value={row.preset}>{row.preset || '（无）'}</option>}
-                    {bindable.map((p) => <option key={p.id} value={p.id}>{p.id === row.node_id ? `${p.id}（缺省）` : p.id}</option>)}
+                    {!bindableFor(row).some((p) => p.id === row.preset) && <option value={row.preset}>{row.preset || '（无）'}</option>}
+                    {bindableFor(row).map((p) => <option key={p.id} value={p.id}>{p.id === row.node_id ? `${p.id}（缺省）` : p.id}</option>)}
                   </SelectInput>
                   <div className="flex gap-1">
                     {row.explicit && row.editable && <Button className="h-9" onClick={() => void bind(row, '')}>恢复缺省</Button>}
@@ -320,6 +327,7 @@ export const PromptsSettingsPage = () => {
                     <h2 className="font-mono text-sm font-semibold">{(base.name as string) || detail.name || detail.id}{dirty ? <span className="ml-2 text-xs text-[var(--duties-warning)]">● 未保存</span> : null}</h2>
                     <p className="mt-1 break-all font-mono text-[0.65rem] text-[var(--duties-tertiary)]">{detail.id} · {sourceText(detail)} · {detail.path}</p>
                     {detail.bound_nodes.length > 0 && <p className="text-[0.65rem] text-[var(--duties-tertiary)]">绑定节点：{detail.bound_nodes.join('、')}</p>}
+                    {!isNode && <p className="text-[0.65rem] text-[var(--duties-tertiary)]">类型：{target?.label || detail.target}（{detail.target}）· 槽位是插件固定的阶段，文本条目是插在阶段之间的自定义消息</p>}
                   </div>
                   <div className="flex flex-wrap gap-1">
                     <Button className="h-9" onClick={() => switchMode(mode === 'raw' ? 'entries' : 'raw')}><Icon className="mr-1" name="code" size={14} />{mode === 'raw' ? '条目' : '原文 YAML'}</Button>
@@ -430,6 +438,7 @@ export const PromptsSettingsPage = () => {
               onJump={jumpTo}
               open={previewOpen}
               presetId={detail.id}
+              presetTarget={detail.target || 'node'}
             />
           )}
         </>

@@ -10,13 +10,11 @@ import pytest
 import yaml
 
 from plugins.draw import admin
-from plugins.draw.planner.frame import CONTENT_TEMPLATE
-from plugins.draw.planner.layout import create_default_layout
 
 
 def _workspace(tmp_path: Path) -> Path:
     draw = tmp_path / "tools" / "drawtools"
-    (draw / "prompts" / "novelai").mkdir(parents=True)
+    draw.mkdir(parents=True)
     (draw / "settings.example.yaml").write_text(yaml.safe_dump({
         "api": {"api_key": "", "base_url": "https://image.novelai.net"},
         "params": {"selected_preset_id": "p1", "presets": [
@@ -26,8 +24,6 @@ def _workspace(tmp_path: Path) -> Path:
     (draw / "character_tags.example.yaml").write_text(yaml.safe_dump({"characters": [
         {"name": "艾丽丝", "aliases": ["小艾"], "type": "girl", "danbooru": "alice", "appearance": "blonde hair"}]},
         allow_unicode=True), encoding="utf-8")
-    for name, text in (("top-system", "EX-OPENING"), ("tag-guide", "EX-GUIDE"), ("scene-rules", "EX-RULES")):
-        (draw / "prompts" / "novelai" / f"{name}.example.md").write_text(text, encoding="utf-8")
     return tmp_path
 
 
@@ -90,58 +86,12 @@ def test_presets_and_characters_roundtrip(tmp_path: Path):
     assert admin.save_character_library(root, {"characters": [], "revision": library["revision"]})["characters"] == []
 
 
-def test_prompts_save_reset_and_content_placeholder_check(tmp_path: Path):
+def test_field_descriptions_override(tmp_path: Path):
     root = _workspace(tmp_path)
-    prompts = admin.get_prompts(root)
-    assert prompts["opening"] == {"content": "EX-OPENING", "default": "EX-OPENING", "is_default": True}
-    assert prompts["content"]["content"] == CONTENT_TEMPLATE and prompts["content"]["is_default"]
-
-    saved = admin.save_prompt(root, "guide", "MY-GUIDE")
-    assert saved["content"] == "MY-GUIDE" and saved["is_default"] is False and saved["default"] == "EX-GUIDE"
-    assert (root / "tools/drawtools/prompts/novelai/tag-guide.md").read_text(encoding="utf-8") == "MY-GUIDE"
-    assert admin.reset_prompt(root, "guide")["is_default"] is True
-    assert not (root / "tools/drawtools/prompts/novelai/tag-guide.md").exists()
-    with pytest.raises(admin.AdminError):
-        admin.save_prompt(root, "rules", "   ")
-    with pytest.raises(admin.AdminError):
-        admin.save_prompt(root, "nope", "x")
-
-    with pytest.raises(admin.AdminError) as info:
-        admin.save_prompt(root, "content", "只有 {{drawRequest}}")
-    assert "{{characterInfo}}" in info.value.details["missing"]
-    tpl = "A {{characterInfo}} B {{drawRequest}}"
-    assert admin.save_prompt(root, "content", tpl)["content"] == tpl
-    assert admin.reset_prompt(root, "content")["is_default"] is True
-
-
-def test_layout_fields_and_preview(tmp_path: Path):
-    root = _workspace(tmp_path)
-    assert admin.get_layout(root)["is_default"] is True
-    custom = create_default_layout()
-    custom["blocks"] = [{"id": "msg-1", "role": "user", "content": "自定义提醒", "enabled": True, "stage": "setup"},
-                        *custom.get("blocks", [])] if isinstance(custom.get("blocks"), list) else custom.get("blocks")
-    out = admin.save_layout(root, custom)
-    assert isinstance(out["layout"], dict)
-    # 存默认布局 → 稀疏存储为 None
-    assert admin.save_layout(root, create_default_layout())["is_default"] is True
-    raw = yaml.safe_load((root / "tools/drawtools/settings.yaml").read_text(encoding="utf-8"))
-    assert raw["planner"]["layout"] is None
-
     fields = admin.get_field_descriptions(root)
     assert fields["fields"][0]["path"] == "tool" and "tool" in fields["defaults"]
     admin.update_settings(root, {"planner": {"field_descriptions": {"tool": "自定义说明"}}})
     assert admin.get_field_descriptions(root)["fields"][0]["description"] == "自定义说明"
-
-    preview = admin.preview(root)
-    chain = preview["chain"]
-    roles = [m["role"] for m in chain]
-    assert roles[0] == "system" and roles[-1] == "tools"
-    joined = "\n".join(s["content"] for m in chain for s in m.get("sections", []))
-    assert "EX-OPENING" in joined and "EX-RULES" in joined and "{{drawRequest}}" in joined
-    assert chain[-1]["tool"]["function"]["name"] == "submit_scene_plan"
-    # 预览可用未保存的文本覆盖
-    chain2 = admin.preview(root, texts_override={"opening": "DRAFT"})["chain"]
-    assert "DRAFT" in chain2[0]["sections"][0]["content"]
 
 
 def test_images_list_delete_cleanup(tmp_path: Path):
@@ -187,10 +137,11 @@ def test_routes_mount_under_plugin_prefix(tmp_path: Path):
     app.include_router(build_api_router(), prefix="/v1/plugins/draw")
     client = TestClient(app)
     assert client.get("/v1/plugins/draw/settings").json()["data"]["api"]["api_key"] == ""
-    resp = client.post("/v1/plugins/draw/prompts/content", json={"content": "bad"})
-    assert resp.status_code == 400 and resp.json()["ok"] is False and "missing" in resp.json()["details"]
     assert client.get("/v1/plugins/draw/fields").json()["ok"] is True
-    assert client.post("/v1/plugins/draw/preview", json={}).json()["data"]["chain"][-1]["role"] == "tools"
+    # 规划提示词已并入主设置的提示词预设：插件不再提供 prompts / layout / preview 接口
+    for path in ("/v1/plugins/draw/prompts", "/v1/plugins/draw/layout"):
+        assert client.get(path).status_code == 404
+    assert client.post("/v1/plugins/draw/preview", json={}).status_code in (404, 405)
     assert client.get("/v1/plugins/draw/images").json()["data"]["count"] == 0
 
 

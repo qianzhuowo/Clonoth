@@ -8,6 +8,12 @@ reverts it through the shared disposal ledger.
 
 Conflict rule matches the nodes face: the same preset id declared by two
 different plugins is rejected; re-registration by the same plugin replaces.
+
+The same face also registers preset *targets* other than the built-in ``node``
+(e.g. ``draw.planner``): a JSON-able spec (slot vocabulary, fixed slot order,
+the fragment parts each slot carries, which nodes bind to it) plus the plugin's
+preview renderer. engine/prompt_presets.parse_preset validates presets of that
+target against the spec; the plugin owns how the request is assembled.
 """
 
 from __future__ import annotations
@@ -16,6 +22,17 @@ from typing import Any, Callable
 
 # preset_id -> {"owner": str, "data": dict, "path": str}
 _DECLS: dict[str, dict[str, Any]] = {}
+# target name -> {"owner": str, "spec": dict, "preview": callable | None}
+_TARGETS: dict[str, dict[str, Any]] = {}
+
+
+def declared_target(name: str) -> dict[str, Any] | None:
+    """Return {"owner", "spec", "preview"} for one plugin-registered target, or None."""
+    return _TARGETS.get((name or "").strip())
+
+
+def iter_declared_targets() -> list[tuple[str, dict[str, Any]]]:
+    return sorted(_TARGETS.items())
 
 
 def declared_preset(preset_id: str) -> dict[str, Any] | None:
@@ -75,4 +92,29 @@ class PluginPromptsFace:
 
         if self._ledger is not None:
             self._ledger.record(_dispose, key=("prompt_preset", pid))
+        return _dispose
+
+    def register_target(self, name: str, spec: dict[str, Any],
+                        preview: Callable[..., list[dict[str, Any]]] | None = None) -> Callable[[], None]:
+        """Register one preset target (spec schema: engine/prompt_presets.py "registered targets").
+
+        preview(root, *, node, preset, fragments, sample_input) returns the request messages
+        (with ``_segments``) the plugin would send; the supervisor preview route calls it.
+        """
+        owner = self._ledger.current_owner() if self._ledger is not None else None
+        name = (name or "").strip()
+        if not name or name == "node":
+            raise ValueError(f"invalid prompt target name {name!r}")
+        existing = _TARGETS.get(name)
+        if existing is not None and existing["owner"] != (owner or ""):
+            raise ValueError(f"prompt target {name!r} already registered by plugin {existing['owner']!r}")
+        row = {"owner": owner or "", "spec": dict(spec), "preview": preview}
+        _TARGETS[name] = row
+
+        def _dispose() -> None:
+            if _TARGETS.get(name) is row:
+                del _TARGETS[name]
+
+        if self._ledger is not None:
+            self._ledger.record(_dispose, key=("prompt_target", name))
         return _dispose

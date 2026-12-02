@@ -113,15 +113,39 @@ def test_post_history_and_depth_entries_are_attributed(tmp_path: Path):
     assert [m["role"] for m in messages] == ["system", "user", "assistant"]
 
 
-def test_draw_planner_messages_are_attributed():
-    from plugins.draw.planner.assembly import build_planner_messages
+def _planner_messages(texts, tool_protocol_text=None):
+    """模板预设（target draw.planner）+ 给定阶段文本 → 规划消息链。"""
+    from pathlib import Path
 
+    import yaml
+
+    from engine.faces.prompts import PluginPromptsFace, declared_target
+    from engine.prompt_presets import parse_preset
+    from plugins.draw.planner.assembly import Block, build_planner_messages
+    from plugins.draw.planner.preset import TARGET, TARGET_SPEC
+
+    repo = Path(__file__).resolve().parents[1]
+    dispose = None if declared_target(TARGET) else PluginPromptsFace().register_target(TARGET, TARGET_SPEC)
+    try:
+        data = yaml.safe_load((repo / "config/prompts/draw.novelai_planner.example.yaml").read_text(encoding="utf-8"))
+        preset = parse_preset(data, preset_id="draw.novelai_planner")
+        fragment_refs = {"opening": "novelai/top-system", "content": "novelai/content", "guide": "novelai/tag-guide",
+                         "rules": "novelai/scene-rules"}
+        blocks = {k: Block(v, "fragment", k, {"fragment": fragment_refs[k]}) if k in fragment_refs else Block(v)
+                  for k, v in texts.items()}
+        return build_planner_messages(repo, preset, blocks, tool_protocol_text=tool_protocol_text)
+    finally:
+        if dispose is not None:
+            dispose()
+
+
+def test_draw_planner_messages_are_attributed():
     texts = {"opening": "OPEN", "frame": "FRAME", "content": "CONTENT", "guide": "GUIDE", "rules": "RULES", "limits": "LIM"}
     for protocol in (None, "TOOLS TEXT"):
-        messages = build_planner_messages(None, texts, tool_protocol_text=protocol)
+        messages = _planner_messages(texts, tool_protocol_text=protocol)
         segments = _assert_covering(messages)
-        assert any(s.kind == "fragment" and s.ref["fragment"] == "draw.opening" for s in segments)
-        assert any(s.kind == "slot_section" and s.ref["section"] == "draw.stage.approval" for s in segments)
+        assert any(s.kind == "fragment" and s.ref["fragment"] == "novelai/top-system" for s in segments)
+        assert any(s.kind == "slot_section" and s.ref.get("section") == "draw.stage.approval" for s in segments)
         assert any(s.ref.get("section") == "draw.tool_protocol" for s in segments) is bool(protocol)
 
 

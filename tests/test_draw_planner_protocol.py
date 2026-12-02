@@ -5,10 +5,13 @@ import json
 
 import pytest
 
-from plugins.draw.planner import contract, frame, layout, tool
-from plugins.draw.planner.assembly import TOOL_PROTOCOL_MARKER, build_chain_preview, build_planner_messages, plan_messages
+from engine.faces.prompts import PluginPromptsFace
+from engine.prompt_presets import PresetError, parse_preset
+from plugins.draw.planner import contract, frame, tool
+from plugins.draw.planner.assembly import TOOL_PROTOCOL_MARKER, Block, build_planner_messages
 from plugins.draw.planner.handoff import APPROVAL_RESULT_TEXT, SCENE_PLANNER_ACTION
 from plugins.draw.planner.messages import PlannerMessagesInvalid, assert_planner_messages
+from plugins.draw.planner.preset import TARGET, TARGET_SPEC
 from plugins.draw.planner.profile import normalize_profile, novelai_v45_profile
 
 PRESENT = [
@@ -175,46 +178,6 @@ def test_tool_description_overrides_and_listing():
     assert defaults["images[].characters[].center"] == tool.CENTER_GRID_DESCRIPTION
 
 
-# ---------- layout ----------
-
-def test_layout_default_and_sparse_storage():
-    assert layout.layout_for_storage(None) is None
-    assert layout.layout_for_storage(layout.create_default_layout()) is None
-    custom = {"version": 2, "blocks": [{"id": b} for b in layout.BUILTIN_BLOCK_IDS] + [
-        {"id": "msg-a", "role": "user", "name": "附加", "content": "hi", "enabled": True, "afterApproval": True}]}
-    stored = layout.layout_for_storage(custom)
-    assert stored is not None and stored["blocks"][-1]["afterApproval"] is True
-
-
-def test_layout_normalize_repairs_order_and_ids():
-    raw = {"version": 1, "blocks": [
-        {"id": "x1", "role": "system", "content": "lead"},
-        {"id": "guide"},
-        {"id": "opening"},
-        {"id": "approval", "role": "user", "content": "bad-id"},
-        {"id": "content"},
-        {"id": "m2", "role": "bot", "content": "bad-role"},
-        {"id": "x1", "role": "user", "content": "dup"},
-    ]}
-    normalized = layout.normalize_layout(raw)
-    ids = [b["id"] for b in normalized.layout["blocks"]]
-    assert normalized.repaired
-    assert ids[0] == "x1"  # leading
-    builtin_ids = [i for i in ids if layout.is_builtin_id(i)]
-    assert builtin_ids == list(layout.BUILTIN_BLOCK_IDS)
-    customs = [b for b in normalized.layout["blocks"] if not layout.is_builtin_id(b["id"])]
-    assert len(customs) == 4
-    assert all(b["id"] != "approval" for b in customs)
-    bad_role = next(b for b in customs if b["content"] == "bad-role")
-    assert bad_role["role"] == "user" and bad_role["enabled"] is False
-    stages = layout.project_layout(normalized.layout)
-    assert [s.id for s in stages] == ["setup", "materials", "guide"]
-    assert [b["content"] for b in stages[0].leading_blocks] == ["lead"]
-    # "approval"→重生成 id 的块出现在 setup 之后（最近经过阶段为 guide 之前的 opening→setup）
-    assert any(b["content"] == "bad-id" for b in stages[0].custom_blocks)
-    assert any(b["content"] in ("bad-role", "dup") for b in stages[1].custom_blocks)
-
-
 # ---------- frame ----------
 
 def test_character_info_and_content_block():
@@ -224,9 +187,9 @@ def test_character_info_and_content_block():
     assert "  别名: 小艾, Alice" in info
     assert "服装参考: 校服（school uniform）" in info
     assert frame.build_character_info([]) == "【已录入角色】: 无"
-    block = frame.build_content_block(None, character_info=info, draw_request="画她 {{drawRequest}}")
-    assert block.count("画她 {{drawRequest}}") == 1 and "近期对话" not in block
-    assert frame.missing_content_placeholders("{{characterInfo}}") == ["{{drawRequest}}"]
+    block = frame.build_content_block("<c>{{characterInfo}}|{{drawRequest}}</c>", character_info=info,
+                                      draw_request="画她 {{drawRequest}}")
+    assert block.count("画她 {{drawRequest}}") == 1 and block.startswith("<c>【已录入角色】")
     assert frame.build_limits_line(0, 2, 4) == "本次提交数量约束：images 最多包含 4 项；每项 characters 最多 2 人。"
     assert frame.build_limits_line(1, 0, 4) == "本次提交数量约束：images 必须恰好包含 1 项。"
     assert frame.build_limits_line(0, 0, 0) == ""
@@ -234,76 +197,101 @@ def test_character_info_and_content_block():
     assert normalize_profile({"centerMode": "normalized"}).center_mode == "normalized"
 
 
-# ---------- assembly ----------
+# ---------- assembly（预设 target draw.planner）----------
 
-def _texts():
-    return {"opening": "开场", "frame": "材料说明", "content": "<content>正文</content>",
-            "guide": "## 指南", "rules": "## 规则", "limits": "约束行"}
+SLOTS = ("draw.stage.setup", "draw.stage.materials", "draw.stage.guide", "draw.approval")
 
 
-def test_assembly_native_order_and_marker_removed():
-    lay = {"version": 2, "blocks": [
-        {"id": "lead", "role": "system", "content": "前置", "enabled": True},
-        *[{"id": b} for b in ("opening", "frame", "tools")],
-        {"id": "after-setup", "role": "user", "content": "setup 后", "enabled": True},
+@pytest.fixture(autouse=True)
+def _draw_target():
+    dispose = PluginPromptsFace().register_target(TARGET, TARGET_SPEC)
+    yield
+    dispose()
+
+
+def _preset(entries, merge=True):
+    return parse_preset({"id": "draw.novelai_planner", "target": TARGET, "merge_adjacent_roles": merge,
+                         "entries": entries}, preset_id="draw.novelai_planner")
+
+
+PARTS = {SLOTS[0]: {"opening": "novelai/top-system"}, SLOTS[1]: {"content": "novelai/content"},
+         SLOTS[2]: {"guide": "novelai/tag-guide", "guide_v5": "novelai/tag-guide-v5", "rules": "novelai/scene-rules"},
+         SLOTS[3]: {}}
+
+
+def _slot(name, **over):
+    return {"slot": name, "fragments": dict(PARTS[name]), **over}
+
+
+def _slots():
+    return [_slot(s) for s in SLOTS]
+
+
+def _blocks(**over):
+    texts = {"opening": "开场", "frame": "材料说明", "content": "<content>正文</content>",
+             "guide": "## 指南", "rules": "## 规则", "limits": "约束行", **over}
+    return {k: Block(v) for k, v in texts.items()}
+
+
+def test_assembly_native_order_and_custom_messages(tmp_path):
+    setup, materials, guide, approval = _slots()
+    preset = _preset([
+        {"id": "lead", "role": "system", "content": "前置"},
+        setup,
+        {"id": "after-setup", "role": "user", "content": "setup 后"},
         {"id": "off", "role": "user", "content": "停用", "enabled": False},
-        {"id": "content"},
-        {"id": "guide"}, {"id": "rules"}, {"id": "limits"},
-        {"id": "tail", "role": "user", "content": "最后提醒", "enabled": True, "afterApproval": True},
-    ]}
-    messages = build_planner_messages(lay, _texts())
+        materials, guide, approval,
+        {"id": "tail", "role": "user", "content": "最后提醒"},
+    ])
+    messages = build_planner_messages(tmp_path, preset, _blocks())
     assert_planner_messages(messages)
     roles = [m["role"] for m in messages]
-    assert roles == ["system", "user", "user", "assistant", "tool", "assistant", "tool", "assistant", "tool", "user"]
-    assert messages[0]["content"] == "前置\n\n开场\n\n材料说明"
+    assert roles == ["system", "system", "user", "user", "assistant", "tool", "assistant", "tool", "assistant", "tool", "user"]
+    # 槽位打断合并：自定义 system 条目不并进 setup 阶段消息
+    assert [messages[0]["content"], messages[1]["content"]] == ["前置", "开场\n\n材料说明"]
     assert TOOL_PROTOCOL_MARKER not in json.dumps(messages, ensure_ascii=False)
-    assert messages[1]["content"] == "setup 后"
-    assert messages[2]["content"] == SCENE_PLANNER_ACTION
-    assert messages[3]["tool_calls"][0]["function"]["name"] == "read_scene_materials"
-    assert json.loads(messages[4]["content"]) == {"content": "<content>正文</content>"}
-    assert json.loads(messages[6]["content"]) == {"content": "## 指南\n\n## 规则\n\n约束行"}
-    assert json.loads(messages[8]["content"]) == {"approved": True, "content": APPROVAL_RESULT_TEXT}
-    assert messages[9]["content"] == "最后提醒"
+    assert messages[2]["content"] == "setup 后"
+    assert messages[3]["content"] == SCENE_PLANNER_ACTION
+    assert messages[4]["tool_calls"][0]["function"]["name"] == "read_scene_materials"
+    assert json.loads(messages[5]["content"]) == {"content": "<content>正文</content>"}
+    assert json.loads(messages[7]["content"]) == {"content": "## 指南\n\n## 规则\n\n约束行"}
+    assert json.loads(messages[9]["content"]) == {"approved": True, "content": APPROVAL_RESULT_TEXT}
+    assert messages[10]["content"] == "最后提醒"
     assert "停用" not in json.dumps(messages, ensure_ascii=False)
 
 
-def test_assembly_text_protocol_injects_tool_text_and_marker_stripped_from_custom():
-    lay = {"version": 2, "blocks": [{"id": b} for b in layout.BUILTIN_BLOCK_IDS] + [
-        {"id": "c", "role": "user", "content": f"a{TOOL_PROTOCOL_MARKER}b", "enabled": True}]}
-    messages = build_planner_messages(lay, _texts(), tool_protocol_text="## 工具协议\n...")
-    assert messages[0]["content"].endswith("## 工具协议\n...")
-    # 未标 afterApproval 的自定义块排在 guide 阶段之后、提交确认之前
-    custom = next(m for m in messages if m["role"] == "user" and m["content"] != SCENE_PLANNER_ACTION)
-    assert custom["content"] == "ab"
-    assert messages.index(custom) == len(messages) - 3
-    assert json.loads(messages[-1]["content"])["approved"] is True
+def test_assembly_text_protocol_and_merge(tmp_path):
+    setup, materials, guide, approval = _slots()
+    entries = [setup, materials, guide, {"id": "a", "role": "user", "content": "甲"},
+               {"id": "b", "role": "user", "content": "乙"}, approval]
+    messages = build_planner_messages(tmp_path, _preset(entries), _blocks(), tool_protocol_text="## 工具协议\n...")
+    assert messages[0]["content"] == "开场\n\n材料说明\n\n## 工具协议\n..."
+    custom = [m for m in messages if m["role"] == "user" and m["content"] != SCENE_PLANNER_ACTION]
+    assert [m["content"] for m in custom] == ["甲\n乙"] and messages.index(custom[0]) == len(messages) - 3
+    unmerged = build_planner_messages(tmp_path, _preset(entries, merge=False), _blocks())
+    assert [m["content"] for m in unmerged if m["role"] == "user"][1:] == ["甲", "乙"]
 
 
-def test_empty_guide_and_rules_omitted():
-    texts = _texts()
-    texts["guide"] = ""
-    texts["rules"] = "   "
-    messages = build_planner_messages(None, texts)
+def test_empty_blocks_omitted(tmp_path):
+    messages = build_planner_messages(tmp_path, _preset(_slots()), _blocks(opening="", guide="", rules="   "))
+    assert messages[0]["content"] == "材料说明"
     guide_result = next(m for m in messages if m.get("tool_call_id") == "draw_read_drawing_guide")
     assert json.loads(guide_result["content"]) == {"content": "约束行"}
 
 
-def test_chain_preview_matches_send_order():
-    t = tool.create_submit_scene_plan_tool()
-    chain = build_chain_preview(None, _texts(), tool=t, field_descriptions=tool.list_field_descriptions(t))
-    assert chain[0]["sections"][0]["key"] == "topSystem"
-    assert chain[0]["sections"][2]["key"] == "toolDeclaration"
-    assert chain[-1]["role"] == "tools" and chain[-1]["fields"][0]["path"] == "tool"
-    templates = plan_messages(None, _texts())
-    assert len(chain) == len(templates) + 1
-    # 固定消息：content 是原文；工具返回另带 rendered（实际发出去的 JSON 包装），供面板预览
-    approval = next(m for m in chain if m["role"] == "tool" and m["stageId"] == "approval")["sections"][0]
-    assert approval["fixed"] is True and approval["content"] == APPROVAL_RESULT_TEXT
-    assert json.loads(approval["rendered"]) == {"approved": True, "content": APPROVAL_RESULT_TEXT}
-    call = next(m for m in chain if m["role"] == "assistant" and m["stageId"] == "approval")["sections"][0]
-    assert call["fixed"] is True and "rendered" not in call
-    action = next(m for m in chain if m["role"] == "user")["sections"][0]
-    assert action["fixed"] is True and action["content"] == SCENE_PLANNER_ACTION
+@pytest.mark.parametrize("entries", [
+    [_slot(s) for s in SLOTS[:3]],                                                  # 缺提交确认
+    [_slot(s) for s in (SLOTS[1], SLOTS[0], *SLOTS[2:])],                           # 顺序错
+    [*(_slot(s) for s in SLOTS[:3]), _slot(SLOTS[3], enabled=False)],               # 停用固定槽位
+    [_slot(SLOTS[0], fragments={"opening": None, "bogus": "x"}), *(_slot(s) for s in SLOTS[1:])],  # 未知片段位
+    [_slot(SLOTS[0], fragments={}), *(_slot(s) for s in SLOTS[1:])],                # 缺片段位
+    [_slot(SLOTS[0]), _slot(SLOTS[1], fragments={"content": None}), *(_slot(s) for s in SLOTS[2:])],  # 必需位停用
+    [*_slots(), {"id": "h", "role": "user", "content": "x", "depth": 1}],          # 没有会话历史
+])
+def test_preset_structure_enforced(entries):
+    _preset(_slots())
+    with pytest.raises(PresetError):
+        _preset(entries)
 
 
 def test_assert_messages_rejects_broken_chain():

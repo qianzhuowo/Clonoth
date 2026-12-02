@@ -1,12 +1,13 @@
-"""绘图管理面板的数据层：settings / 预设 / 角色库 / 提示词模板 / 布局 / 图片，按 workspace_root 读写。
+"""绘图管理面板的数据层：settings / 画风预设 / 角色库 / 工具字段说明 / 图片，按 workspace_root 读写。
 
 规则：
 - 读：私有文件优先，缺失回退 *.example.*（plugins/draw/paths.drawtools_file）。
-- 写：只写私有文件（settings.yaml / character_tags.yaml / prompts/novelai/<name>.md），原子替换；
+- 写：只写私有文件（settings.yaml / character_tags.yaml），原子替换；
   example 模板永不改动。“恢复默认”= 删除私有文件。
 - API key 不回显：settings 视图只给 api_key_configured；保存时 api_key 留空表示不改，
   clear_api_key=true 才清空。
-- 提示词模板里的 content 块（planner.content_template）保存时校验三个占位符齐全。
+- 规划提示词不在这里：它是 config/prompts 的预设 draw.novelai_planner（target draw.planner），
+  在主设置「提示词」页编辑（supervisor/routes/prompts.py）。
 - 场景 Agent 预设（settings.yaml 的 agent 段）只经 get_agent_view / save_agent 读写，key 同样不回显：
   预设的 api_key 留空表示沿用已保存的，clear_api_key=true 才清空。
 """
@@ -23,19 +24,15 @@ from typing import Any, Iterator, Mapping
 import yaml
 
 import clonoth_channels as chn
-from clonoth_fs import atomic_write_text, atomic_write_yaml, remove_file
+from clonoth_fs import atomic_write_yaml
 import clonoth_model_list
-from clonoth_runtime import example_template_path
 
 from . import characters as character_rules
 from . import presets as preset_rules
 from .agent import llm
-from .agent.config import (DEFAULT_PLANNER_CFG, PROMPT_FILES, iter_presets, legacy_override_size, load_draw_settings,
+from .agent.config import (iter_presets, legacy_override_size, load_draw_settings,
                            resolve_api_key, selected_preset)
 from .paths import DRAWTOOLS_REL, drawtools_file
-from .planner.assembly import build_chain_preview
-from .planner.frame import CONTENT_TEMPLATE, missing_content_placeholders
-from .planner.layout import layout_contract, layout_for_storage, normalize_layout
 from .planner.tool import create_submit_scene_plan_tool, default_field_descriptions, list_field_descriptions
 
 logger = logging.getLogger(__name__)
@@ -140,7 +137,7 @@ def get_settings_view(root: Path) -> dict[str, Any]:
 
 
 def update_settings(root: Path, patch: Mapping[str, Any]) -> dict[str, Any]:
-    """按段合并写入私有 settings.yaml；planner.content_template 校验占位符；layout 稀疏存储。"""
+    """按段合并写入私有 settings.yaml。"""
     root = Path(root)
     raw = _read_yaml(root, "settings.yaml")
     clear_key = bool(patch.get("clear_api_key"))
@@ -159,20 +156,10 @@ def update_settings(root: Path, patch: Mapping[str, Any]) -> dict[str, Any]:
             current[key] = value
         if section == "planner":
             current.pop("recent_dialogue_turns", None)  # 已废弃，保存时从文件里去掉
-            if "content_template" in current:
-                template = str(current.get("content_template") or "")
-                if template.strip():
-                    missing = missing_content_placeholders(template)
-                    if missing:
-                        raise AdminError("content 模板缺少必需占位符：" + ", ".join(missing), details={"missing": missing})
-                else:
-                    current.pop("content_template", None)
-            if "layout" in current:
-                current["layout"] = layout_for_storage(current.get("layout"))
             if "field_descriptions" in current:
                 fd = current.get("field_descriptions")
                 current["field_descriptions"] = {str(k): str(v) for k, v in fd.items()} if isinstance(fd, Mapping) else {}
-            current = {k: v for k, v in current.items() if v is not None or k == "layout"}
+            current = {k: v for k, v in current.items() if v is not None}
         raw[section] = current
     if clear_key:
         api = dict(raw.get("api") or {})
@@ -456,72 +443,7 @@ def import_characters(root: Path, body: Mapping[str, Any]) -> dict[str, Any]:
     return {**merged["library"], "summary": merged["summary"], "notes": merged["notes"]}
 
 
-# ---- prompts ----
-
-def _example_text(root: Path, rel: str) -> str:
-    example = example_template_path(_private_path(root, rel))
-    return example.read_text(encoding="utf-8") if example.is_file() else ""
-
-
-def get_prompts(root: Path) -> dict[str, Any]:
-    """{opening|guide|guide_v5|rules: {content, default, is_default}, content: {...同形, default=CONTENT_TEMPLATE},
-    guide_key: 当前默认预设实际用的指南键（guide / guide_v5）}"""
-    from .agent.config import guide_key_for_preset
-
-    root = Path(root)
-    out: dict[str, Any] = {}
-    for key, rel in PROMPT_FILES.items():
-        private = _private_path(root, rel)
-        default = _example_text(root, rel)
-        content = private.read_text(encoding="utf-8") if private.is_file() else default
-        out[key] = {"content": content, "default": default, "is_default": not private.is_file()}
-    settings = load_draw_settings(root)
-    planner = settings.get("planner") or {}
-    custom = str(planner.get("content_template") or "")
-    out["content"] = {"content": custom or CONTENT_TEMPLATE, "default": CONTENT_TEMPLATE, "is_default": not custom.strip()}
-    out["guide_key"] = guide_key_for_preset(selected_preset(settings))
-    return out
-
-
-def save_prompt(root: Path, key: str, content: str) -> dict[str, Any]:
-    root = Path(root)
-    if key == "content":
-        update_settings(root, {"planner": {"content_template": content}})
-        return get_prompts(root)["content"]
-    rel = PROMPT_FILES.get(key)
-    if rel is None:
-        raise AdminError(f"未知模板：{key}", status=404)
-    if not str(content or "").strip():
-        raise AdminError("模板内容不能为空；要恢复默认请用恢复默认")
-    atomic_write_text(_private_path(root, rel), str(content))
-    return get_prompts(root)[key]
-
-
-def reset_prompt(root: Path, key: str) -> dict[str, Any]:
-    root = Path(root)
-    if key == "content":
-        update_settings(root, {"planner": {"content_template": ""}})
-        return get_prompts(root)["content"]
-    rel = PROMPT_FILES.get(key)
-    if rel is None:
-        raise AdminError(f"未知模板：{key}", status=404)
-    remove_file(_private_path(root, rel))
-    return get_prompts(root)[key]
-
-
-# ---- layout / fields / preview ----
-
-def get_layout(root: Path) -> dict[str, Any]:
-    planner = load_draw_settings(Path(root)).get("planner") or {}
-    normalized = normalize_layout(planner.get("layout"))
-    return {"layout": normalized.layout, "notes": list(getattr(normalized, "notes", []) or []),
-            "is_default": layout_for_storage(planner.get("layout")) is None, "contract": layout_contract()}
-
-
-def save_layout(root: Path, layout: Any) -> dict[str, Any]:
-    update_settings(Path(root), {"planner": {"layout": layout}})
-    return get_layout(root)
-
+# ---- tool fields ----
 
 def get_field_descriptions(root: Path) -> dict[str, Any]:
     from .agent.config import load_planner_config
@@ -532,26 +454,6 @@ def get_field_descriptions(root: Path) -> dict[str, Any]:
     defaults = default_field_descriptions(profile)
     tool = create_submit_scene_plan_tool(profile=profile, descriptions=overrides or None)
     return {"fields": list_field_descriptions(tool), "defaults": defaults, "overrides": dict(overrides)}
-
-
-def preview(root: Path, *, layout: Any = None, texts_override: Mapping[str, str] | None = None) -> dict[str, Any]:
-    """面板预览：chain 是按消息/块的展示结构；segments 是同一份规划请求（原生协议）按来源切的段。"""
-    from engine.prompt_segments import flatten, summarize
-
-    from .agent.config import load_planner_config
-    from .agent.texts import builtin_texts, submit_tool
-    from .planner.assembly import build_planner_messages
-
-    cfg = load_planner_config(Path(root))
-    texts = builtin_texts(cfg, character_info="", draw_request="{{drawRequest}}", drafts=texts_override)
-    tool = submit_tool(cfg)
-    chosen = layout if layout is not None else cfg.planner.get("layout")
-    segments = flatten(build_planner_messages(chosen, texts))
-    return {
-        "chain": build_chain_preview(chosen, texts, tool=tool, field_descriptions=list_field_descriptions(tool)),
-        "segments": [seg.to_dict() for seg in segments],
-        "segment_summary": summarize(segments),
-    }
 
 
 # ---- images ----

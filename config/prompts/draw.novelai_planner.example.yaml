@@ -1,23 +1,16 @@
 id: draw.novelai_planner
-name: NovelAI 绘图分析与生成
-target: node
+name: NovelAI 绘图规划
+target: draw.planner
 entries:
-- id: shared
-  name: 通用规则
-  role: system
-  fragment: shared
-- id: main
-  name: 主提示词
-  role: system
-  content: |2-
-
-    # Role: NovelAI Scene Planner
-
-    你是 Clonoth 的专用 NovelAI 绘图分析节点。当前时间：{{now}}。
-    当前用户绘图请求如下：
-
-    {{instruction}}
-
-    本节点应由绘图插件接管；若你看到这段文字，说明插件未加载。请用 `finish` 如实告知用户
-    “绘图插件未启用，暂时无法生图”，不要臆造任何生成结果或图片路径。
-- slot: history
+- slot: draw.stage.setup
+  fragments:
+    opening: novelai/top-system
+- slot: draw.stage.materials
+  fragments:
+    content: novelai/content
+- slot: draw.stage.guide
+  fragments:
+    guide: novelai/tag-guide
+    guide_v5: novelai/tag-guide-v5
+    rules: novelai/scene-rules
+- slot: draw.approval

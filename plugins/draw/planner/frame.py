@@ -11,17 +11,9 @@ from typing import Any, Mapping, Sequence
 
 from .profile import PlannerProfile, normalize_profile
 
-# 模板占位符：保存校验时要求 content 模板含这两项。
+# 内容模板片段（默认 config/prompts/fragments/novelai/content.example.md）必须含的两个占位符；
+# 保存预设 / 片段时由 engine/prompt_presets.missing_placeholders 按 planner/preset.py 的声明检查。
 CONTENT_PLACEHOLDERS: tuple[str, ...] = ("{{characterInfo}}", "{{drawRequest}}")
-
-CONTENT_TEMPLATE = (
-    "<content>\n"
-    "{{characterInfo}}\n"
-    "---\n"
-    "【绘图请求】\n"
-    "{{drawRequest}}\n"
-    "</content>"
-)
 
 
 def build_frame_text(profile: PlannerProfile | Mapping[str, Any] | None) -> str:
@@ -105,16 +97,12 @@ def build_character_info(present_characters: Sequence[Mapping[str, Any]] | None)
     return f"【已录入角色】\n{legend}" + "\n".join(lines)
 
 
-def build_content_block(template: str | None, *, character_info: str, draw_request: str) -> str:
+def build_content_block(template: str, *, character_info: str, draw_request: str) -> str:
     """字面替换占位符（不做二次展开，正文里的 {{…}} 不会被再次替换）。"""
-    text = template if isinstance(template, str) and template.strip() else CONTENT_TEMPLATE
+    text = str(template or "")
     text = text.replace("{{characterInfo}}", character_info or "【已录入角色】: 无")
     text = text.replace("{{drawRequest}}", str(draw_request or "").strip() or "（无）")
     return text
-
-
-def missing_content_placeholders(template: str) -> list[str]:
-    return [p for p in CONTENT_PLACEHOLDERS if p not in str(template or "")]
 
 
 def build_limits_line(max_images: Any, max_characters_per_image: Any, max_plan_images: Any) -> str:

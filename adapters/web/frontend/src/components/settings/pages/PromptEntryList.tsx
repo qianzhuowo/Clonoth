@@ -1,16 +1,17 @@
 // 提示词页右栏的条目列表：拖拽 / ▲▼ 排序、启停、展开编辑（名称、id、role、内容或引用片段）、
-// 片段就地编辑、槽位说明、depth/scope 高级字段。条目的规则判断都在 promptPresetDraft.ts。
+// 片段就地编辑（保存 / 恢复默认 / 删除）、槽位说明与槽位片段位、depth/scope 高级字段。
+// 条目的规则判断都在 promptPresetDraft.ts（按预设 target 的词表）。
 import { useEffect, useRef, useState } from 'react';
 
 import {
-  PromptApiError, getFragment, saveFragment,
-  type PresetEntryData, type PromptFragmentRow, type PromptRole, type PromptTargetSpec,
+  PromptApiError, deleteFragment, getFragment, saveFragment,
+  type PresetEntryData, type PromptFragmentRow, type PromptRole, type PromptTargetSpec, type TargetSlotPart,
 } from '../../../api/supervisor/prompts';
 import { useUnsavedChanges } from '../../../hooks/useUnsavedChanges';
 import { errorText, notify } from '../../../store/toastStore';
 import { Button, Icon } from '../../common';
 import {
-  SECTION_PREFIX, SLOT_HISTORY, canMove, canToggle, isSlot, moveEntry, sectionOf, toggleEntry, type DraftEntry,
+  SLOT_HISTORY, canDelete, canMove, canToggle, isSlot, moveEntry, sectionOf, slotSpecOf, toggleEntry, type DraftEntry,
 } from './promptPresetDraft';
 import { FieldLabel, SelectInput, TextInput } from './settingsPagePrimitives';
 
@@ -19,16 +20,20 @@ const TEXTAREA_CLASS = 'w-full resize-y border border-[var(--duties-border)] bg-
 const BADGE_CLASS = 'border border-[var(--duties-border)] px-1.5 py-0.5 font-mono text-[0.6rem] text-[var(--duties-secondary)]';
 const ICON_BUTTON_CLASS = 'inline-flex h-8 w-8 items-center justify-center border border-[var(--duties-border)] text-[var(--duties-secondary)] hover:border-[var(--duties-text)] hover:text-[var(--duties-text)] disabled:cursor-not-allowed disabled:opacity-40';
 
-function slotTitle(entry: PresetEntryData): string {
+function slotTitle(entry: PresetEntryData, target: PromptTargetSpec | undefined): string {
   if (entry.slot === SLOT_HISTORY) return '会话历史';
   const section = sectionOf(entry);
-  return section ? `静态 section：${section}` : `槽位 ${entry.slot}`;
+  if (section) return `静态 section：${section}`;
+  const spec = slotSpecOf(entry, target);
+  return spec ? spec.label : `槽位 ${entry.slot}`;
 }
 
 function slotNote(entry: PresetEntryData, target: PromptTargetSpec | undefined): string {
-  const spec = target?.slots.find((slot) => (entry.slot === SLOT_HISTORY ? slot.slot === SLOT_HISTORY : slot.slot.startsWith(SECTION_PREFIX)));
+  const spec = slotSpecOf(entry, target);
   if (entry.slot === SLOT_HISTORY) return `${spec?.label || '会话历史'}：必须且只能出现一次，不能停用；本轮输入与 dynamic 条目固定紧跟其后。`;
-  return `${spec?.label || '静态 section'}：由插件/引擎在这里渲染内容（为空时不出现），只能放在会话历史之前，不能停用。`;
+  if (sectionOf(entry)) return `${spec?.label || '静态 section'}：由插件/引擎在这里渲染内容（为空时不出现），只能放在会话历史之前，不能停用。`;
+  const fixed = [spec?.required ? '必须出现' : '', spec?.can_disable ? '' : '不能停用', target?.ordered_slots ? '与其它槽位的先后顺序固定' : ''].filter(Boolean).join('、');
+  return `${spec?.note || ''}${fixed ? `（${fixed}）` : ''}`;
 }
 
 interface EntryListProps {
@@ -61,7 +66,7 @@ export const PromptEntryList = ({ entries, onChange, readOnly, target, fragments
     return next;
   });
   const patch = (key: string, data: PresetEntryData) => onChange(entries.map((entry) => (entry.key === key ? { ...entry, data } : entry)));
-  const move = (from: number, to: number) => onChange(moveEntry(entries, from, to));
+  const move = (from: number, to: number) => onChange(moveEntry(entries, from, to, target));
   const remove = (key: string) => onChange(entries.filter((entry) => entry.key !== key));
 
   return (
@@ -72,7 +77,8 @@ export const PromptEntryList = ({ entries, onChange, readOnly, target, fragments
         const open = expanded.has(entry.key);
         const enabled = data.enabled !== false;
         const entryIssues = issues[entry.key] || [];
-        const meta = slot ? '槽位'
+        const parts = slot ? slotSpecOf(data, target)?.parts || [] : [];
+        const meta = slot ? `槽位${parts.length ? ` · ${parts.map((part) => `${part.label} ${data.fragments?.[part.key] ?? '（停用）'}`).join(' · ')}` : ''}`
           : `${data.role || 'system'} · ${data.id || '（无 id）'}${data.fragment !== undefined ? ` · 片段 ${data.fragment || '（未选）'}` : ''}${data.scope === 'dynamic' ? ' · dynamic' : ''}${data.depth !== undefined ? ` · depth ${data.depth}` : ''}`;
         return (
           <li
@@ -93,30 +99,30 @@ export const PromptEntryList = ({ entries, onChange, readOnly, target, fragments
                 title={readOnly ? '' : '拖动排序'}
               >⋮⋮</span>
               <input
-                aria-label={`启用 ${slot ? slotTitle(data) : data.name || data.id}`}
+                aria-label={`启用 ${slot ? slotTitle(data, target) : data.name || data.id}`}
                 checked={enabled}
                 className="h-4 w-4 accent-[var(--duties-text)]"
-                disabled={readOnly || !canToggle(data)}
-                onChange={() => onChange(toggleEntry(entries, entry.key))}
-                title={canToggle(data) ? '启用 / 停用' : '槽位不能停用'}
+                disabled={readOnly || !canToggle(data, target)}
+                onChange={() => onChange(toggleEntry(entries, entry.key, target))}
+                title={canToggle(data, target) ? '启用 / 停用' : '这个槽位不能停用'}
                 type="checkbox"
               />
               <button className="min-w-0 flex-1 text-left" onClick={() => toggleExpanded(entry.key)} type="button">
                 <span className="flex flex-wrap items-center gap-2">
                   {slot && <Icon className="text-[var(--duties-tertiary)]" name="bookmark" size={14} />}
-                  <span className="font-mono text-xs font-semibold text-[var(--duties-text)]">{slot ? slotTitle(data) : data.name || data.id || '未命名条目'}</span>
+                  <span className="font-mono text-xs font-semibold text-[var(--duties-text)]">{slot ? slotTitle(data, target) : data.name || data.id || '未命名条目'}</span>
                   {!slot && data.fragment !== undefined && <span className={BADGE_CLASS}>片段</span>}
                   {entryIssues.length > 0 && <Icon className="text-[var(--duties-danger)]" name="error" size={14} />}
                 </span>
                 <span className="mt-0.5 block truncate font-mono text-[0.65rem] text-[var(--duties-tertiary)]">{meta}</span>
               </button>
               <div className="flex items-center gap-1">
-                <button aria-label="上移" className={ICON_BUTTON_CLASS} disabled={readOnly || !canMove(entries, index, index - 1)} onClick={() => move(index, index - 1)} type="button">▲</button>
-                <button aria-label="下移" className={ICON_BUTTON_CLASS} disabled={readOnly || !canMove(entries, index, index + 1)} onClick={() => move(index, index + 1)} type="button">▼</button>
+                <button aria-label="上移" className={ICON_BUTTON_CLASS} disabled={readOnly || !canMove(entries, index, index - 1, target)} onClick={() => move(index, index - 1)} type="button">▲</button>
+                <button aria-label="下移" className={ICON_BUTTON_CLASS} disabled={readOnly || !canMove(entries, index, index + 1, target)} onClick={() => move(index, index + 1)} type="button">▼</button>
                 <button aria-label={open ? '收起' : '展开编辑'} className={ICON_BUTTON_CLASS} onClick={() => toggleExpanded(entry.key)} type="button">
-                  <Icon name={slot ? 'info' : 'edit'} size={15} />
+                  <Icon name={slot && !parts.length ? 'info' : 'edit'} size={15} />
                 </button>
-                {!slot && !readOnly && (
+                {canDelete(data, target) && !readOnly && (
                   <button aria-label="删除条目" className={`${ICON_BUTTON_CLASS} hover:text-[var(--duties-danger)]`} onClick={() => remove(entry.key)} type="button">
                     <Icon name="delete" size={15} />
                   </button>
@@ -127,7 +133,23 @@ export const PromptEntryList = ({ entries, onChange, readOnly, target, fragments
               <ul className="px-3 pb-2 text-xs leading-5 text-[var(--duties-danger)]">{entryIssues.map((text) => <li key={text}>{text}</li>)}</ul>
             )}
             {open && (slot
-              ? <p className="border-t border-[var(--duties-border)] p-3 text-xs leading-5 text-[var(--duties-secondary)]">{slotNote(data, target)}</p>
+              ? (
+                <div className="space-y-3 border-t border-[var(--duties-border)] p-3">
+                  <p className="text-xs leading-5 text-[var(--duties-secondary)]">{slotNote(data, target)}</p>
+                  {parts.map((part) => (
+                    <SlotPartEditor
+                      fragments={fragments}
+                      key={part.key}
+                      onChange={(value) => patch(entry.key, { ...data, fragments: { ...(data.fragments || {}), [part.key]: value } })}
+                      onFragmentDraft={onFragmentDraft}
+                      onFragmentSaved={onFragmentSaved}
+                      part={part}
+                      readOnly={readOnly}
+                      value={data.fragments?.[part.key]}
+                    />
+                  ))}
+                </div>
+              )
               : (
                 <EntryEditor
                   data={data}
@@ -144,6 +166,49 @@ export const PromptEntryList = ({ entries, onChange, readOnly, target, fragments
         );
       })}
     </ol>
+  );
+};
+
+interface SlotPartProps {
+  part: TargetSlotPart;
+  value: string | null | undefined;
+  onChange: (value: string | null) => void;
+  readOnly: boolean;
+  fragments: PromptFragmentRow[];
+  onFragmentDraft: (name: string, content: string | undefined) => void;
+  onFragmentSaved: () => void;
+}
+
+/** 槽位的一个片段位：选/填片段名，可选位可停用（写 null），就地编辑引用的片段。 */
+const SlotPartEditor = ({ part, value, onChange, readOnly, fragments, onFragmentDraft, onFragmentSaved }: SlotPartProps) => {
+  const name = typeof value === 'string' ? value : '';
+  const disabled = value === null;
+  const known = fragments.some((row) => row.name === name);
+  return (
+    <div className="space-y-2 border border-[var(--duties-border)] p-2">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-xs font-semibold text-[var(--duties-text)]">{part.label}</span>
+        {part.optional && (
+          <label className="flex items-center gap-1 text-xs text-[var(--duties-secondary)]">
+            <input checked={!disabled} className="accent-[var(--duties-text)]" disabled={readOnly} onChange={(e) => onChange(e.target.checked ? part.default : null)} type="checkbox" />
+            启用
+          </label>
+        )}
+        {part.placeholders?.length ? <span className="font-mono text-[0.65rem] text-[var(--duties-tertiary)]">必须包含 {part.placeholders.join('、')}</span> : null}
+      </div>
+      {!disabled && (
+        <>
+          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+            <SelectInput aria-label={`${part.label} 引用的片段`} disabled={readOnly} onChange={(e) => onChange(e.target.value)} value={known ? name : ''}>
+              {!known && <option value="">{name ? `${name}（新片段）` : '请选择片段'}</option>}
+              {fragments.map((row) => <option key={row.name} value={row.name}>{row.name}{row.source === 'missing' ? '（缺失）' : ''}</option>)}
+            </SelectInput>
+            <TextInput aria-label={`${part.label} 片段名`} disabled={readOnly} onChange={(e) => onChange(e.target.value.trim())} value={name} />
+          </div>
+          {name && <FragmentEditor name={name} onDraft={onFragmentDraft} onSaved={onFragmentSaved} />}
+        </>
+      )}
+    </div>
   );
 };
 
@@ -249,6 +314,7 @@ const FragmentEditor = ({ name, onDraft, onSaved }: { name: string; onDraft: (na
   const [saved, setSaved] = useState('');
   const [revision, setRevision] = useState('');
   const [meta, setMeta] = useState('');
+  const [files, setFiles] = useState({ hasPrivate: false, hasTemplate: false, users: 0 });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState('');
@@ -261,10 +327,12 @@ const FragmentEditor = ({ name, onDraft, onSaved }: { name: string; onDraft: (na
     try {
       const row = await getFragment(name);
       setContent(row.content || ''); setSaved(row.content || ''); setRevision(row.revision);
+      setFiles({ hasPrivate: row.has_private, hasTemplate: row.has_template, users: row.referenced_by.length });
       setMeta(`${row.source === 'private' ? '私有' : row.source === 'template' ? '模板' : row.source}${row.referenced_by.length ? ` · 被 ${row.referenced_by.join('、')} 引用` : ''}`);
     } catch (err) {
       if (err instanceof PromptApiError && err.status === 404) {
         setContent(''); setSaved(''); setRevision(''); setMeta('新片段：保存后创建私有文件');
+        setFiles({ hasPrivate: false, hasTemplate: false, users: 0 });
       } else setError(errorText(err, '加载片段失败'));
     } finally {
       setLoading(false);
@@ -290,11 +358,32 @@ const FragmentEditor = ({ name, onDraft, onSaved }: { name: string; onDraft: (na
     }
   };
 
+  // 有模板：删私有文件 = 恢复默认；没有模板：只有没被任何预设引用时才能删（后端同样拒绝）。
+  const removable = files.hasPrivate && (files.hasTemplate || files.users === 0);
+  const remove = async () => {
+    const restore = files.hasTemplate;
+    if (dirty && !window.confirm('片段有未保存的修改，继续会丢弃它们。')) return;
+    if (!window.confirm(restore ? `恢复片段 ${name} 的默认内容？将删除私有文件 ${name}.md，回到模板。` : `删除片段 ${name}？将删除文件 ${name}.md。`)) return;
+    setError('');
+    try {
+      await deleteFragment(name, revision);
+      notify.success(restore ? `片段 ${name} 已恢复默认` : `片段 ${name} 已删除`);
+      onSaved();
+      await load();
+    } catch (err) {
+      if (err instanceof PromptApiError && err.status === 409) { notify.error(`片段 ${name} 已被其他地方修改，已重新加载`); await load(); }
+      else setError(errorText(err, '操作失败'));
+    }
+  };
+
   return (
     <div className="space-y-2 border border-dashed border-[var(--duties-border)] p-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-mono text-[0.65rem] text-[var(--duties-tertiary)]">片段 {name}.md{meta ? ` · ${meta}` : ''}{dirty ? ' · 未保存' : ''}</span>
-        <Button className="h-8" disabled={!dirty || saving} onClick={() => void save()}>{saving ? '保存中…' : '保存片段'}</Button>
+        <span className="flex gap-1">
+          {removable && <Button className="h-8" disabled={saving} onClick={() => void remove()} variant="danger">{files.hasTemplate ? '恢复默认' : '删除片段'}</Button>}
+          <Button className="h-8" disabled={!dirty || saving} onClick={() => void save()}>{saving ? '保存中…' : '保存片段'}</Button>
+        </span>
       </div>
       {conflict !== '' && <ConflictNotice onOverwrite={() => void save(conflict)} onReload={() => void load()} subject={`片段 ${name}`} />}
       {error && <p className="text-xs text-[var(--duties-danger)]">{error}</p>}

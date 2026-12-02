@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from .node import Node
-from .prompt_presets import SLOT_HISTORY, Preset, PresetEntry, load_preset, read_fragment
+from .prompt_presets import SLOT_HISTORY, TARGET_NODE, Preset, PresetEntry, PresetError, load_preset, read_fragment
 from .prompt_segments import SegmentedText
 
 logger = logging.getLogger(__name__)
@@ -92,9 +92,11 @@ def assemble_prompt(
     预设或片段缺失、校验失败时抛 PresetError。
     """
     preset = preset or load_preset(workspace_root, node_preset_id(node))
+    if preset.target != TARGET_NODE:
+        raise PresetError(f"预设 {preset.id} 的 target 是 {preset.target}，由注册它的插件拼装，不是引擎节点预设")
     merged = _build_variables(workspace_root, node, variables)
     out: list[dict[str, Any]] = []
-    for item in merge_entry_texts(_entry_texts(workspace_root, preset, fragments), merge=preset.merge_adjacent_roles):
+    for item in merge_entry_texts(entry_texts(workspace_root, preset, fragments), merge=preset.merge_adjacent_roles):
         if isinstance(item, PresetEntry):
             out.append({"slot": item.slot})
             continue
@@ -122,8 +124,17 @@ class EntryText:
     depth: int | None = None
 
 
-def _entry_texts(root: Path, preset: Preset, fragments: dict[str, str] | None) -> list[PresetEntry | tuple[PresetEntry, SegmentedText]]:
-    """预设条目 → 槽位或 (条目, 原文分片)；停用与空白条目略去。文本保持文件原样（不去空白）。"""
+def fragment_text(root: Path, preset: Preset, name: str, fragments: dict[str, str] | None) -> tuple[str, dict[str, Any]]:
+    """一个片段的原文与段 ref：草稿（预览/自检传入）优先，否则读文件（私有优先、模板兜底）。"""
+    if fragments is not None and name in fragments:
+        return fragments[name], {"preset": preset.id, "fragment": name, "draft": True}
+    res, text = read_fragment(root, name)
+    return text, {"preset": preset.id, "fragment": name, "file": str(res.path), "private": not res.from_template}
+
+
+def entry_texts(root: Path, preset: Preset, fragments: dict[str, str] | None) -> list[PresetEntry | tuple[PresetEntry, SegmentedText]]:
+    """预设条目 → 槽位或 (条目, 原文分片)；停用与空白条目略去。文本保持文件原样（不去空白）。
+    引擎节点与插件 target（如绘图规划）共用，后者自己渲染槽位。"""
     out: list[PresetEntry | tuple[PresetEntry, SegmentedText]] = []
     for entry in preset.entries:
         if entry.is_slot:
@@ -131,17 +142,13 @@ def _entry_texts(root: Path, preset: Preset, fragments: dict[str, str] | None) -
             continue
         if not entry.enabled:
             continue
-        ref: dict[str, Any] = {"preset": preset.id, "entry_id": entry.id}
         if entry.fragment is not None:
             kind = "fragment"
-            if fragments is not None and entry.fragment in fragments:
-                text = fragments[entry.fragment]
-                ref.update(fragment=entry.fragment, draft=True)
-            else:
-                res, text = read_fragment(root, entry.fragment)
-                ref.update(fragment=entry.fragment, file=str(res.path), private=not res.from_template)
+            text, ref = fragment_text(root, preset, entry.fragment, fragments)
+            ref["entry_id"] = entry.id
         else:
             kind, text = "preset_entry", entry.content or ""
+            ref = {"preset": preset.id, "entry_id": entry.id}
         if not text.strip():
             continue
         raw = SegmentedText()

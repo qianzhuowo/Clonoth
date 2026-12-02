@@ -21,7 +21,6 @@
 })();
 </script>
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="layout-editor.css">
 </head>
 <body>
 <div class="app">
@@ -32,7 +31,7 @@
     <a data-view="params">绘图参数</a>
     <a data-view="chars">角色标签</a>
     <a data-view="images">图片管理</a>
-    <a data-view="prompts">提示词模板</a>
+    <a data-view="fields">工具字段说明</a>
   </nav>
   <main>
     <!-- 快速测试 -->
@@ -274,30 +273,14 @@
       <div class="grid" id="i-grid"></div>
     </section>
 
-    <!-- 提示词模板 -->
-    <section class="view" id="view-prompts">
-      <div class="head"><h2>提示词模板</h2><span class="hint">开场、TAG 指南、场景规则在“请求结构”里对应的行上编辑；内容模板必须含 {{characterInfo}} {{drawRequest}}。</span></div>
-      <div class="tabs" id="pr-tabs">
-        <button data-key="layout" class="active">请求结构</button>
-        <button data-key="content">内容模板</button>
-        <button data-key="fields">工具字段说明</button>
-        <button data-key="preview">链预览</button>
-      </div>
-      <div class="card" id="pr-editor" style="display:none">
-        <textarea class="tall" id="pr-text"></textarea>
-        <div class="actions"><button class="op primary" id="pr-save">保存</button><button class="op" id="pr-reset">恢复默认</button><span class="hint" id="pr-state"></span></div>
-      </div>
-      <div class="card" id="pr-fields" style="display:none">
+    <!-- 工具字段说明 -->
+    <section class="view" id="view-fields">
+      <div class="head"><h2>工具字段说明</h2><span class="hint">submit_scene_plan 各字段给规划模型的说明。</span></div>
+      <div class="card">
+        <div class="hint" style="margin-bottom:10px">规划提示词（开场、内容模板、TAG 指南、场景规则、自定义消息）已并入主设置的提示词预设
+          <b>draw.novelai_planner</b>：<a href="/?view=settings&amp;tab=prompts&amp;preset=draw.novelai_planner" target="_top">打开「设置 · 提示词」</a>。</div>
         <div id="pr-fields-list"></div>
         <div class="actions"><button class="op primary" id="pr-fields-save">保存字段说明</button><button class="op" id="pr-fields-reset">全部恢复默认</button></div>
-      </div>
-      <div class="card" id="pr-layout">
-        <div id="layout-editor-root"></div>
-        <div class="actions"><button class="op primary" id="pr-layout-save">保存结构</button><button class="op" id="pr-layout-discard">放弃未保存的改动</button><span class="hint" id="pr-layout-state"></span></div>
-      </div>
-      <div class="card" id="pr-preview" style="display:none">
-        <div class="actions" style="margin:0 0 8px"><button class="op small" id="pr-preview-reload">刷新预览</button><span class="hint">顺序与实际发送一致；工具定义在最后。</span><span class="hint" id="pr-preview-note" style="color:var(--warn)"></span></div>
-        <div class="chain" id="pr-chain"></div>
       </div>
     </section>
   </main>
@@ -308,7 +291,6 @@
   <aside class="lb-info" id="lb-info"></aside>
   <button class="op small lb-close" id="lb-close" title="关闭（Esc）">×</button>
 </div>
-<script src="layout-editor.js"></script>
 <script src="gallery.js"></script>
 <script src="app.js"></script>
 </body>

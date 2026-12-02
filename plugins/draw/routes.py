@@ -133,51 +133,10 @@ def build_api_router() -> Any:
         except admin.AdminError as error:
             return _fail(error)
 
-    # ---- prompts ----
-    @api.get("/prompts")
-    async def _get_prompts(request: Request) -> JSONResponse:
-        return _ok(admin.get_prompts(_root(request)))
-
-    @api.post("/prompts/{key}")
-    async def _post_prompt(key: str, request: Request) -> JSONResponse:
-        body = await _body(request)
-        try:
-            return _ok(admin.save_prompt(_root(request), key, str(body.get("content") or "")))
-        except admin.AdminError as error:
-            return _fail(error)
-
-    @api.post("/prompts/{key}/reset")
-    async def _reset_prompt(key: str, request: Request) -> JSONResponse:
-        try:
-            return _ok(admin.reset_prompt(_root(request), key))
-        except admin.AdminError as error:
-            return _fail(error)
-
-    # ---- layout / fields / preview ----
-    @api.get("/layout")
-    async def _get_layout(request: Request) -> JSONResponse:
-        return _ok(admin.get_layout(_root(request)))
-
-    @api.post("/layout")
-    async def _post_layout(request: Request) -> JSONResponse:
-        body = await _body(request)
-        try:
-            return _ok(admin.save_layout(_root(request), body.get("layout")))
-        except admin.AdminError as error:
-            return _fail(error)
-
+    # ---- tool fields ----
     @api.get("/fields")
     async def _get_fields(request: Request) -> JSONResponse:
         return _ok(admin.get_field_descriptions(_root(request)))
-
-    @api.post("/preview")
-    async def _preview(request: Request) -> JSONResponse:
-        body = await _body(request)
-        try:
-            result = admin.preview(_root(request), layout=body.get("layout"), texts_override=body.get("texts"))
-        except admin.AdminError as error:
-            return _fail(error)
-        return _ok(result)
 
     # ---- images ----
     @api.get("/images")

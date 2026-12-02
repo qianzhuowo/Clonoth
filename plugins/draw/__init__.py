@@ -4,7 +4,8 @@
   terminal_tool 拦截未满足的 finish；异步工具靠历史占位判定）。
 - gating：未配置生图渠道的工具 / draw.image_gen 委派目标对模型不可见
   （引擎通用 tool_visibility 注册面）。
-- agent.entry：draw.novelai_planner 的独立规划+生图 agent（before_prompt_build 高优先级接管，返回 finish）。
+- agent.entry：draw.novelai_planner 的独立规划+生图 agent（before_prompt_build 高优先级接管，返回 finish）；
+  规划提示词是 config/prompts 的预设（target draw.planner，词表见 planner/preset.py）。
 - image_gen_inject：draw.image_gen 生图渠道可用性说明（before_prompt_build）。
 - character_tool：save_draw_character 内置工具，聊天里由平台管理员把角色录入角色库（工具自身校验管理员身份）。
 - taglint：NovelAI 提示词自动整理（确定性修正 + findings），开关 settings.yaml generation.taglint_enabled（默认关），只在 backends/novelai.compile_task 里调用。
@@ -18,7 +19,7 @@ from typing import Any
 PLUGIN_META = {
     "name": "draw",
     "version": "2.0.0",
-    "description": "绘图：NovelAI 场景规划 agent、finish 前置工具校验、生图渠道门控、角色库/模板注入；管理面板（API/参数/角色/图片/提示词模板）。",
+    "description": "绘图：NovelAI 场景规划 agent（提示词预设 target draw.planner）、finish 前置工具校验、生图渠道门控；管理面板（API/参数/角色/图片/工具字段说明）。",
     "author": "Clonoth",
     "processes": ["engine", "supervisor"],
     "web": {
@@ -52,6 +53,12 @@ def register(ctx: Any) -> None:
         from .image_gen_inject import SECTION_NAME, render_image_tools
 
         sections.register_section(SECTION_NAME, render_image_tools, order=40, scope="static")
+    # 两个进程都注册规划提示词的预设 target：engine 加载预设、supervisor 校验与预览都要它。
+    prompts = get("prompts")
+    if prompts is not None:
+        from .planner.preset import register_target
+
+        register_target(prompts)
     if get("tool_visibility") is None:
         return  # 以下是引擎进程专有的钩子、工具与门控
     from .agent.entry import DrawAgentEntry

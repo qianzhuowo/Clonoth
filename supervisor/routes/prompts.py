@@ -6,7 +6,9 @@
 - 写入只经 clonoth_fs，由 supervisor/config_audit.py 的中间件记审计（本前缀在 AUDITED_PREFIXES 内）。
 - 并发：读接口返回 ``revision``（当前生效内容的指纹，不存在为 ""），写接口带回；与磁盘不一致返回 409。
 - 预览在本进程调用引擎唯一拼装入口 ``assemble_initial_messages(preview=True)``；supervisor 也挂了
-  prompt_sections face（supervisor/state.py），section render 以只读方式运行。
+  prompt_sections face（supervisor/state.py），section render 以只读方式运行。插件 target 的预设
+  （如 draw.planner）调用该 target 注册的 preview（与插件运行时同一个拼装入口）。
+- 插件 target 的片段位可声明必需占位符：保存预设、保存片段时检查（missing_placeholders），缺了返回 422。
 """
 from __future__ import annotations
 
@@ -24,7 +26,7 @@ from engine.prompt import node_preset_id
 from engine.prompt_presets import (
     FRAGMENT_RE,
     PRESET_ID_RE,
-    TARGET_SPECS,
+    TARGET_NODE,
     Preset,
     PresetError,
     SourceInfo,
@@ -34,10 +36,14 @@ from engine.prompt_presets import (
     fragment_source,
     iter_fragment_names,
     iter_preset_ids,
+    iter_target_specs,
     load_preset,
+    missing_placeholders,
+    node_target,
     parse_preset,
     preset_path,
     preset_source,
+    read_fragment,
     resolve_fragment,
     revision_of,
 )
@@ -133,13 +139,25 @@ def _parse_draft(data: dict[str, Any] | None, raw: str | None, pid: str) -> tupl
 
 def _missing_fragments(root: Path, preset: Preset, drafts: dict[str, str] | None = None) -> list[str]:
     missing = []
-    for entry in preset.entries:
-        if entry.fragment and entry.fragment not in (drafts or {}):
+    for name in preset.fragment_names():
+        if name not in (drafts or {}):
             try:
-                resolve_fragment(root, entry.fragment)
+                resolve_fragment(root, name)
             except PresetError:
-                missing.append(entry.fragment)
+                missing.append(name)
     return sorted(set(missing))
+
+
+def _placeholder_problems(root: Path, preset: Preset, drafts: dict[str, str] | None = None) -> list[str]:
+    """片段位声明的必需占位符（插件 target）；不存在的片段由 _missing_fragments 报，这里跳过。"""
+    missing = set(_missing_fragments(root, preset, drafts))
+
+    def read_text(name: str) -> str | None:
+        if drafts and name in drafts:
+            return drafts[name]
+        return None if name in missing else read_fragment(root, name)[1]
+
+    return missing_placeholders(preset, read_text)
 
 
 def _section_warnings(preset: Preset) -> list[str]:
@@ -175,7 +193,7 @@ def _bindings(root: Path) -> list[dict[str, Any]]:
     rows = []
     for nid in _node_ids(root):
         path, declared = _node_file(root, nid)
-        row: dict[str, Any] = {"node_id": nid, "editable": not declared,
+        row: dict[str, Any] = {"node_id": nid, "editable": not declared, "target": node_target(nid),
                                "revision": revision_of(path.read_text(encoding="utf-8") if path.is_file() else None)}
         try:
             node = load_node(root, nid)
@@ -223,8 +241,9 @@ def set_node_preset(
         preset = load_preset(workspace_root, _valid_preset_id(target))
     except PresetError as exc:
         raise _bad(422, str(exc)) from exc
-    if preset.target != "node":
-        raise _bad(422, f"预设 {target} 的 target 是 {preset.target}，不能绑定到引擎节点")
+    want = node_target(node_id)
+    if preset.target != want:
+        raise _bad(422, f"预设 {target} 的 target 是 {preset.target}，节点 {node_id} 需要 target {want} 的预设")
     new_text = _with_preset(text, node_id, target)
     data = yaml.safe_load(new_text)
     if not isinstance(data, dict) or str(data.get("preset") or node_id) != target:
@@ -257,7 +276,9 @@ def list_targets() -> dict[str, Any]:
 
     static = [{"name": s["name"], "order": s["order"]} for s in prompt_section_registry.list_sections("static")]
     dynamic = [{"name": s["name"], "order": s["order"]} for s in prompt_section_registry.list_sections("dynamic")]
-    targets = {name: {**spec, "sections": static, "dynamic_sections": dynamic} for name, spec in TARGET_SPECS.items()}
+    targets = {name: {**spec, "sections": static if name == TARGET_NODE else [],
+                      "dynamic_sections": dynamic if name == TARGET_NODE else []}
+               for name, spec in iter_target_specs().items()}
     return {"targets": targets}
 
 
@@ -285,6 +306,11 @@ def get_fragment(name: str, workspace_root: Path = Depends(get_workspace_root)) 
 def put_fragment(name: str, payload: FragmentWrite, workspace_root: Path = Depends(get_workspace_root)) -> dict[str, Any]:
     src = fragment_source(workspace_root, _valid_fragment_name(name))
     _check_revision(src.revision, payload.revision)
+    problems: list[str] = []
+    for pid in fragment_references(workspace_root).get(name, []):
+        problems += _placeholder_problems(workspace_root, load_preset(workspace_root, pid), {name: payload.content})
+    if problems:
+        raise _bad(422, "；".join(dict.fromkeys(problems)), placeholders=list(dict.fromkeys(problems)))
     target = fragment_path(workspace_root, name)
     atomic_write_text(target, payload.content)
     return {"ok": True, "name": name, "source": "private", "revision": revision_of(payload.content)}
@@ -338,6 +364,30 @@ def _segment_rows(messages: list[dict[str, Any]], segments: list[Any]) -> list[d
     return rows
 
 
+def _node_preview(st: SupervisorState, root: Path, node: Any, draft: Preset, payload: "PreviewRequest",
+                  session_id: str) -> tuple[list[dict[str, Any]], list[Any]]:
+    from engine.conversation_store import ConversationStore
+    from engine.inference.message_assembly import assemble_initial_messages
+    from engine.runner import session_history
+
+    history: list[dict[str, Any]] = []
+    task_context: dict[str, Any] = {}
+    workspace_name, workspace = "", None
+    if session_id:
+        history = session_history(ConversationStore(root / "data" / "conversations").load(session_id))
+        task_context = _latest_task_context(st, session_id, node.id)
+        ws = st.get_session_workspace(session_id) or {}
+        workspace_name = str(ws.get("name") or "").strip()
+        ws_path = Path(str(ws["path"])).resolve() if ws.get("path") else None
+        workspace = ws_path if ws_path is not None and ws_path.is_dir() else None
+    assembly = assemble_initial_messages(
+        workspace_root=root, runtime_cfg=load_runtime_config(root), node=node, instruction=payload.sample_input,
+        history=history, task_context=task_context, session_id=session_id, workspace_name=workspace_name,
+        workspace=workspace, preset=draft, fragments=payload.fragments, preview=True,
+    )
+    return assembly.messages, assembly.segments
+
+
 @router.post("/prompts/preview")
 def preview(
     payload: PreviewRequest,
@@ -345,10 +395,8 @@ def preview(
 ) -> dict[str, Any]:
     """用合成上下文（示例输入或某会话的真实历史，只读）调用唯一拼装入口，返回消息与来源段。"""
     from engine.context_window.meter import message_tokens
-    from engine.conversation_store import ConversationStore, is_dynamic_context
-    from engine.inference.message_assembly import assemble_initial_messages
-    from engine.prompt_segments import message_text, summarize
-    from engine.runner import session_history
+    from engine.conversation_store import is_dynamic_context
+    from engine.prompt_segments import flatten, message_text, summarize
 
     root = Path(st.workspace_root)
     try:
@@ -366,35 +414,29 @@ def preview(
             draft = load_preset(root, pid)
         except PresetError as exc:
             raise _bad(422, str(exc)) from exc
-    if draft.target != "node":
-        raise _bad(422, f"预设 {pid} 的 target 是 {draft.target}，不能用于引擎节点预览")
+    want = node_target(node.id)
+    if draft.target != want:
+        raise _bad(422, f"预设 {pid} 的 target 是 {draft.target}，节点 {node.id} 需要 target {want} 的预设")
     for name in payload.fragments or {}:
         _valid_fragment_name(name)
 
-    history: list[dict[str, Any]] = []
-    task_context: dict[str, Any] = {}
-    workspace_name, workspace = "", None
     session_id = (payload.session_id or "").strip()
-    if session_id:
-        history = session_history(ConversationStore(root / "data" / "conversations").load(session_id))
-        task_context = _latest_task_context(st, session_id, node.id)
-        ws = st.get_session_workspace(session_id) or {}
-        workspace_name = str(ws.get("name") or "").strip()
-        ws_path = Path(str(ws["path"])).resolve() if ws.get("path") else None
-        workspace = ws_path if ws_path is not None and ws_path.is_dir() else None
     try:
-        assembly = assemble_initial_messages(
-            workspace_root=root, runtime_cfg=load_runtime_config(root), node=node, instruction=payload.sample_input,
-            history=history, task_context=task_context, session_id=session_id, workspace_name=workspace_name,
-            workspace=workspace, preset=draft, fragments=payload.fragments, preview=True,
-        )
+        if draft.target == TARGET_NODE:
+            assembled, segments = _node_preview(st, root, node, draft, payload, session_id)
+        else:
+            from engine.faces.prompts import declared_target
+
+            assembled = declared_target(draft.target)["preview"](
+                root, node=node, preset=draft, fragments=payload.fragments, sample_input=payload.sample_input)
+            segments = flatten(assembled)
     except PresetError as exc:
         raise _bad(422, str(exc)) from exc
 
     messages = [
         {"index": i, "role": m.get("role"), "content": message_text(m), "multimodal": isinstance(m.get("content"), list),
          "dynamic": is_dynamic_context(m), "chars": len(message_text(m)), "tokens_est": message_tokens(m)}
-        for i, m in enumerate(assembly.messages)
+        for i, m in enumerate(assembled)
     ]
     return {
         "node_id": node.id,
@@ -402,10 +444,10 @@ def preview(
                    "merge_adjacent_roles": draft.merge_adjacent_roles},
         "session_id": session_id,
         "messages": messages,
-        "segments": _segment_rows(assembly.messages, assembly.segments),
-        "summary": {**summarize(assembly.segments), "messages": len(messages),
+        "segments": _segment_rows(assembled, segments),
+        "summary": {**summarize(segments), "messages": len(messages),
                     "tokens_est": sum(m["tokens_est"] for m in messages)},
-        "warnings": _section_warnings(draft),
+        "warnings": _section_warnings(draft) + _placeholder_problems(root, draft, payload.fragments),
         "tools": {
             "included": False,
             "tool_mode": node.tool_mode,
@@ -433,7 +475,8 @@ def get_preset(preset_id: str, workspace_root: Path = Depends(get_workspace_root
     try:
         preset = load_preset(workspace_root, pid)
         row.update(name=preset.name, target=preset.target, error=None, merge_adjacent_roles=preset.merge_adjacent_roles,
-                   missing_fragments=_missing_fragments(workspace_root, preset), warnings=_section_warnings(preset))
+                   missing_fragments=_missing_fragments(workspace_root, preset),
+                   warnings=_section_warnings(preset) + _placeholder_problems(workspace_root, preset))
     except PresetError as exc:
         row.update(name=pid, target="", error=str(exc), missing_fragments=[], warnings=[])
     return row
@@ -451,6 +494,9 @@ def put_preset(preset_id: str, payload: PresetWrite, workspace_root: Path = Depe
     missing = _missing_fragments(workspace_root, preset)
     if missing:
         raise _bad(422, f"引用的片段不存在：{', '.join(missing)}（先创建片段）", missing_fragments=missing)
+    problems = _placeholder_problems(workspace_root, preset)
+    if problems:
+        raise _bad(422, "；".join(problems), placeholders=problems)
     text = raw if raw is not None else dump_preset({"id": pid, **{k: v for k, v in data.items() if k != "id"}})
     atomic_write_text(preset_path(workspace_root, pid), text)
     return {"ok": True, "id": pid, "source": "private", "revision": revision_of(text),

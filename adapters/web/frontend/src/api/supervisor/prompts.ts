@@ -28,11 +28,13 @@ export interface PromptBinding {
   preset: string;
   explicit: boolean;
   editable: boolean;
+  /** 节点要求的预设 target（引擎节点 node；插件接管的节点是插件 target，如 draw.planner）。 */
+  target: string;
   revision: string;
   error?: string;
 }
 
-/** 文件里的一条条目：文本条目或槽位条目（slot: history / section:<name>）。 */
+/** 文件里的一条条目：文本条目或槽位条目（node：history / section:<name>；插件 target 按其 spec）。 */
 export interface PresetEntryData {
   id?: string;
   name?: string;
@@ -43,6 +45,8 @@ export interface PresetEntryData {
   depth?: number;
   scope?: 'static' | 'dynamic';
   slot?: string;
+  /** 槽位的片段位：part → 片段名；null = 停用这个可选片段位。 */
+  fragments?: Record<string, string | null>;
 }
 
 export interface PresetData {
@@ -77,13 +81,21 @@ export interface PromptFragmentDetail extends PromptFragmentRow {
   content: string | null;
 }
 
-export interface TargetSlotSpec { slot: string; label: string; required?: boolean; max?: number; can_disable?: boolean; before?: string }
+export interface TargetSlotPart { key: string; label: string; default: string; optional: boolean; placeholders?: string[] }
+export interface TargetSlotSpec {
+  slot: string; label: string; required?: boolean; max?: number; can_disable?: boolean; before?: string;
+  note?: string; parts?: TargetSlotPart[];
+}
 export interface TargetImplicitSpec { slot: string; label: string; after?: string; before?: string; note?: string }
 export interface TargetPresetField { key: string; label: string; type: 'bool'; default: boolean; note?: string }
 export interface TargetSection { name: string; order: number }
 
 export interface PromptTargetSpec {
   label: string;
+  /** 插件 target：使用这类预设的节点。 */
+  nodes?: string[];
+  /** 槽位必须按 slots 的顺序出现。 */
+  ordered_slots?: boolean;
   roles: PromptRole[];
   scopes: string[];
   slots: TargetSlotSpec[];
@@ -187,6 +199,10 @@ export const listFragments = () => request<PromptFragmentRow[]>('/prompts/fragme
 export const getFragment = (name: string) => request<PromptFragmentDetail>(`/prompts/fragments/${fragmentPart(name)}`);
 export const saveFragment = (name: string, revision: string, content: string) =>
   request<{ ok: boolean; name: string; revision: string }>(`/prompts/fragments/${fragmentPart(name)}`, json('PUT', { revision, content }));
+
+/** 删私有片段：有模板即恢复默认；没有模板时只能删未被引用的片段。 */
+export const deleteFragment = (name: string, revision: string) =>
+  request<{ ok: boolean; name: string; source: PromptSourceKind; revision: string }>(`/prompts/fragments/${fragmentPart(name)}?revision=${part(revision)}`, { method: 'DELETE' });
 
 export const setNodePreset = (nodeId: string, revision: string, preset: string) =>
   request<{ ok: boolean; node_id: string; preset: string; revision: string }>(`/nodes/${part(nodeId)}/preset`, json('PUT', { revision, preset }));

@@ -104,10 +104,6 @@ character_tags:
   auto_search_unknown: true
 llm:
   use_stream: false
-prompts:
-  top_system_path: tools/drawtools/prompts/novelai/top-system.md
-  tag_guide_path: tools/drawtools/prompts/novelai/tag-guide.md
-  scene_rules_path: tools/drawtools/prompts/novelai/scene-rules.md
 # 场景 Agent（规划模型）的预设：由面板“场景 Agent”页写入私有 settings.yaml，每套预设引用一个渠道方案（channel）。
 # 只管 draw.novelai_planner；draw.image_gen 用节点自身的渠道（主设置 → 节点模型）。
 # 当前预设没选渠道方案时不接管，规划用节点自身的渠道。
@@ -130,7 +126,6 @@ planner:
   # 画幅现在跟着绘图参数预设走（预设的 override_size + params.width / height，在面板“绘图参数”页设置）。
   # 这一项只给还没写 override_size 的旧预设用：填了固定尺寸（如 1024x1024）就沿用它，auto 即按构图方向。
   override_size: auto
-  # 请求结构布局（面板“提示词模板→请求结构”编辑器写入；null 表示用内置默认顺序）
-  layout: null
-  # submit_scene_plan 字段说明覆盖（面板写入；缺省用内置说明）
+  # submit_scene_plan 字段说明覆盖（面板“工具字段说明”写入；缺省用内置说明）。
+  # 规划提示词不在这里：见 config/prompts/draw.novelai_planner(.example).yaml（主设置 → 提示词）
   field_descriptions: {}

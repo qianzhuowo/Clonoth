@@ -67,6 +67,7 @@ class Plan:
     notes: list[str] = field(default_factory=list)
     escapes: list[str] = field(default_factory=list)
     checked: list[str] = field(default_factory=list)
+    remove_dirs: list[Path] = field(default_factory=list)      # 删除文件后若为空则删掉的目录
 
 
 def _rel(path: Path) -> str:
@@ -418,6 +419,200 @@ def _has_escape(text: str, _unused: Any) -> bool:
         return False
 
 
+# ---------------------------------------------------------------- 绘图规划（target draw.planner）
+
+DRAW_PRESET_ID = "draw.novelai_planner"
+DRAW_TARGET = "draw.planner"
+DRAW_OLD_DIR = ("tools", "drawtools", "prompts", "novelai")
+DRAW_FRAGMENTS = ("top-system", "tag-guide", "tag-guide-v5", "scene-rules")
+DRAW_LEGACY_BUILTINS = {"opening", "frame", "tools", "content", "guide", "rules", "limits"}
+DRAW_LEGACY_CONTENT = "<content>\n{{characterInfo}}\n---\n【绘图请求】\n{{drawRequest}}\n</content>"
+DRAW_LEGACY_SEPARATOR = "\n\n"
+DRAW_PLACEHOLDERS = ("{{characterInfo}}", "{{drawRequest}}")
+
+
+def legacy_draw_messages(cfg: Any, texts: dict[str, str], present: list[dict[str, Any]], draw_request: str,
+                         tool_text: str | None) -> list[dict[str, Any]]:
+    """冻结的旧规划拼装（默认布局，无自定义消息）：texts 是片段名（不含 novelai/）→ 旧代码读到的原文。
+
+    旧代码：system = 开场 + 材料说明 + 工具说明（各自去首尾空白、以空行连接，原生协议时没有工具说明）；
+    之后 REQUIRED ACTION、materials / guide / approval 三段预建交换；空的开场 / 指南 / 规则略去；
+    TAG 指南按画风预设模型选 tag-guide / tag-guide-v5；内容模板为空时用内置模板。
+    材料说明、数量约束、角色清单、交换文案由未改动的 frame / handoff 函数生成。"""
+    from plugins.draw.agent.config import guide_key_for_preset
+    from plugins.draw.agent.texts import planner_limits
+    from plugins.draw.planner.frame import (build_character_info, build_content_block, build_frame_text,
+                                            build_guide_section, build_limits_line, build_rules_section)
+    from plugins.draw.planner.handoff import SCENE_PLANNER_ACTION, build_exchange, render_message
+
+    sep = DRAW_LEGACY_SEPARATOR
+    guide_name = "tag-guide-v5" if guide_key_for_preset(cfg.preset) == "guide_v5" else "tag-guide"
+    system = [t for t in (texts["top-system"].strip(), build_frame_text(cfg.profile).strip()) if t]
+    if tool_text:
+        system.append(tool_text)
+    template = texts["content"] if texts["content"].strip() else DRAW_LEGACY_CONTENT
+    content = build_content_block(template, character_info=build_character_info(present), draw_request=draw_request).strip()
+    limits = planner_limits(cfg)
+    guide_doc = sep.join(t for t in (
+        build_guide_section(texts[guide_name], cfg.profile).strip(), build_rules_section(texts["scene-rules"]).strip(),
+        build_limits_line(limits["max_images"], limits["max_characters_per_image"], limits["max_plan_images"]).strip(),
+    ) if t)
+    messages = [{"role": "system", "content": sep.join(system)}, {"role": "user", "content": SCENE_PLANNER_ACTION}]
+    for kind, doc in (("materials", content), ("guide", guide_doc), ("approval", "")):
+        messages += [render_message(item, item["template"]) for item in build_exchange(kind, doc)]
+    return messages
+
+
+def _draw_settings(plan: Plan, path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    if not path.is_file():
+        return {}, {}
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if not isinstance(data, dict):
+        plan.errors.append(f"{_rel(path)}：不是 YAML 映射")
+        return {}, {}
+    planner = data.get("planner") if isinstance(data.get("planner"), dict) else {}
+    return data, planner
+
+
+def _move_draw_file(plan: Plan, src: Path, target: Path) -> str:
+    body = src.read_text(encoding="utf-8")
+    if target.is_file():
+        if target.read_text(encoding="utf-8") != body:
+            plan.errors.append(f"{_rel(src)} → {_rel(target)}：目标已存在且内容不同，不覆盖")
+        else:
+            plan.notes.append(f"{_rel(target)} 已存在且与 {_rel(src)} 相同，只删除原文件")
+    else:
+        plan.writes[target] = body
+        plan.notes.append(f"{_rel(src)} → {_rel(target)}（原文逐字复制）")
+    plan.removes.append(src)
+    return body
+
+
+def plan_draw(plan: Plan, root: Path) -> None:
+    """tools/drawtools/prompts/novelai/*.md 与 settings.yaml 的 planner.content_template / planner.layout
+    → 预设 draw.novelai_planner 引用的片段 config/prompts/fragments/novelai/*，并自检规划请求逐条一致。"""
+    if not (root / "tools" / "drawtools").is_dir():
+        return  # 没有绘图工具数据
+    from engine.faces.prompts import PluginPromptsFace, declared_target
+    from plugins.draw.planner.preset import register_target
+
+    if declared_target(DRAW_TARGET) is None:
+        register_target(PluginPromptsFace())
+    start = (len(plan.writes), len(plan.removes), len(plan.errors))
+    old_dir = root.joinpath(*DRAW_OLD_DIR)
+    frag_dir = root / "config" / "prompts" / "fragments" / "novelai"
+    legacy: dict[str, str] = {}     # 迁移前系统读到的原文（片段短名 → 原文）
+    migrated: dict[str, str] = {}   # 迁移后读到的原文（片段全名 → 原文），供自检当草稿传入
+    for name in DRAW_FRAGMENTS:
+        old_private, old_template = old_dir / f"{name}.md", old_dir / f"{name}.example.md"
+        target, template = frag_dir / f"{name}.md", frag_dir / f"{name}.example.md"
+        if not template.is_file():
+            plan.errors.append(f"缺少片段模板 {_rel(template)}（先 git pull 到含本脚本的提交）")
+            continue
+        if old_template.is_file():
+            # 旧模板应已随 git pull 删除；残留的未跟踪副本与新模板相同才删
+            if old_template.read_text(encoding="utf-8") != template.read_text(encoding="utf-8"):
+                plan.errors.append(f"{_rel(old_template)} 与 {_rel(template)} 不同，需手工处理")
+            else:
+                plan.removes.append(old_template)
+        if old_private.is_file():
+            body = _move_draw_file(plan, old_private, target)
+        else:
+            body = (target if target.is_file() else template).read_text(encoding="utf-8")
+        legacy[name] = migrated[f"novelai/{name}"] = body
+
+    settings_path = root / "tools" / "drawtools" / "settings.yaml"
+    settings, planner = _draw_settings(plan, settings_path)
+    content_target, content_template = frag_dir / "content.md", frag_dir / "content.example.md"
+    old_content = planner.get("content_template")
+    if not content_template.is_file():
+        plan.errors.append(f"缺少片段模板 {_rel(content_template)}")
+    elif isinstance(old_content, str) and old_content.strip():
+        lack = [p for p in DRAW_PLACEHOLDERS if p not in old_content]
+        if lack:
+            plan.errors.append(f"{_rel(settings_path)} planner.content_template 缺少占位符 {lack}，需手工处理")
+        elif content_target.is_file() and content_target.read_text(encoding="utf-8") != old_content:
+            plan.errors.append(f"{_rel(content_target)} 已存在且与 planner.content_template 不同，不覆盖")
+        elif not content_target.is_file():
+            plan.writes[content_target] = old_content
+            plan.notes.append(f"{_rel(settings_path)} planner.content_template → {_rel(content_target)}")
+        legacy["content"] = migrated["novelai/content"] = old_content
+    else:
+        current = (content_target if content_target.is_file() else content_template).read_text(encoding="utf-8")
+        legacy["content"] = current if content_target.is_file() else ""
+        migrated["novelai/content"] = current
+    layout = planner.get("layout")
+    if isinstance(layout, dict):
+        customs = [b for b in layout.get("blocks") or [] if not (isinstance(b, dict) and b.get("id") in DRAW_LEGACY_BUILTINS)]
+        if customs:
+            plan.errors.append(f"{_rel(settings_path)} planner.layout 含 {len(customs)} 条自定义消息：请在迁移后的"
+                               f"「设置 · 提示词」draw.novelai_planner 里重建（自定义消息不再并入阶段消息），"
+                               f"然后删掉 planner.layout 再重跑")
+    elif layout is not None:
+        plan.errors.append(f"{_rel(settings_path)} planner.layout 不是映射，需手工处理")
+    if "layout" in planner or "content_template" in planner:
+        expect = dict(settings)
+        expect["planner"] = {k: v for k, v in planner.items() if k not in ("layout", "content_template")}
+        body = yaml.safe_dump(expect, sort_keys=False, allow_unicode=True)
+        if yaml.safe_load(body) != expect:
+            plan.errors.append(f"{_rel(settings_path)}：去掉 planner.layout / content_template 后 YAML 往返不一致")
+        else:
+            plan.writes[settings_path] = body
+            plan.notes.append(f"{_rel(settings_path)}：删除 planner.layout / planner.content_template（面板不再读）")
+
+    private_preset = root / "config" / "prompts" / f"{DRAW_PRESET_ID}.yaml"
+    if private_preset.is_file():
+        data = yaml.safe_load(private_preset.read_text(encoding="utf-8")) or {}
+        if str((data or {}).get("target") or "node") != DRAW_TARGET:
+            plan.errors.append(f"{_rel(private_preset)} 是 target {data.get('target') or 'node'} 的旧预设，"
+                               f"draw.novelai_planner 需要 target {DRAW_TARGET}：删除它（用模板）或按模板改写后重跑")
+    if (len(plan.writes), len(plan.removes), len(plan.errors)) == start:
+        return
+    if len(plan.errors) == start[2]:
+        _check_draw(plan, root, legacy, migrated)
+    if old_dir.is_dir():
+        plan.remove_dirs += [old_dir, old_dir.parent]
+
+
+def _check_draw(plan: Plan, root: Path, legacy: dict[str, str], migrated: dict[str, str]) -> None:
+    """自检：冻结的旧拼装 vs 新拼装（预设 + 片段，迁移后的原文作草稿传入），
+    原生 / 文本工具协议 × V4.5 / V5 指南 × 无角色 / 有角色，逐条比较 role、content、tool_calls、tool_call_id。"""
+    import dataclasses
+
+    from engine.prompt_presets import PresetError, load_preset
+    from plugins.draw.agent.config import load_planner_config
+    from plugins.draw.agent.protocol import create_tool_protocol
+    from plugins.draw.agent.texts import planner_texts, submit_tool
+    from plugins.draw.planner.assembly import build_planner_messages
+    from plugins.draw.planner.profile import novelai_profile_for_model
+
+    try:
+        preset = load_preset(root, DRAW_PRESET_ID)
+    except PresetError as exc:
+        plan.errors.append(f"绘图规划自检：预设无法加载：{exc}")
+        return
+    cfg0 = load_planner_config(root)
+    sample = cfg0.characters[:2] or [{"name": "示例角色", "type": "girl", "appearance": "1girl, long hair"}]
+    keys = ("role", "content", "tool_calls", "tool_call_id")
+    total = 0
+    for model in ("nai-diffusion-4-5-full", "nai-diffusion-5-full"):
+        params = dict(cfg0.preset.get("params") or {}, model=model)
+        cfg = dataclasses.replace(cfg0, preset={**cfg0.preset, "params": params}, profile=novelai_profile_for_model(model))
+        for mode in ("native", "text"):
+            tool_text = create_tool_protocol(mode).tool_protocol_text([submit_tool(cfg)])
+            for present in ([], sample):
+                request = "画一张" + "和".join(str(c.get("name")) for c in present) + "在海边看日落" if present else "画一张海边日落"
+                old = legacy_draw_messages(cfg, legacy, present, request, tool_text)
+                blocks = planner_texts(cfg, preset, root=root, present=present, draw_request=request, fragments=migrated)
+                new = build_planner_messages(root, preset, blocks, fragments=migrated, tool_protocol_text=tool_text)
+                pick = lambda ms: [{k: m[k] for k in keys if k in m} for m in ms]  # noqa: E731
+                if pick(old) != pick(new):
+                    plan.errors.append(f"绘图规划自检失败：{model} / {mode} / {'有' if present else '无'}角色 与迁移前不一致")
+                    return
+                total += 1
+    plan.checked.append(f"{DRAW_PRESET_ID}：规划请求 {total} 种组合（V4.5/V5 × 原生/文本协议 × 有/无角色）与迁移前逐条一致")
+
+
 def build_plan(root: Path) -> Plan:
     plan = Plan()
     plan_fragments(plan, root)
@@ -426,6 +621,10 @@ def build_plan(root: Path) -> Plan:
             plan_node(plan, root, path, nid, target)
         except Exception as exc:  # 报告而不是中断：一次列出全部问题
             plan.errors.append(f"{_rel(path)}：{type(exc).__name__}: {exc}")
+    try:
+        plan_draw(plan, root)
+    except Exception as exc:  # noqa: BLE001
+        plan.errors.append(f"绘图规划迁移：{type(exc).__name__}: {exc}")
     return plan
 
 
@@ -436,6 +635,9 @@ def apply(plan: Plan) -> None:
             raise RuntimeError(f"写入校验失败：{path}")
     for path in plan.removes:
         remove_file(path)
+    for path in plan.remove_dirs:
+        if path.is_dir() and not any(path.iterdir()):
+            path.rmdir()
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,6 +20,7 @@ import yaml
 
 from engine.context import EngineContext
 from engine.faces.prompt_sections import PromptSectionRegistry
+from engine.faces.prompts import PluginPromptsFace, declared_target
 from engine.faces.tool_visibility import ToolVisibilityRegistry
 from engine.hooks import HookRegistry, hook_registry
 from engine.hooks.loader import load_single_plugin
@@ -82,7 +84,7 @@ class _Provider(BaseProvider):
 
 def _workspace(tmp_path: Path, monkeypatch) -> Path:
     draw = tmp_path / "tools" / "drawtools"
-    (draw / "prompts" / "novelai").mkdir(parents=True)
+    draw.mkdir(parents=True)
     (draw / "settings.yaml").write_text(yaml.safe_dump({
         "api": {"api_key": "k", "timeout_sec": 5},
         "generation": {"retry_wait_sec": 0, "retry_max_attempts": 0, "lock_retry_max_attempts": 0,
@@ -95,8 +97,13 @@ def _workspace(tmp_path: Path, monkeypatch) -> Path:
     (draw / "character_tags.yaml").write_text(yaml.safe_dump({"characters": [
         {"name": "艾丽丝", "aliases": ["小艾"], "type": "girl", "danbooru": "alice", "appearance": "blonde hair"}]},
         allow_unicode=True), encoding="utf-8")
+    frags = tmp_path / "config" / "prompts" / "fragments" / "novelai"
+    frags.mkdir(parents=True)
     for name in ("top-system", "tag-guide", "scene-rules"):
-        (draw / "prompts" / "novelai" / f"{name}.md").write_text(f"TPL-{name}", encoding="utf-8")
+        (frags / f"{name}.md").write_text(f"TPL-{name}", encoding="utf-8")
+    (frags / "content.md").write_text("<content>{{characterInfo}}\n{{drawRequest}}</content>", encoding="utf-8")
+    shutil.copy(REPO_ROOT / "config" / "prompts" / "draw.novelai_planner.example.yaml",
+                tmp_path / "config" / "prompts" / "draw.novelai_planner.yaml")
     (tmp_path / "config" / "nodes").mkdir(parents=True)
     fake = tmp_path / "fake_curl.py"
     fake.write_text(FAKE_CURL, encoding="utf-8")
@@ -126,6 +133,7 @@ def engine_plugin(tmp_path: Path):
     ctx = EngineContext(hooks=hook_registry)
     ctx.contributions.mount("tool_visibility", ToolVisibilityRegistry())
     ctx.contributions.mount("prompt_sections", PromptSectionRegistry())
+    ctx.contributions.mount("prompts", PluginPromptsFace())
     ctx.contributions.mount("tools", registry)
     load_single_plugin(hook_registry, REPO_ROOT / "plugins", "draw", context=ctx, process="engine")
     try:
@@ -145,9 +153,6 @@ def test_engine_node_is_taken_over_by_draw_agent(tmp_path: Path, monkeypatch, en
     rctx = _rctx(root, http)
     provider = _Provider()
     node = Node(id=NODE_ID, type="ai", output_mode="hybrid", tool_access=ToolAccess(mode="allowlist", allow=["search_web"]))
-    (Path(root) / "config" / "prompts").mkdir(parents=True, exist_ok=True)
-    (Path(root) / "config" / "prompts" / f"{node.id}.yaml").write_text(
-        "entries:\n  - {id: main, content: planner}\n  - {slot: history}\n", encoding="utf-8")
 
     action = asyncio.run(run_ai_node(
         rctx=rctx, node=node, provider=provider, registry=engine_plugin,
@@ -170,7 +175,7 @@ def test_engine_node_is_taken_over_by_draw_agent(tmp_path: Path, monkeypatch, en
     assert rctx.total_usage.get("total_tokens") == 7
 
 
-def test_supervisor_process_mounts_panel_and_api(tmp_path: Path, monkeypatch) -> None:
+def test_supervisor_process_mounts_panel_and_api(tmp_path: Path, monkeypatch, request) -> None:
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -181,17 +186,20 @@ def test_supervisor_process_mounts_panel_and_api(tmp_path: Path, monkeypatch) ->
     ctx = EngineContext(hooks=hooks)
     face = PluginRoutesFace()
     ctx.contributions.mount("routes", face)
+    ctx.contributions.mount("prompts", PluginPromptsFace())
     meta = load_single_plugin(hooks, REPO_ROOT / "plugins", "draw", context=ctx, process="supervisor")
+    request.addfinalizer(lambda: hooks.unload_plugin("draw"))  # 撤销注册（含 prompts target），不串到别的测试
     assert meta["web"]["panels"][0]["entry"] == "/v1/plugins/draw/web/"
-    # supervisor 进程不注册引擎钩子
+    # supervisor 进程不注册引擎钩子，但注册规划预设的 target（提示词页校验与预览要用）
     assert not hooks.list_hooks().get("before_prompt_build")
+    assert declared_target("draw.planner")["preview"] is not None
 
     app = FastAPI()
     face.attach(app, workspace_root=root)
     client = TestClient(app)
     page = client.get("/v1/plugins/draw/web/")
-    assert page.status_code == 200 and "layout-editor.js" in page.text and 'id="view-prompts"' in page.text
-    for asset in ("app.js", "gallery.js", "style.css", "layout-editor.js", "layout-editor.css"):
+    assert page.status_code == 200 and 'id="view-fields"' in page.text and "layout-editor" not in page.text
+    for asset in ("app.js", "gallery.js", "style.css"):
         assert client.get(f"/v1/plugins/draw/web/{asset}").status_code == 200
     assert client.get("/v1/plugins/draw/web/../__init__.py").status_code in (403, 404)
     from PIL import Image
@@ -206,9 +214,7 @@ def test_supervisor_process_mounts_panel_and_api(tmp_path: Path, monkeypatch) ->
     settings = client.get("/v1/plugins/draw/settings").json()["data"]
     assert settings["api_key_configured"] is True and settings["api"]["api_key"] == ""
     assert client.get("/v1/plugins/draw/characters").json()["data"]["characters"][0]["name"] == "艾丽丝"
-    assert client.get("/v1/plugins/draw/prompts").json()["data"]["guide"]["content"] == "TPL-tag-guide"
-    chain = client.post("/v1/plugins/draw/preview", json={}).json()["data"]["chain"]
-    assert chain[-1]["role"] == "tools"
+    assert client.get("/v1/plugins/draw/fields").json()["data"]["fields"][0]["path"] == "tool"
     dry = client.post("/v1/plugins/draw/test", json={"scene": "indoors", "dry_run": True,
                                                       "characters": [{"name": "小艾", "costume": "dress"}]}).json()["data"]
     assert dry["character_prompts"][0]["prompt"].startswith("girl, alice, blonde hair, dress")

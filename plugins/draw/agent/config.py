@@ -1,4 +1,4 @@
-"""绘图 agent 配置装载：settings / 预设 / 提示词模板 / 布局 / 角色库，按工作区定位。
+"""绘图 agent 配置装载：settings / 画风预设 / 角色库，按工作区定位（提示词在 config/prompts 预设 draw.novelai_planner）。
 
 不 import tools/drawtools（工具是独立子进程协议，引擎的 ToolRegistry 会把工作区 tools/ 插到 sys.path，
 跨进程依赖会因 sys.path 顺序不同而炸）；这里自持一份默认值与小工具，与 tools/drawtools/common.py 保持同义。
@@ -120,16 +120,9 @@ def resolve_base_url(settings: Mapping[str, Any]) -> str:
     api = settings.get("api") if isinstance(settings.get("api"), Mapping) else {}
     return str(api.get("base_url") or "https://image.novelai.net").strip().rstrip("/")
 
-PROMPT_FILES = {
-    "opening": "prompts/novelai/top-system.md",
-    "guide": "prompts/novelai/tag-guide.md",
-    "guide_v5": "prompts/novelai/tag-guide-v5.md",
-    "rules": "prompts/novelai/scene-rules.md",
-}
-
-
 def guide_key_for_preset(preset: Mapping[str, Any]) -> str:
-    """这套预设的模型用哪份 TAG 指南：V5 模型用 guide_v5，其它用 guide。"""
+    """这套画风预设的模型用哪份 TAG 指南（绘图规划预设 draw.stage.guide 槽位的片段位）：
+    V5 模型用 guide_v5，其它用 guide。"""
     params = preset.get("params") if isinstance(preset.get("params"), Mapping) else {}
     return "guide_v5" if is_v5_model(params.get("model")) else "guide"
 
@@ -141,22 +134,8 @@ DEFAULT_PLANNER_CFG: dict[str, Any] = {
     "max_plan_images": 4,
     "override_size": "auto",
     "send_each_image": True,
-    "layout": None,
     "field_descriptions": {},
-    "content_template": "",
 }
-
-
-def _read_text(workspace_root: Path, rel_path: str) -> str:
-    path = drawtools_file(workspace_root, rel_path)
-    if path is None:
-        logger.warning("draw agent: 缺少 %s（私有文件与 example 模板都不存在）", rel_path)
-        return ""
-    try:
-        return path.read_text(encoding="utf-8")
-    except OSError as exc:
-        logger.warning("draw agent: 读取 %s 失败: %s", rel_path, exc)
-        return ""
 
 
 def load_draw_settings(workspace_root: Path) -> dict[str, Any]:
@@ -196,7 +175,6 @@ class PlannerConfig:
     planner: dict[str, Any]
     preset: dict[str, Any]
     profile: PlannerProfile
-    texts: dict[str, str]
     characters: list[dict[str, Any]] = field(default_factory=list)
     workspace_root: Path | None = None
     agent: dict[str, Any] = field(default_factory=dict)
@@ -226,15 +204,11 @@ def load_planner_config(workspace_root: Path | str) -> PlannerConfig:
     root = Path(workspace_root)
     settings = load_draw_settings(root)
     preset = selected_preset(settings)
-    texts = {key: _read_text(root, rel) for key, rel in PROMPT_FILES.items()}
-    # 规划用的指南跟着当前默认预设的模型走；cfg.texts["guide"] 就是生效的那份。
-    texts["guide"] = texts[guide_key_for_preset(preset)]
     return PlannerConfig(
         settings=settings,
         planner=dict(settings["planner"]),
         preset=preset,
         profile=novelai_profile_for_model((preset.get("params") or {}).get("model")),
-        texts=texts,
         characters=load_characters(root),
         workspace_root=root,
         agent=dict(settings["agent"]),

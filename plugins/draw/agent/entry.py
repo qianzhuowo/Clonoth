@@ -1,6 +1,6 @@
 """绘图 agent 入口：before_prompt_build 钩子接管 draw.novelai_planner。
 
-流程：装配材料（已录入角色 / 绘图请求）→ 按布局组装规划消息链 →
+流程：装配材料（已录入角色 / 绘图请求）→ 按提示词预设（target draw.planner）组装规划消息链 →
 PlannerRuntime 跑模型直到拿到合法的 submit_scene_plan → 逐张编译 NovelAI 请求并生成 →
 每张完成即经 Supervisor 直发给用户（async_tool_result 快通道）→ 返回 finish。
 引擎常规循环不再参与：provider 只由运行时调用，历史由这里影子写入 ConversationStore。
@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -22,6 +21,9 @@ from engine.prompt_segments import whole
 from engine.protocol import ACTION_FINISH, TaskAction
 
 from ..backends import novelai
+from engine.prompt import node_preset_id
+from engine.prompt_presets import Preset, PresetError, load_preset
+
 from ..planner.assembly import build_planner_messages
 from ..planner.contract import (
     SUBMIT_SCENE_PLAN_TOOL_NAME,
@@ -29,23 +31,19 @@ from ..planner.contract import (
     build_tool_protocol_retry_correction,
     parse_submitted_scene_plan,
 )
-from ..planner.frame import build_character_info
+from ..planner.preset import NODE_ID as TARGET_NODE_ID
 from . import llm
 from .config import PlannerConfig, iter_presets, load_planner_config
 from .protocol import create_tool_protocol
 from .runtime import PlannerRequest, PlannerResult, PlannerRuntime
-from .texts import builtin_texts, planner_limits
+from .texts import _text_of, match_present_characters, planner_limits, planner_texts
 from .texts import submit_tool as build_submit_tool
 
 logger = logging.getLogger(__name__)
 
-TARGET_NODE_ID = "draw.novelai_planner"
 HOOK_NAME = "draw.agent_entry"
 # 高于其他 before_prompt_build 钩子：接管后返回 finish，后续钩子与引擎循环都不再执行。
 HOOK_PRIORITY = 900
-MAX_PRESENT_CHARACTERS = 8
-# 匹配角色时回看的历史条数（覆盖“再画一张她”这类指代）
-_SCAN_HISTORY_DEPTH = 4
 SEND_TOOL_NAME = "nai_generate"
 # 改图工具：规划模型调用成功即算本次产出（不再走 submit_scene_plan）。
 EDIT_TOOL_NAME = "nai_edit"
@@ -75,50 +73,6 @@ def _source_images(attachments: Any) -> list[str]:
         if path.lower().endswith(_EDIT_SOURCE_SUFFIXES) and path not in out:
             out.append(path)
     return out
-
-
-def _text_of(content: Any) -> str:
-    if isinstance(content, list):
-        return " ".join(str(c.get("text", "")) for c in content if isinstance(c, dict) and c.get("type", "text") == "text")
-    return str(content or "")
-
-
-def _norm(text: Any) -> str:
-    return re.sub(r"\s+", " ", str(text or "").strip().lower())
-
-
-def _character_keywords(ch: Mapping[str, Any]) -> list[str]:
-    keys: list[str] = []
-    for key in ("name", "danbooru"):
-        value = str(ch.get(key) or "").strip()
-        if value:
-            keys.append(value)
-            keys.append(value.replace("_", " "))
-    aliases = ch.get("aliases") if isinstance(ch.get("aliases"), list) else []
-    keys.extend(str(a).strip() for a in aliases if str(a).strip())
-    return list(dict.fromkeys(keys))
-
-
-def _matches(query_norm: str, ch: Mapping[str, Any]) -> bool:
-    return any(k and k in query_norm for k in (_norm(key) for key in _character_keywords(ch)))
-
-
-def _build_scan_text(instruction: str, history: Any) -> str:
-    parts: list[str] = [str(instruction or "")]
-    if isinstance(history, list):
-        for msg in history[-_SCAN_HISTORY_DEPTH:]:
-            if isinstance(msg, dict):
-                parts.append(_text_of(msg.get("content")) if isinstance(msg.get("content"), list)
-                             else str(msg.get("content") or ""))
-    return " ".join(parts)
-
-
-def match_present_characters(characters: list[dict[str, Any]], instruction: str, history: Any) -> list[dict[str, Any]]:
-    scan = _norm(_build_scan_text(instruction, history))
-    if not scan:
-        return []
-    matched = [c for c in characters if _matches(scan, c)]
-    return matched[:MAX_PRESENT_CHARACTERS]
 
 
 def _api_tool_calls(calls: Any) -> list[dict[str, Any]]:
@@ -265,7 +219,14 @@ class DrawAgentEntry:
         cfg = load_planner_config(workspace_root)
         sources = _source_images(extra.get("attachments"))
         try:
-            result = await self._plan_with_retry(ctx, cfg, node_id, instruction, history, sources)
+            # 提示词预设（target draw.planner）：节点绑定的那套，缺省同名 draw.novelai_planner。
+            prompt = load_preset(workspace_root, node_preset_id(node))
+        except PresetError as error:
+            text = f"绘图规划的提示词预设无法加载：{error}"
+            self._shadow_write(rctx, node_id, {"role": "assistant", "content": text}, MessageType.ASSISTANT)
+            return _finish(node_id, text)
+        try:
+            result = await self._plan_with_retry(ctx, cfg, prompt, node_id, instruction, history, sources)
         except ScenePlannerError as error:
             retries = int((error.details or {}).get("retries") or 0)
             text = f"场景规划失败：{error.message}" + (f"（已自动重试 {retries} 次）" if retries else "")
@@ -291,7 +252,7 @@ class DrawAgentEntry:
             raise ScenePlannerError(
                 f"场景 Agent 预设「{agent_preset.get('name')}」无法使用：{error}", "AGENT_PRESET_INVALID") from error
 
-    async def _plan_with_retry(self, ctx: Any, cfg: PlannerConfig, node_id: str, instruction: str,
+    async def _plan_with_retry(self, ctx: Any, cfg: PlannerConfig, prompt: Preset, node_id: str, instruction: str,
                                history: Any, sources: Sequence[str] = ()) -> PlannerResult:
         """整次规划失败后的自动重试（只重试规划，不重试出图）。单次规划内的校验纠错由 PlannerRuntime 负责。"""
         rctx = ctx.rctx
@@ -301,7 +262,7 @@ class DrawAgentEntry:
         correction = ""
         while True:
             try:
-                return await self._plan(ctx, cfg, node_id, instruction, history, provider, correction, sources)
+                return await self._plan(ctx, cfg, prompt, node_id, instruction, history, provider, correction, sources)
             except ScenePlannerError as error:
                 if retries >= max_retries or not llm.is_retryable_planner_error(error):
                     if retries:
@@ -318,7 +279,7 @@ class DrawAgentEntry:
                 if check_cancelled is not None and await check_cancelled():
                     raise ScenePlannerError("场景规划已取消。", "REQUEST_ABORTED") from error
 
-    async def _plan(self, ctx: Any, cfg: PlannerConfig, node_id: str, instruction: str, history: Any,
+    async def _plan(self, ctx: Any, cfg: PlannerConfig, prompt: Preset, node_id: str, instruction: str, history: Any,
                     provider: Any, retry_correction: str = "", sources: Sequence[str] = ()) -> PlannerResult:
         rctx = ctx.rctx
         planner = cfg.planner
@@ -332,12 +293,13 @@ class DrawAgentEntry:
             extra_sources = [p for p in sources if p not in instruction]
             if extra_sources:
                 draw_request = f"{instruction}\n\n可修改的图片（{EDIT_TOOL_NAME} 的 image_path）：{', '.join(extra_sources)}"
-        texts = builtin_texts(cfg, character_info=build_character_info(present), draw_request=draw_request)
+        workspace_root = Path(getattr(rctx, "workspace_root", "") or ".")
+        blocks = planner_texts(cfg, prompt, root=workspace_root, present=present, draw_request=draw_request)
         presets = iter_presets(cfg.settings)
         submit_tool = build_submit_tool(cfg)
         tools = [submit_tool, *custom_tools]
         protocol = create_tool_protocol(str(agent_preset.get("tool_mode") or "native"))
-        messages = build_planner_messages(planner.get("layout"), texts,
+        messages = build_planner_messages(workspace_root, prompt, blocks,
                                           tool_protocol_text=protocol.tool_protocol_text(tools))
         if retry_correction:
             messages.append(whole({"role": "user", "content": retry_correction}, "runtime", label="重试纠正",

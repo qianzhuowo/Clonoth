@@ -258,7 +258,7 @@ def check_presets(report: Report, root: Path, nodes: dict[str, Any]) -> None:
     """
     from engine.node import Node
     from engine.prompt import assemble_prompt, node_preset_id
-    from engine.prompt_presets import MIGRATE_HINT, PresetError, load_preset, resolve_fragment
+    from engine.prompt_presets import MIGRATE_HINT, TARGET_NODE, PresetError, load_preset, node_target, resolve_fragment
 
     leftovers = sorted(p.name for p in (root / "config" / "nodes").glob("_*.md"))
     if leftovers:
@@ -270,16 +270,17 @@ def check_presets(report: Report, root: Path, nodes: dict[str, Any]) -> None:
         pid = node_preset_id(node)
         try:
             preset = load_preset(root, pid)
-            assemble_prompt(root, node, preset=preset)
+            if preset.target != node_target(nid):
+                raise PresetError(f"预设 {pid} 的 target 是 {preset.target}，节点 {nid} 需要 {node_target(nid)}")
+            if preset.target == TARGET_NODE:
+                assemble_prompt(root, node, preset=preset)
+            resolved = [(name, resolve_fragment(root, name)) for name in preset.fragment_names()]
         except PresetError as exc:
             report.add(f"nodes.{nid}.preset", "error", str(exc))
             continue
-        for entry in preset.entries:
-            if entry.fragment is None:
-                continue
-            res = resolve_fragment(root, entry.fragment)
+        for name, res in resolved:
             if res.from_template:
-                from_template.setdefault(entry.fragment, (res, []))[1].append(nid)
+                from_template.setdefault(name, (res, []))[1].append(nid)
     for name, (res, users) in sorted(from_template.items()):
         report.add(f"prompts.fragments.{name}", "warn",
                    f"{res.requested.relative_to(root.resolve()).as_posix()} 不存在，使用模板 "

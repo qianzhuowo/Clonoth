@@ -423,7 +423,7 @@ PLUGIN_META = {
 ```
 
 - 声明 dict 与节点 YAML 同构（kind/type/name/preset/tool_access/...），解析复用 `load_node` 同一条路径。节点不含 `prompt`：提示词由同 id（或 `preset` 指定）的预设提供。
-- `prompts` face 同构：`PLUGIN_META.prompts` 声明的预设优先于 `config/prompts/`，只读，卸载插件即回落；格式与校验见 [configuration.md](configuration.md)「提示词预设」（`engine/prompt_presets.py`）。插件要提供可编辑的静态文本时，提供片段模板（`config/prompts/fragments/*.example.md`）给预设引用，不做成 prompt section。
+- `prompts` face 同构：`PLUGIN_META.prompts` 声明的预设优先于 `config/prompts/`，只读，卸载插件即回落；格式与校验见 [configuration.md](configuration.md)「提示词预设」（`engine/prompt_presets.py`）。插件要提供可编辑的静态文本时，提供片段模板（`config/prompts/fragments/*.example.md`）给预设引用，不做成 prompt section。自己拼装请求的插件（如 draw 接管 `draw.novelai_planner`）用 `register_target(name, spec, preview=…)` 注册预设 target（两个进程都注册），预设与片段仍由提示词页统一编辑，插件只按 target 的槽位拼装（见 configuration.md「插件 target」）。
 - 同 id 声明压过内核默认与用户文件；两个不同插件声明同 id 拒绝（与 routes face 冲突策略一致），同插件重声明（重载）替换。
 - 声明损坏（解析失败）时回退文件来源并告警，不会静默摧毁同名节点。
 - 消费端：`load_node`（dispatch/task_router）、runner 的 switch_node 发现与节点信息缓存（按注册表版本号失效）、supervisor `/v1/admin/config/nodes` 清单（source 标记 `plugin`，附带声明者插件名）。

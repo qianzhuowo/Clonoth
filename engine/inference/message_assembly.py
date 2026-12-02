@@ -11,8 +11,8 @@ from ..compact import INHERITABLE_INJECTED_HASH_PREFIXES
 from engine.faces.prompt_sections import PromptSectionContext, content_sha1, prompt_section_registry
 from ..attachments import build_multimodal_content
 from ..node import Node
-from ..prompt import PROMPT_DYNAMIC_KEY, assemble_prompt
-from ..prompt_presets import Preset
+from ..prompt import PROMPT_DYNAMIC_KEY, assemble_prompt, node_preset_id
+from ..prompt_presets import SLOT_HISTORY, TARGET_NODE, Preset, load_preset
 from ..prompt_segments import SEGMENTS_KEY, PromptSegment, SegmentedText, flatten, make_segment, whole
 from ..context_window.meter import context_policy
 
@@ -241,14 +241,21 @@ def assemble_initial_messages(
     """节点一次请求的初始消息：唯一拼装入口（推理与提示词预览共用）。
 
     preset / fragments 是预览用的未保存草稿（不读对应文件）；preview=True 告诉 section provider
-    这是预览，不得产生副作用（如记忆命中记录）。"""
+    这是预览，不得产生副作用（如记忆命中记录）。
+
+    节点绑定的是插件 target 的预设时（如 draw.planner），请求由该插件在 before_prompt_build 接管并自行
+    拼装，这里只给出会话历史与本轮输入；预设仍按其 target 校验（插件未加载时报未知 target）。"""
     prompt_vars = {"node_id": node.id, "node_name": node.name, "instruction": instruction}
     prompt_vars.update(_load_dynamic_context_vars(
         workspace_root, task_context=task_context, session_id=session_id, node_id=node.id,
         prompt_tokens=_estimate_history_prompt_tokens(history),
         compact_threshold=context_policy(runtime_cfg).compact_threshold,
     ))
-    system_prompt = assemble_prompt(workspace_root, node, variables=prompt_vars, preset=preset, fragments=fragments)
+    preset = preset or load_preset(workspace_root, node_preset_id(node))
+    if preset.target == TARGET_NODE:
+        system_prompt = assemble_prompt(workspace_root, node, variables=prompt_vars, preset=preset, fragments=fragments)
+    else:
+        system_prompt = [{"slot": SLOT_HISTORY}]
     section_context = PromptSectionContext(
         workspace_root=workspace_root, node=node, session_id=session_id, history=history, instruction=instruction,
         task_context=task_context or {}, runtime_cfg=runtime_cfg, workspace_name=workspace_name, workspace=workspace,

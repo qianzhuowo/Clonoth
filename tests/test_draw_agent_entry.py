@@ -3,17 +3,30 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 import yaml
 
+from engine.faces.prompts import PluginPromptsFace
 from engine.protocol import ACTION_FINISH
 from plugins.draw.agent import entry as entry_mod
 from plugins.draw.agent.entry import DrawAgentEntry
+from plugins.draw.planner.preset import TARGET, TARGET_SPEC
 from providers.base import ProviderResponse, ToolCall
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(autouse=True)
+def _draw_target():
+    dispose = PluginPromptsFace().register_target(TARGET, TARGET_SPEC)
+    yield
+    dispose()
 
 FAKE_CURL_ZIP = r"""
 import sys, zipfile
@@ -65,7 +78,7 @@ class FakeHttp:
 def _workspace(tmp_path: Path, monkeypatch, *, api_key: str = "k", planner: dict | None = None,
                agent: dict | None = None) -> Path:
     draw = tmp_path / "tools" / "drawtools"
-    (draw / "prompts" / "novelai").mkdir(parents=True)
+    draw.mkdir(parents=True)
     settings = {
         "api": {"api_key": api_key, "timeout_sec": 5},
         "generation": {"retry_wait_sec": 0, "retry_max_attempts": 0, "lock_retry_max_attempts": 0,
@@ -82,8 +95,13 @@ def _workspace(tmp_path: Path, monkeypatch, *, api_key: str = "k", planner: dict
     (draw / "character_tags.yaml").write_text(yaml.safe_dump({"characters": [
         {"name": "艾丽丝", "aliases": ["小艾"], "type": "girl", "danbooru": "alice", "appearance": "blonde hair"},
     ]}, allow_unicode=True), encoding="utf-8")
+    frags = tmp_path / "config" / "prompts" / "fragments" / "novelai"
+    frags.mkdir(parents=True)
     for name, text in (("top-system", "OPENING"), ("tag-guide", "GUIDE"), ("scene-rules", "RULES")):
-        (draw / "prompts" / "novelai" / f"{name}.md").write_text(text, encoding="utf-8")
+        (frags / f"{name}.md").write_text(text, encoding="utf-8")
+    shutil.copy(REPO_ROOT / "config/prompts/fragments/novelai/content.example.md", frags / "content.md")
+    shutil.copy(REPO_ROOT / "config/prompts/draw.novelai_planner.example.yaml",
+                tmp_path / "config/prompts/draw.novelai_planner.yaml")
     fake = tmp_path / "fake_curl.py"
     fake.write_text(FAKE_CURL_ZIP, encoding="utf-8")
     monkeypatch.setenv("NOVELAI_CURL_BIN", json.dumps([sys.executable, str(fake)]))
@@ -111,7 +129,7 @@ def _rctx(root: Path, http: FakeHttp, store: FakeStore | None = None):
 
 def _ctx(root: Path, provider: Any, http: FakeHttp, store: FakeStore | None = None, *, node_id: str = "draw.novelai_planner",
          instruction: str = "画小艾在窗边", history: list | None = None):
-    node = SimpleNamespace(id=node_id, tool_access=SimpleNamespace(mode="allowlist", allow=["search_web"]))
+    node = SimpleNamespace(id=node_id, preset=None, tool_access=SimpleNamespace(mode="allowlist", allow=["search_web"]))
     return SimpleNamespace(node=node, provider=provider, rctx=_rctx(root, http, store), messages=[], tools=[],
                            extra={"instruction_text": instruction, "history": history or [], "is_resume": False})
 

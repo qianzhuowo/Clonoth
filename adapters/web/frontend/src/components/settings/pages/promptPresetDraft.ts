@@ -1,6 +1,6 @@
 // 提示词页的纯逻辑：草稿条目的排序/启停/校验、预览段 → 着色与条目定位。
 // 校验规则与 engine/prompt_presets.py 的 parse_preset 同义（前端只为就地提示，最终以后端 422 为准）。
-import type { PresetData, PresetEntryData, PreviewSegment } from '../../../api/supervisor/prompts';
+import type { PresetData, PresetEntryData, PreviewSegment, PromptTargetSpec, TargetSlotSpec } from '../../../api/supervisor/prompts';
 
 export const SLOT_HISTORY = 'history';
 export const SECTION_PREFIX = 'section:';
@@ -44,24 +44,49 @@ export function presetFingerprint(data: PresetData | null | undefined): string {
 
 const historyIndex = (entries: DraftEntry[]) => entries.findIndex((entry) => entry.data.slot === SLOT_HISTORY);
 
-/** section 槽位只能在 history 之前；违反时拒绝这次移动（返回原数组）。 */
-export function moveEntry(entries: DraftEntry[], from: number, to: number): DraftEntry[] {
+/** 没有 target 词表时按引擎节点（node）的规则：有会话历史槽位、section 槽位。 */
+const isNodeTarget = (target?: PromptTargetSpec) => !target || target.slots.some((slot) => slot.slot === SLOT_HISTORY);
+
+/** 条目对应的槽位声明（section:<name> 对应 node 词表里的 section: 前缀项）。 */
+export function slotSpecOf(entry: PresetEntryData, target?: PromptTargetSpec): TargetSlotSpec | undefined {
+  if (!entry.slot || !target) return undefined;
+  return target.slots.find((slot) => slot.slot === entry.slot)
+    || (sectionOf(entry) ? target.slots.find((slot) => slot.slot.startsWith(SECTION_PREFIX)) : undefined);
+}
+
+const slotOrderOk = (entries: DraftEntry[], target?: PromptTargetSpec) => {
+  if (!target?.ordered_slots) return true;
+  const order = target.slots.map((slot) => slot.slot);
+  const seen = entries.map((entry) => order.indexOf(entry.data.slot || '')).filter((index) => index >= 0);
+  return seen.every((value, index) => index === 0 || seen[index - 1] <= value);
+};
+
+/** node：section 槽位只能在 history 之前；ordered_slots 的 target：槽位相对顺序固定。违反时拒绝这次移动（返回原数组）。 */
+export function moveEntry(entries: DraftEntry[], from: number, to: number, target?: PromptTargetSpec): DraftEntry[] {
   if (from === to || from < 0 || to < 0 || from >= entries.length || to >= entries.length) return entries;
   const next = entries.slice();
   const [item] = next.splice(from, 1);
   next.splice(to, 0, item);
-  const history = historyIndex(next);
-  if (history >= 0 && next.some((entry, index) => sectionOf(entry.data) && index > history)) return entries;
-  return next;
+  if (isNodeTarget(target)) {
+    const history = historyIndex(next);
+    if (history >= 0 && next.some((entry, index) => sectionOf(entry.data) && index > history)) return entries;
+  }
+  return slotOrderOk(next, target) ? next : entries;
 }
 
-export const canMove = (entries: DraftEntry[], from: number, to: number) => moveEntry(entries, from, to) !== entries;
+export const canMove = (entries: DraftEntry[], from: number, to: number, target?: PromptTargetSpec) =>
+  moveEntry(entries, from, to, target) !== entries;
 
-/** 槽位不能停用（targets.slots[].can_disable 全为 false）；文本条目随意。 */
-export const canToggle = (entry: PresetEntryData) => !isSlot(entry);
+/** 槽位能否停用看词表 can_disable（缺省不能）；文本条目随意。 */
+export const canToggle = (entry: PresetEntryData, target?: PromptTargetSpec) =>
+  !isSlot(entry) || slotSpecOf(entry, target)?.can_disable === true;
 
-export function toggleEntry(entries: DraftEntry[], key: string): DraftEntry[] {
-  return entries.map((entry) => (entry.key === key && canToggle(entry.data)
+/** 必需槽位（required）不能删；其它条目随意。 */
+export const canDelete = (entry: PresetEntryData, target?: PromptTargetSpec) =>
+  !isSlot(entry) || (isNodeTarget(target) ? entry.slot !== SLOT_HISTORY : !slotSpecOf(entry, target)?.required);
+
+export function toggleEntry(entries: DraftEntry[], key: string, target?: PromptTargetSpec): DraftEntry[] {
+  return entries.map((entry) => (entry.key === key && canToggle(entry.data, target)
     ? { ...entry, data: { ...entry.data, enabled: entry.data.enabled === false } }
     : entry));
 }
@@ -69,12 +94,13 @@ export function toggleEntry(entries: DraftEntry[], key: string): DraftEntry[] {
 export interface DraftIssues {
   /** 条目 key → 问题列表。 */
   entries: Record<string, string[]>;
-  /** 整个预设层面的问题（history 数量、section 重复等）。 */
+  /** 整个预设层面的问题（槽位数量、顺序、section 重复等）。 */
   preset: string[];
 }
 
-export function validateDraft(entries: DraftEntry[], idPattern = DEFAULT_ID_PATTERN): DraftIssues {
-  const idRe = new RegExp(idPattern);
+export function validateDraft(entries: DraftEntry[], target?: PromptTargetSpec): DraftIssues {
+  const idRe = new RegExp(target?.entry.id_pattern || DEFAULT_ID_PATTERN);
+  const node = isNodeTarget(target);
   const issues: DraftIssues = { entries: {}, preset: [] };
   const add = (key: string, text: string) => { (issues.entries[key] ||= []).push(text); };
   const idCount = new Map<string, number>();
@@ -84,12 +110,23 @@ export function validateDraft(entries: DraftEntry[], idPattern = DEFAULT_ID_PATT
   entries.forEach((entry, index) => {
     const data = entry.data;
     if (isSlot(data)) {
-      const section = sectionOf(data);
-      if (data.slot !== SLOT_HISTORY && !section) add(entry.key, `未知槽位 ${data.slot}`);
+      const section = node ? sectionOf(data) : '';
+      const spec = slotSpecOf(data, target);
+      if (node ? data.slot !== SLOT_HISTORY && !section : !spec) add(entry.key, `未知槽位 ${data.slot}`);
       if (section) {
         if (sections.has(section)) add(entry.key, `section 槽位 ${section} 重复`);
         sections.add(section);
         if (history >= 0 && index > history) add(entry.key, 'section 槽位只能放在会话历史之前');
+      }
+      if (data.enabled === false && spec?.can_disable !== true) add(entry.key, '这个槽位不能停用');
+      const parts = spec?.parts || [];
+      const given = data.fragments || {};
+      for (const key of Object.keys(given)) if (!parts.some((part) => part.key === key)) add(entry.key, `没有片段位 ${key}`);
+      for (const part of parts) {
+        const value = given[part.key];
+        if (value === undefined) add(entry.key, `缺少片段位 ${part.label}`);
+        else if (value === null) { if (!part.optional) add(entry.key, `${part.label} 不能停用`); }
+        else if (!FRAGMENT_RE.test(value)) add(entry.key, `${part.label}：请选择或填写合法的片段名`);
       }
       return;
     }
@@ -101,12 +138,23 @@ export function validateDraft(entries: DraftEntry[], idPattern = DEFAULT_ID_PATT
     if (hasContent === hasFragment) add(entry.key, '内容与片段必须二选一');
     if (hasFragment && !FRAGMENT_RE.test(data.fragment || '')) add(entry.key, '请选择或填写合法的片段名');
     if (data.depth !== undefined) {
-      if (!Number.isInteger(data.depth) || data.depth < 0) add(entry.key, 'depth 必须是非负整数');
+      if (!node) add(entry.key, '这类预设没有会话历史，不能设 depth');
+      else if (!Number.isInteger(data.depth) || data.depth < 0) add(entry.key, 'depth 必须是非负整数');
       if (data.scope === 'dynamic') add(entry.key, '动态条目不能设 depth');
     }
+    if (!node && data.scope === 'dynamic') add(entry.key, '这类预设只支持静态条目');
   });
-  const historyCount = entries.filter((entry) => entry.data.slot === SLOT_HISTORY).length;
-  if (historyCount !== 1) issues.preset.push('会话历史槽位必须且只能出现一次');
+  if (node) {
+    const historyCount = entries.filter((entry) => entry.data.slot === SLOT_HISTORY).length;
+    if (historyCount !== 1) issues.preset.push('会话历史槽位必须且只能出现一次');
+  } else {
+    for (const spec of target?.slots || []) {
+      const count = entries.filter((entry) => entry.data.slot === spec.slot).length;
+      if (spec.required && count === 0) issues.preset.push(`缺少槽位「${spec.label}」`);
+      if (spec.max !== undefined && count > spec.max) issues.preset.push(`槽位「${spec.label}」最多出现 ${spec.max} 次`);
+    }
+    if (!slotOrderOk(entries, target)) issues.preset.push(`槽位顺序必须是：${(target?.slots || []).map((slot) => slot.label).join(' → ')}`);
+  }
   return issues;
 }
 
@@ -147,6 +195,12 @@ export function segmentEntryKey(segment: PreviewSegment, entries: DraftEntry[]):
   const entryId = typeof ref.entry_id === 'string' ? ref.entry_id : '';
   if (entryId && (segment.kind === 'preset_entry' || segment.kind === 'fragment')) {
     return entries.find((entry) => !isSlot(entry.data) && entry.data.id === entryId)?.key || '';
+  }
+  // 插件 target 的槽位片段位：段只带片段名，定位到引用它的槽位条目。
+  const fragment = typeof ref.fragment === 'string' ? ref.fragment : '';
+  if (fragment && segment.kind === 'fragment') {
+    const slotEntry = entries.find((entry) => isSlot(entry.data) && Object.values(entry.data.fragments || {}).includes(fragment));
+    if (slotEntry) return slotEntry.key;
   }
   const section = typeof ref.section === 'string' ? ref.section : '';
   if (section && segment.kind === 'slot_section') {

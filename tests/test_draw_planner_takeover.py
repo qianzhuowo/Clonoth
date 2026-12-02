@@ -9,6 +9,7 @@ from engine.hooks.registry import HookRegistry
 from engine.protocol import ACTION_FINISH
 from plugins.draw.agent.entry import DrawAgentEntry
 
+from tests.test_draw_agent_entry import _draw_target  # noqa: F401  autouse：注册 draw.planner target
 from tests.test_draw_agent_entry import FakeHttp, FakeProvider, _ctx, _plan_response, _workspace
 
 SENTINEL = "ENGINE-ASSEMBLED-SENTINEL"

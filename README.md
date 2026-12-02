@@ -163,7 +163,7 @@ python3.11 -m venv .venv && \
 . .venv/bin/activate && \
 python -m pip install -U pip && \
 python -m pip install -r requirements.txt && \
-cp .env.example .env && \
+cp .env.example .env && chmod 600 .env && \
 mkdir -p data && \
 ( test -f data/config.yaml || cp config.example.yaml data/config.yaml ) && \
 ( test -f data/policy.yaml || cp policy.example.yaml data/policy.yaml ) && \
@@ -184,9 +184,12 @@ python scripts/check.py
 # 只跑部分测试
 python scripts/check.py --suite backend tests/test_hooks.py
 
-# 部署或改完配置后离线自检（查本机 data/config.yaml、节点、委派目标与渠道引用）
+# 部署或改完配置后离线自检（查本机 data/config.yaml、节点、委派目标与渠道引用，
+# 以及 .env、data/config.yaml 与其备份等含密钥/会话文件是否被其他用户可读）
 python scripts/doctor.py
 ```
+
+密钥只通过 WebUI 写入 `data/config.yaml`；这类文件由程序以 0600 写入、备份目录以 0700 创建。doctor 对 group/other 可访问的文件或目录报 warn 并给出 `chmod 600` / `chmod 700` 修复命令（上级目录已是 0700 时不报）；在 Windows 等权限位不反映 ACL 的平台上该项为 skip。
 
 测试离线运行：`tests/conftest.py` 清理 `CLONOTH_*`、`OPENAI_*` 等环境变量，禁止测试进程及其 Python 子进程连接本机以外地址和服务端口（8765、18080，可用 `CLONOTH_TEST_FORBIDDEN_PORTS` 追加）。确需外网的测试标 `@pytest.mark.allow_network`，只在 `CLONOTH_TEST_NETWORK=1` 时运行。
 

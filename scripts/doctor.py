@@ -2,10 +2,10 @@
 
     python scripts/doctor.py [--root .] [--config data/config.yaml] [--json] [--strict]
 
-Each check yields {"name", "level": "error|warn|ok", "detail"}. Exit code 1 when any
+Each check yields {"name", "level": "error|warn|ok|skip", "detail"}. Exit code 1 when any
 error is reported (with --strict, warnings count too). Nothing is written: config
 migration runs in memory only, no service is started, and .env values are never
-printed (only variable names / field paths).
+printed (only variable names). Permissions of secret files are checked on POSIX only.
 """
 from __future__ import annotations
 
@@ -112,27 +112,26 @@ def _load_config_file(report: Report, name: str, path: Path) -> dict[str, Any] |
     return cfg
 
 
-def _walk(value: Any, path: str):
+def _leaves(value: Any):
     if isinstance(value, dict):
-        for key, item in value.items():
-            yield from _walk(item, f"{path}.{key}" if path else str(key))
+        for item in value.values():
+            yield from _leaves(item)
     elif isinstance(value, list):
-        for i, item in enumerate(value):
-            yield from _walk(item, f"{path}[{i}]")
+        for item in value:
+            yield from _leaves(item)
     else:
-        yield path, value
+        yield value
 
 
-def _check_secrets(report: Report, root: Path, raw: dict[str, Any]) -> None:
+def _check_env_refs(report: Report, root: Path, raw: dict[str, Any]) -> None:
     import clonoth_channels
 
     # 与 resolve_ref 用同一个模式判断 ${VAR}，保证自检与运行时解析口径一致。
     env_ref = clonoth_channels._ENV_REF
     # 只取 .env 的键名判断是否存在，值不输出。
     dotenv_keys = {k for k, v in clonoth_channels.read_dotenv(root).items() if v.strip()}
-    plain_keys: list[str] = []
     missing_vars: set[str] = set()
-    for path, value in _walk(raw, ""):
+    for value in _leaves(raw):
         if not isinstance(value, str) or not value.strip():
             continue
         match = env_ref.match(value.strip())
@@ -140,10 +139,6 @@ def _check_secrets(report: Report, root: Path, raw: dict[str, Any]) -> None:
             var = match.group(1)
             if not os.environ.get(var, "").strip() and var not in dotenv_keys:
                 missing_vars.add(var)
-        elif path.rsplit(".", 1)[-1] == "api_key":
-            plain_keys.append(path)
-    if plain_keys:
-        report.add("config.api_key", "warn", "明文 api_key（建议改为 ${VAR}）：" + ", ".join(plain_keys))
     if missing_vars:
         report.add("config.env", "warn", "环境变量与 .env 中都没有：" + ", ".join(sorted(missing_vars)))
 
@@ -163,8 +158,55 @@ def check_config(report: Report, root: Path, config_path: Path) -> dict[str, Any
     if cfg is not None:
         import yaml
 
-        _check_secrets(report, root, yaml.safe_load(config_path.read_text(encoding="utf-8")))
+        _check_env_refs(report, root, yaml.safe_load(config_path.read_text(encoding="utf-8")))
     return cfg
+
+
+# ---------------------------------------------------------------------------
+#  Secret file permissions
+# ---------------------------------------------------------------------------
+
+def _secret_paths(root: Path) -> list[Path]:
+    """含密钥或会话内容的文件与备份目录（写入方见 clonoth_fs 的 secret=True / private_dir）。"""
+    data = root / "data"
+    paths = [root / ".env", data / "config.yaml", data / "web_auth.json", data / ".admin_token"]
+    if data.is_dir():
+        # config_store 的 config.yaml.bak（解析失败时挪走的原文件）与 config.yaml.bak-*（迁移前副本）；
+        # _*_backup_* 是清理/迁移脚本的备份目录。
+        paths += sorted(data.glob("config.yaml.bak*")) + sorted(p for p in data.glob("_*_backup_*") if p.is_dir())
+    return paths
+
+
+def _behind_private_dir(path: Path, root: Path) -> bool:
+    """工作区内某层上级目录已是 0700 类（group/other 无任何权限）时，其他用户进不来，不必再报。"""
+    for parent in path.parents:
+        if parent.stat().st_mode & 0o077 == 0:
+            return True
+        if parent == root:
+            return False
+    return False
+
+
+def check_permissions(report: Report, root: Path) -> None:
+    from clonoth_fs import posix_modes
+
+    if not posix_modes():
+        report.add("perms", "skip", "当前平台权限位不反映实际访问控制（如 Windows ACL），跳过")
+        return
+    loose = 0
+    for path in _secret_paths(root):
+        try:
+            mode = path.stat().st_mode & 0o777
+        except FileNotFoundError:
+            continue
+        if not mode & 0o077 or _behind_private_dir(path, root):
+            continue
+        loose += 1
+        fix = "chmod 700" if path.is_dir() else "chmod 600"
+        report.add(f"perms.{path.relative_to(root).as_posix()}", "warn",
+                   f"{path} 权限 {mode:04o}，group/other 可访问；修复：{fix} '{path}'")
+    if not loose:
+        report.add("perms", "ok")
 
 
 # ---------------------------------------------------------------------------
@@ -361,6 +403,7 @@ def run(root: Path, config_path: Path) -> Report:
     check_delegates(report, root, nodes)
     check_channels(report, cfg, nodes)
     check_frontend(report, root)
+    check_permissions(report, root)
     return report
 
 

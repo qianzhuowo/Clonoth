@@ -6,6 +6,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
+from clonoth_fs import posix_modes
+
 ROOT = Path(__file__).resolve().parents[1]
 DOCTOR = ROOT / "scripts" / "doctor.py"
 
@@ -57,3 +61,56 @@ def test_repository_has_no_errors():
     code, checks = _doctor("--root", str(ROOT), "--config", "config.example.yaml")
     assert _errors(checks) == {}
     assert code == 0
+
+
+def _load_doctor():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("clonoth_doctor", DOCTOR)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.skipif(not posix_modes(), reason="POSIX file modes")
+def test_permissions_warn_on_group_or_other_access(tmp_path):
+    import os
+
+    doctor = _load_doctor()
+    data = tmp_path / "data"
+    loose_backup, private_backup = data / "_x_backup_1", data / "_y_backup_2"
+    for directory in (loose_backup, private_backup):
+        directory.mkdir(parents=True)
+        (directory / "c.jsonl").write_text("{}", encoding="utf-8")
+        os.chmod(directory / "c.jsonl", 0o644)
+    os.chmod(loose_backup, 0o755)
+    os.chmod(private_backup, 0o700)
+    # pytest 的 tmp_path 是 0700，先放开，模拟常见的 0755 工作区与 data/
+    os.chmod(tmp_path, 0o755)
+    os.chmod(data, 0o755)
+    for name, mode in ((".env", 0o600), ("data/config.yaml", 0o644), ("data/config.yaml.bak-audio", 0o640)):
+        (tmp_path / name).write_text("x", encoding="utf-8")
+        os.chmod(tmp_path / name, mode)
+
+    report = doctor.Report()
+    doctor.check_permissions(report, tmp_path)
+    warns = {c["name"]: c["detail"] for c in report.items if c["level"] == "warn"}
+
+    assert set(warns) == {"perms.data/config.yaml", "perms.data/config.yaml.bak-audio", "perms.data/_x_backup_1"}
+    assert "0644" in warns["perms.data/config.yaml"] and "chmod 600" in warns["perms.data/config.yaml"]
+    assert "chmod 700" in warns["perms.data/_x_backup_1"]
+
+    # data/ 本身 0700 时其他用户进不去，内部条目不再报
+    os.chmod(data, 0o700)
+    report = doctor.Report()
+    doctor.check_permissions(report, tmp_path)
+    assert [(c["name"], c["level"]) for c in report.items] == [("perms", "ok")]
+
+
+@pytest.mark.skipif(posix_modes(), reason="non-POSIX platforms only")
+def test_permissions_skipped_without_posix_modes(tmp_path):
+    (tmp_path / ".env").write_text("x", encoding="utf-8")
+    doctor = _load_doctor()
+    report = doctor.Report()
+    doctor.check_permissions(report, tmp_path)
+    assert [c["level"] for c in report.items] == ["skip"]

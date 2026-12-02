@@ -40,14 +40,15 @@ python scripts/check.py --skip-frontend
 # Run specific tests
 python scripts/check.py --suite backend tests/test_hooks.py
 
-# After deploying / editing config: offline self-check of data/config.yaml, nodes, delegates, channels
+# After deploying / editing config: offline self-check of data/config.yaml, nodes, delegates, channels,
+# and whether secret files (.env, data/config.yaml and its backups) are readable by other users (POSIX only)
 python scripts/doctor.py
 
 # Syntax-check a file before committing
 python3.11 -c "import py_compile; py_compile.compile('path/to/file.py', doraise=True)"
 ```
 
-Always run `py_compile` on modified files before committing. Tests must stay offline: `tests/conftest.py` blocks non-loopback connections and service ports (8765, 18080) in the test process and its Python subprocesses; tests that truly need the network are marked `@pytest.mark.allow_network` and only run with `CLONOTH_TEST_NETWORK=1`. Dev dependencies: `requirements-dev.txt`.
+Always run `py_compile` on modified files before committing. Tests must stay offline: `tests/conftest.py` blocks non-loopback connections and service ports (8765, 18080) in the test process and its Python subprocesses; tests that truly need the network are marked `@pytest.mark.allow_network` and only run with `CLONOTH_TEST_NETWORK=1`. Dev dependencies: `requirements-dev.txt`. Files holding secrets are written with `clonoth_fs` `secret=True` (0600) and backup directories with `private_dir` (0700); never chmod at call sites.
 
 ## Code Style
 

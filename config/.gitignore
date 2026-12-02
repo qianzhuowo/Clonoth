@@ -1,6 +1,7 @@
 # 含现场信息的本地配置；入库的是同目录的 *.example.* 模板
 /qq_user_profiles.yaml
 /reply_quality.yaml
+/knowledge_aliases.yaml
 # 提示词预设与片段：界面与迁移脚本写私有文件，入库的只有 *.example.* 模板
 /prompts/**
 !/prompts/**/

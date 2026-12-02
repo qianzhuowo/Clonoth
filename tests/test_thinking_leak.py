@@ -47,8 +47,7 @@ CLEAN = (
     "思考过程不用发给你看啦",
     "老大，思考过程：没有",
     "Thinking about it, the answer is 42.",
-    "🧠 脑子转不过来了",
-    "💭 想到一个点子",
+    "脑子转不过来了 🧠",
     "Overthinking\n</body> is fine",
     "\u95ed\u5408\u6807\u7b7e\u5199\u5728\u6700\u540e\uff1a</body></html>",
     "```html\n<body>\n</body>\n```",
@@ -83,6 +82,14 @@ def test_old_tag_shape_and_marker_inside_code():
 def test_bare_marker_line_is_dropped_without_a_locator():
     assert _run(split_text(MARKER_ONLY)) == ("", MARKER_ONLY.split("\n", 1)[1])
     assert _run(split_text("  💭 **\n\n正文")) == ("", "正文")
+
+
+def test_marker_glued_to_the_text():
+    # Production after 416e9d2: the marker sits right before the reply, or before a
+    # plan written next to a tool call.
+    assert _run(split_text("💭当然记得你这个拟态火腿泡面啦 [表情:打招呼]")) == ("", "当然记得你这个拟态火腿泡面啦 [表情:打招呼]")
+    assert _run(split_text("🧠 明智之举！")) == ("", "明智之举！")
+    assert _run(split_text("💭调用 search_web 搜一下。", has_calls=True)) == ("调用 search_web 搜一下。", "")
 
 
 def test_text_next_to_tool_calls_is_all_thought():

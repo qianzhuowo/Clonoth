@@ -15,7 +15,9 @@ Shapes (production samples, see tests/test_thinking_leak.py):
   ``🧠Thinking Process:``, or a bare ``🧠💭``. The word must open the text and be
   followed by a colon (an optional short parenthetical before it) or end its line;
   a header with nothing after it is all thought:
-    - bare marker line (no words): the marker is all the thought; the rest is reply;
+    - leading markers without words (``🧠💭`` on its own line, or ``💭得嘞…`` glued
+      to the text): the markers are all the thought and are removed, the rest is
+      the reply;
     - the response also carries tool calls: the whole text is thought (the reply,
       if any, is in the call);
     - otherwise thought and reply have no reliable separator (they often share a
@@ -28,7 +30,9 @@ Shapes (production samples, see tests/test_thinking_leak.py):
 
 Ordinary replies (``思考一下再告诉你``, ``思维链很重要``, ``[表情:思考失败]…``,
 ``Thinking about it, …``, the words in mid-text) never start with a header and are
-untouched.
+untouched. A reply that opens with a 🧠/💭 emoji loses only that emoji: in
+production every such opening was the leak marker (``💭调用 search_web…``,
+``💭当然记得…``), and dropping a leading emoji never changes what the reply says.
 """
 from __future__ import annotations
 
@@ -111,9 +115,10 @@ def find_leak(text: str | None, *, has_calls: bool = False) -> Leak | None:
     rest = text[header.end():]
     first_line = rest.split("\n", 1)[0]
     if not header.group("word"):
-        # Bare marker: only a header when nothing else is on its line.
+        # Markers alone carry no thought and are dropped; text glued to them on the
+        # same line is the reply, or thought when the response also calls tools.
         if first_line.strip():
-            return None
+            return Leak(rest.strip(), "") if has_calls else Leak("", rest.lstrip())
         return Leak("", rest.split("\n", 1)[1].lstrip() if "\n" in rest else "")
     if not header.group("colon") and (first_line.strip() or header.group("note")):
         return None  # "思考一下…", "思维链很重要", "Thinking about it, …": a word, not a header

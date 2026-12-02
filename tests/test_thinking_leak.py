@@ -36,7 +36,11 @@ INLINE_THEN_BLANK = "思考: Let's immediately reply without leaking any thought
 # The whole text is thinking; the reply is in the finish call.
 THOUGHT_WITH_FINISH = "思考过程：\n老大问：“什么是lite版本”\n这是一个软件常识问题。\n要点：\n1. **先给结论**\n\n直接调用 `finish` 工具回复老大。"
 
+# The words in mid-text or without a colon are ordinary replies.
 CLEAN = (
+    "思维链很重要，但别发给我",
+    "思维过程（草稿）我就不发了",
+    "老大，思维链：就是一步步推理",
     "原来是炸酱面，是我眼拙 [表情:思考失败][SPLIT]不过二少你自己说全炫完了",
     "[表情:思考失败]刚才那下没转过来",
     "思考一下再告诉你",
@@ -128,6 +132,28 @@ def test_apply_snippet_takes_the_last_occurrence():
     leak = find_leak(DRAFT_THEN_REPLY)
     thought, reply = apply_snippet(leak, "早啊二少！")
     assert reply.startswith("早啊二少！不是，你昨天一盒肠粉吃了") and "Drafting" in thought
+
+
+# 思维 headers (production, after e880910): alone on a line, with a parenthetical, inline.
+CHAIN_LINE = "思维链\n草，那个包装袋反光晃眼，我居然看成不锈钢勺子了 [表情:思考失败]"
+NOTE_HEADER = ("思维过程（不要写进正文）：群友说看见你的脑子了，现在只在思考块里思考。\n\n"
+               "回复内容：直接吐槽。不准看快闭眼 [表情:红温了]")
+SELF_REMINDER = ("思维过程：注意模型自带思考块，不要在回复正文开头再写“思维过程：”了！直接输出回复正文！"
+                 "哼哼，少搁这儿跟我争宠套近乎 [表情:得意]")
+
+
+def test_chain_headers():
+    assert _run(split_text(CHAIN_LINE)) == ("", CHAIN_LINE.split("\n", 1)[1])
+    assert _run(split_text("思维链")) == ("", "")
+    thought, reply = _run(split_text(NOTE_HEADER, locate=_snippet("不准看快闭眼")))
+    assert reply == "不准看快闭眼 [表情:红温了]" and thought.startswith("群友说")
+    thought, reply = _run(split_text(SELF_REMINDER, locate=_snippet("哼哼，少搁这儿")))
+    assert reply == "哼哼，少搁这儿跟我争宠套近乎 [表情:得意]" and "模型自带思考块" in thought
+
+
+def test_inline_header_whose_reply_starts_at_the_colon_is_kept():
+    text = "思维链：就是让模型一步步推理再作答"
+    assert _run(split_text(text, locate=_snippet("就是让模型一步步"))) is None
 
 
 # ── one response: text and reply tool texts, into reasoning ──

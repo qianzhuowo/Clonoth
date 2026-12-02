@@ -52,9 +52,13 @@ from engine.thinking_leak import Locator, find_leak, split_text  # noqa: E402
 
 _REPLY_TOOLS = ("finish", "ask", "intermediate_reply")
 _BOT_LINE_RE = re.compile(r"^(\[\d{1,2}:\d{2}\] Bot: )(.*)$")
-_HEADER_HINT_RE = re.compile(r"\A\s*[*#>_ ]*(?:[\U0001F9E0\U0001F4AD]|(?:思考过程|思考|思路|推理过程|thinking|thoughts?)"
-                             r"(?:\s*process)?\s*[*_]*\s*[:：])", re.IGNORECASE)
+_HEADER_HINT_RE = re.compile(
+    r"\A\s*[*#>_ ]*(?:[\U0001F9E0\U0001F4AD]"
+    r"|(?:思维链过程|思维链|思维过程|思考过程)(?:\s*[（(][^）)]{1,20}[）)])?\s*(?:[:：]|\s)"  # compacted: "思维链 草，…"
+    r"|(?:思考|思路|推理过程|thinking|thoughts?)(?:\s*process)?\s*[*_]*\s*[:：])", re.IGNORECASE)
 _ANCHOR_STOP_RE = re.compile(r"[\[\]*`\n]")
+# A Bot line opening with only markers, no header word, then text.
+_MARK_ONLY_RE = re.compile(r"\A\s*[*#>_ ]*(?:[\U0001F9E0\U0001F4AD][*#>_ ]*)+(?=\S)(?!思|thinking|thought)", re.IGNORECASE)
 
 
 @dataclass
@@ -171,6 +175,8 @@ async def _clean_bot_lines(content: str, replies: list[str], locate: Locator | N
             split = await split_text(text, locate=locate)
             if split is not None and split[1].strip() and split[1] != text and split[0]:
                 cut = split[1]
+        if cut is None and _MARK_ONLY_RE.match(text):
+            cut = _MARK_ONLY_RE.sub("", text, count=1)  # "💭得嘞老大…": a marker glued to the reply
         if cut is None:
             items.append(Item(session, where, text, "", "整行删除"))
             continue

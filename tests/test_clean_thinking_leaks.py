@@ -77,11 +77,29 @@ def test_thought_only_message_is_deleted(tmp_path):
     path = _write(tmp_path, [
         {"id": "1", "role": "assistant", "content": [{"type": "text", "text": "思考过程：\n全是思考"}]},
         {"id": "2", "role": "assistant", "content": "下一条"},
+        {"id": "3", "role": "assistant", "content": "思维链"},
     ])
 
     async def locate(body):
         return "NONE"
     files, items = asyncio.run(ctl.plan(tmp_path, locate))
-    assert [i.action for i in items] == ["整条删除"]
+    assert [i.action for i in items] == ["整条删除", "整条删除"]
     ctl.apply(tmp_path, files)
     assert [r["id"] for r in _rows(path)] == ["2"]
+
+
+def test_compacted_chain_bot_line_is_cut_at_the_stored_reply(tmp_path):
+    reply = "草，那个包装袋反光晃眼，我居然看成不锈钢勺子了 [表情:思考失败]"
+    path = _write(tmp_path, [
+        {"id": "1", "role": "assistant", "content": "思维链\n" + reply},
+        {"id": "2", "role": "user", "content": "【群聊上下文记录】\n[12:23] Bot: 思维链 草，那个包装袋反光晃眼，我居然看成不锈钢勺子了 [表情包: 思考失败]\n"
+                                              "[12:24] Bot: 思考 一下再说\n"
+                                              "[12:25] Bot: 💭得嘞老大，这就开画"},
+    ])
+    files, items = asyncio.run(ctl.plan(tmp_path, None))
+    assert [i.action for i in items] == ["剥离", "剥离", "剥离"]
+    ctl.apply(tmp_path, files)
+    assistant, user = _rows(path)
+    assert assistant["content"] == reply
+    assert user["content"].endswith("[12:23] Bot: 草，那个包装袋反光晃眼，我居然看成不锈钢勺子了 [表情包: 思考失败]\n"
+                                     "[12:24] Bot: 思考 一下再说\n[12:25] Bot: 得嘞老大，这就开画")

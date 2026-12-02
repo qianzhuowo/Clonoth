@@ -10,8 +10,11 @@ Shapes (production samples, see tests/test_thinking_leak.py):
 * Gateway relay: first line ``thinking`` / ``<thinking>`` (optionally after a few
   non-ASCII garbage chars), thought closed by ``</body>`` or ``</thinking>`` outside
   code. Cut at the marker; with no marker the whole text is thought.
-* Model-written header, first line such as ``思考过程：``, ``思考: …``,
-  ``🧠 **Thought Process:**``, ``🧠Thinking Process:``, or a bare ``🧠💭``:
+* Model-written header, first line such as ``思考过程：``, ``思考: …``, ``思维链``,
+  ``思维链过程：``, ``思维过程（不要写进正文）：…``, ``🧠 **Thought Process:**``,
+  ``🧠Thinking Process:``, or a bare ``🧠💭``. The word must open the text and be
+  followed by a colon (an optional short parenthetical before it) or end its line;
+  a header with nothing after it is all thought:
     - bare marker line (no words): the marker is all the thought; the rest is reply;
     - the response also carries tool calls: the whole text is thought (the reply,
       if any, is in the call);
@@ -19,10 +22,13 @@ Shapes (production samples, see tests/test_thinking_leak.py):
       line). A locator call asks the model where the reply begins and must answer
       with a verbatim snippet of the text; the host cuts only the prefix before
       that snippet, so the reply is never rewritten. Without a usable answer only
-      the header itself is removed.
+      the header itself is removed. When the header carries text on its own line
+      (「思维链：就是让模型…」) and the locator says the reply starts right after
+      the colon, the text was an ordinary reply and stays as it was.
 
-Ordinary replies (``思考一下再告诉你``, ``[表情:思考失败]…``, ``Thinking about it, …``)
-never start with a header line and are untouched.
+Ordinary replies (``思考一下再告诉你``, ``思维链很重要``, ``[表情:思考失败]…``,
+``Thinking about it, …``, the words in mid-text) never start with a header and are
+untouched.
 """
 from __future__ import annotations
 
@@ -43,9 +49,13 @@ _CODE_RE = re.compile(r"```.*?(?:```|$)|`[^`\n]*`", re.DOTALL)
 
 _DECOR = r"[ \t*#>_]*"
 _MARK = r"[\U0001F9E0\U0001F4AD]"  # 🧠 💭
-_WORD = r"(?:思考过程|思考|思路|推理过程|thinking(?:[ \t]+process)?|thoughts?(?:[ \t]+process)?)"
+_WORD = (r"(?:思维链过程|思维链|思维过程|思考过程|思考|思路|推理过程"
+         r"|thinking(?:[ \t]+process)?|thoughts?(?:[ \t]+process)?)")
+# 「思维过程（不要写进正文）：」: a short parenthetical between the word and the colon.
+_NOTE = r"[（(][^）)\n]{1,20}[）)]"
 _HEADER_RE = re.compile(
-    rf"\A\s*{_DECOR}(?P<mark>(?:{_MARK}{_DECOR})*)(?:(?P<word>{_WORD}){_DECOR}(?P<colon>[:：]{_DECOR})?)?",
+    rf"\A\s*{_DECOR}(?P<mark>(?:{_MARK}{_DECOR})*)"
+    rf"(?:(?P<word>{_WORD}){_DECOR}(?P<note>{_NOTE}{_DECOR})?(?P<colon>[:：]{_DECOR})?)?",
     re.IGNORECASE,
 )
 
@@ -66,11 +76,13 @@ class Leak:
     """Thinking found at the start of a text.
 
     ``reply`` is None when the boundary is unknown; ``body`` (the text after the
-    header) is then what the locator searches.
+    header) is then what the locator searches. ``inline``: the header ends in a
+    colon with text after it on the same line (「思维过程：…」).
     """
     thought: str
     reply: str | None
     body: str = ""
+    inline: bool = False
 
 
 def _first_close_outside_code(text: str) -> re.Match[str] | None:
@@ -103,12 +115,12 @@ def find_leak(text: str | None, *, has_calls: bool = False) -> Leak | None:
         if first_line.strip():
             return None
         return Leak("", rest.split("\n", 1)[1].lstrip() if "\n" in rest else "")
-    if not header.group("colon") and first_line.strip():
-        return None  # "思考一下…", "Thinking about it, …": a word, not a header
+    if not header.group("colon") and (first_line.strip() or header.group("note")):
+        return None  # "思考一下…", "思维链很重要", "Thinking about it, …": a word, not a header
     body = rest.lstrip()
-    if has_calls:
+    if has_calls or not body.strip():
         return Leak(body.strip(), "")
-    return Leak("", None, body)
+    return Leak("", None, body, inline=bool(first_line.strip()))
 
 
 def apply_snippet(leak: Leak, snippet: str | None) -> tuple[str, str] | None:
@@ -151,6 +163,8 @@ async def split_text(text: str | None, *, has_calls: bool = False,
             log.warning("thinking locator failed: %s", exc)
             split = None
         if split is not None:
+            if leak.inline and not split[0]:
+                return None  # "思维链：就是…" whose reply starts at the colon: not a leak
             return split
         log.warning("thinking locator answer unusable; removing the header only")
     return header_only(leak)

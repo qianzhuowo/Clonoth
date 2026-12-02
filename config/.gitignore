@@ -5,6 +5,8 @@
 /prompts/**
 !/prompts/**/
 !/prompts/**/*.example.*
+# 已迁入 prompts/fragments/ 的旧节点片段（如 nodes/_persona.md）；尚未运行 scripts/migrate_prompts_to_presets.py 的现场仍有私有副本
+/nodes/_*.md
 # 由 QQ 适配器在运行时维护的收藏表情清单（adapters/onebot/emoji_handler.py）
 /qq_custom_faces.txt
 /qq_custom_faces.json

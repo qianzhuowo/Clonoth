@@ -105,7 +105,9 @@ playwright-report/
 profile*.out
 *.speedscope.json
 
-# Ad-hoc scripts, screenshots and dumps at the repo root
+# Ad-hoc scripts, screenshots, notes and dumps at the repo root
+/_*.md
+/_*/
 /test_*.py
 /*_test.py
 /debug_*.py

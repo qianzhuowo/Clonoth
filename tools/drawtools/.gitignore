@@ -2,3 +2,5 @@
 /settings.yaml
 /character_tags.yaml
 /taglint.yaml
+# 已迁入 config/prompts/fragments/novelai/ 的旧提示词目录；尚未运行迁移脚本的现场仍有私有副本
+/prompts/

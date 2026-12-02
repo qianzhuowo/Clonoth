@@ -13,13 +13,13 @@ from typing import Any
 
 from .stream_buffer import _StreamBuffer
 from .call_deadline import CallDeadline
-from .thought_signatures import strip_thought_signatures
+from .thought_signatures import clean_tool_call_id, strip_thought_signatures
 # [2026-10-19] DSML 流式过滤：DeepSeek 原生工具标记在未结构化时会混进
 # 正文 token 流，必须在 flush 给前端之前就吞掉，否则用户会看到
 # <｜DSML｜tool_calls> 之类的协议文本。
 from providers.dsml import StreamFilter as _DSMLStreamFilter
 from providers.failure import BAD_SIGNATURE, COOLDOWN, EMPTY, QUOTA_KINDS, TOO_LONG, classify, retry_delay
-from providers.base import ProviderResponse, ToolCall
+from providers.base import ProviderResponse, ToolCall, sanitize_tool_call_id
 from ..attachments import prepare_messages_for_llm
 from ..vision import images_allowed, strip_and_describe_images
 from ..thinking_leak import clean_response, provider_locator
@@ -116,20 +116,40 @@ def _add_usage(rctx: Any, usage: dict[str, int] | None) -> None:
             total[key] = total.get(key, 0) + usage[key]
 
 
-def drop_foreign_reasoning(messages: list[dict[str, Any]], channel: str, model: str) -> list[dict[str, Any]]:
-    """Signatures and thinking content are only valid for the channel + model that produced them.
+def _foreign_tool_call_id(tc_id: Any) -> Any:
+    """A tool call id as another channel may receive it: without the signature suffix
+    an OpenAI-compatible gateway encoded into it, restricted to ``[A-Za-z0-9_-]``."""
+    return sanitize_tool_call_id(clean_tool_call_id(tc_id)) if isinstance(tc_id, str) else tc_id
 
-    Assistant turns recorded with another channel/model (or with no provenance) keep their
-    text and tool calls; thought signatures, raw provider parts and reasoning are removed.
+
+def drop_foreign_reasoning(messages: list[dict[str, Any]], channel: str, model: str) -> list[dict[str, Any]]:
+    """Provider-opaque data is only valid for the channel + model that produced it.
+
+    Assistant turns recorded on this channel + model go out verbatim, tool call ids
+    included (LiteLLM encodes Gemini thought signatures into them). Turns recorded
+    with another channel/model (or with no provenance) keep their text and tool
+    calls; thought signatures, raw provider parts and reasoning are removed and
+    tool call ids are normalized. A tool result follows its call: its
+    ``tool_call_id`` is normalized the same way unless the call is this channel's own.
     """
     out: list[dict[str, Any]] = []
+    own_ids: set[str] = set()
     for msg in messages:
-        if msg.get("role") != "assistant":
+        role = msg.get("role")
+        if role == "tool":
+            tc_id = msg.get("tool_call_id")
+            if isinstance(tc_id, str) and tc_id not in own_ids and _foreign_tool_call_id(tc_id) != tc_id:
+                msg = {**msg, "tool_call_id": _foreign_tool_call_id(tc_id)}
+            out.append(msg)
+            continue
+        if role != "assistant":
             out.append(msg)
             continue
         key = "_meta" if isinstance(msg.get("_meta"), dict) else "meta"
         meta = msg.get(key) if isinstance(msg.get(key), dict) else {}
         if channel and meta.get("channel") == channel and meta.get("model") == model:
+            own_ids.update(str(tc["id"]) for tc in msg.get("tool_calls") or []
+                           if isinstance(tc, dict) and tc.get("id"))
             out.append(msg)
             continue
         clean = {k: v for k, v in msg.items() if k not in _REASONING_KEYS}
@@ -137,8 +157,12 @@ def drop_foreign_reasoning(messages: list[dict[str, Any]], channel: str, model: 
             clean[key] = {k: v for k, v in meta.items()
                           if k not in ("metadata", "reasoning", "has_reasoning", "thought_summary")}
         if isinstance(msg.get("tool_calls"), list):
-            clean["tool_calls"] = [{k: v for k, v in tc.items() if k != "extra_content"} if isinstance(tc, dict) else tc
-                                   for tc in msg["tool_calls"]]
+            clean["tool_calls"] = [
+                {**{k: v for k, v in tc.items() if k != "extra_content"},
+                 **({"id": _foreign_tool_call_id(tc["id"])} if "id" in tc else {})}
+                if isinstance(tc, dict) else tc
+                for tc in msg["tool_calls"]
+            ]
         out.append(clean)
     return out
 

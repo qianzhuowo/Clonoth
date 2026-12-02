@@ -7,7 +7,7 @@ from typing import Any, Awaitable, Callable
 
 import httpx
 
-from .base import BaseProvider, ProviderResponse, ToolCall, sanitize_tool_call_id
+from .base import BaseProvider, ProviderResponse, ToolCall
 from .http_meta import http_failure, transport_failure
 
 log = logging.getLogger(__name__)
@@ -234,12 +234,6 @@ class OpenAIProvider(BaseProvider):
             clean["role"] = msg.get("role", "user")
             if "content" not in clean:
                 clean["content"] = msg.get("content", "")
-            # [AutoC 2026-07-28] 出口清洗：历史 JSONL 中可能存有含冒号的
-            # tool_call id（如 "grep:9"），在发送前统一替换为合规字符。
-            if "tool_calls" in clean and isinstance(clean["tool_calls"], list):
-                for _tc in clean["tool_calls"]:
-                    if isinstance(_tc, dict) and "id" in _tc:
-                        _tc["id"] = sanitize_tool_call_id(_tc["id"])
             if rf and clean["role"] == "assistant":
                 r_val = msg.get(rf)
                 if not isinstance(r_val, str) or not r_val:
@@ -256,8 +250,6 @@ class OpenAIProvider(BaseProvider):
                     clean[rf] = r_val
                 elif clean.get("tool_calls") or getattr(self_or_messages, "_always_backfill_reasoning", False):
                     clean[rf] = ""
-            if "tool_call_id" in clean and isinstance(clean["tool_call_id"], str):
-                clean["tool_call_id"] = sanitize_tool_call_id(clean["tool_call_id"])
             result.append(clean)
         # Prefill Guard：最后一条是 assistant 时追加 user 占位消息，
         # 防止某些 API 端点拒绝以 assistant 结尾的消息列表。

@@ -15,7 +15,12 @@ SKIP_THOUGHT_SIGNATURE = "skip_thought_signature_validator"
 
 
 def sanitize_tool_call_id(raw_id: str) -> str:
-    """将 tool_call id 中不合规的字符替换为下划线。"""
+    """将 tool_call id 中不合规的字符替换为下划线。
+
+    Provider 返回的 id 原样保存、原样回传给产生它的渠道（LiteLLM 会把 Gemini
+    思考签名编码进 id）；只有回放给其他渠道时由 llm_call.drop_foreign_reasoning
+    调用这里规范化。
+    """
     if not raw_id:
         return raw_id
     return _TOOL_ID_CLEAN_RE.sub('_', raw_id)
@@ -29,11 +34,6 @@ class ToolCall:
     # Provider-opaque per-call data that must be echoed back verbatim on the next
     # request, e.g. Gemini's OpenAI-compat {"google": {"thought_signature": ...}}.
     extra_content: dict[str, Any] | None = None
-
-    def __post_init__(self):
-        # 入口防御：阻止脏 id 进入系统
-        if self.id:
-            self.id = sanitize_tool_call_id(self.id)
 
 
 @dataclass

@@ -152,7 +152,7 @@ export const PromptImportDialog = ({ open, onClose, targets, bindings, existingI
               </div>
               <div>
                 <FieldLabel>名称</FieldLabel>
-                <TextInput aria-label="导入预设名称" onChange={(e) => setName(e.target.value)} placeholder="缺省 = id" value={name} />
+                <TextInput aria-label="导入预设名称" onChange={(e) => setName(e.target.value)} placeholder="默认 = id" value={name} />
               </div>
               <div>
                 <FieldLabel>类型（target）</FieldLabel>

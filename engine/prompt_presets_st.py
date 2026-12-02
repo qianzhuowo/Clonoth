@@ -175,7 +175,7 @@ def convert_st_preset(source: Any, *, preset_id: str, name: str = "", target: st
     squash = data.get("squash_system_messages")
     merge = squash if isinstance(squash, bool) else False
     out.merge_note = (f"merge_adjacent_roles = {str(merge).lower()}（源 squash_system_messages = "
-                      f"{str(squash).lower() if isinstance(squash, bool) else '缺省'}；酒馆缺省 false）。差异：酒馆只合并相邻、"
+                      f"{str(squash).lower() if isinstance(squash, bool) else '默认'}；酒馆默认 false）。差异：酒馆只合并相邻、"
                       "无 name 的 system 消息，且也合并聊天记录与注入的 system 消息；A 合并相邻同角色（system / user / "
                       "assistant）的静态条目，槽位打断合并，带 depth 的条目不参与，聊天记录不合并。两边都用一个换行连接。")
 

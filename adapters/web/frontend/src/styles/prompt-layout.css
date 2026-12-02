@@ -1,0 +1,294 @@
+/* 提示词结构编辑器的共享视觉规则（唯一一份）。
+   使用方：
+   - 设置「提示词」页的 React 编辑器（PromptLayoutEditor.tsx），由 main.tsx 引入；
+   - 插件面板 iframe（绘图「提示词模板」的 layout-editor.js）：不另写样式，由 themeBridge（components/plugins/themeBridge.ts）
+     把本文件的规则（选择器含 .ple / ple- 前缀，及 :root 里的 token）按宿主的实时样式表原文注入面板文档。
+   约定：
+   - 颜色只取 --duties-*；本文件在 :root 声明两组语义 token：
+     --duties-role-*（条目的 role：system / user / assistant / tool）与 --duties-src-*（预览段的来源 kind），
+     两组都映射到宿主调色板，编辑器的徽标与预览抽屉的段着色读的是同一组 token；
+   - 类名统一用 ple- 前缀（themeBridge 按这个前缀识别要注入的规则），交互状态用 class / data-* 表达。
+   源自 LittleWhiteBox（Apache-2.0，Copyright 2025 biex）modules/draw/shared/prompt-layout-editor.css。 */
+
+:root {
+  --duties-role-system: var(--duties-special);
+  --duties-role-user: var(--duties-success);
+  --duties-role-assistant: var(--duties-info);
+  --duties-role-tool: var(--duties-warning);
+  --duties-src-preset-entry: var(--duties-accent);
+  --duties-src-fragment: var(--duties-success);
+  --duties-src-section: var(--duties-info);
+  --duties-src-dynamic: var(--duties-special);
+  --duties-src-history: var(--duties-secondary);
+  --duties-src-turn: var(--duties-warning);
+  --duties-src-runtime: var(--duties-tertiary);
+  --duties-src-separator: var(--duties-border);
+  --duties-src-unknown: var(--duties-danger);
+  --duties-ple-group: var(--duties-accent);
+  --duties-ple-group-alt: var(--duties-special);
+}
+
+.ple {
+  --text-primary: var(--duties-text);
+  --text-secondary: var(--duties-secondary);
+  --text-muted: var(--duties-tertiary);
+  --bg-secondary: var(--duties-bg);
+  --bg-tertiary: var(--duties-muted);
+  --bg-input: var(--duties-bg);
+  --warning: var(--duties-warning);
+  --border-focus: var(--duties-accent);
+  --accent-soft: color-mix(in srgb, var(--duties-accent) 12%, transparent);
+  --ple-builtin-bg: transparent;
+  --ple-editable-bg: color-mix(in srgb, var(--duties-text) 6%, transparent);
+  --ple-edit: var(--border-focus);
+  --ple-mono: ui-monospace, 'Geist Mono', 'Cascadia Code', Menlo, Consolas, monospace;
+  display: flex; flex-direction: column; gap: 10px; min-width: 0; max-width: 100%; box-sizing: border-box;
+  color: var(--text-primary); font-size: 12px; line-height: 1.6;
+}
+.ple *, .ple *::before, .ple *::after { box-sizing: border-box; }
+
+.ple-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; min-width: 0; }
+.ple-headline { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* 整个编辑器的折叠：只剩标题行（含按钮）和“共 N 条”。 */
+.ple-collapse {
+  flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0;
+  border: 1px solid transparent; border-radius: 4px; background: none; color: var(--text-secondary); font: inherit; cursor: pointer;
+}
+.ple-collapse:hover { color: var(--text-primary); border-color: var(--duties-border); }
+.ple-collapse-icon { display: inline-block; transition: transform .15s; }
+.ple-collapse.collapsed .ple-collapse-icon { transform: rotate(-90deg); }
+.ple-collapsed-count { flex-shrink: 0; font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.ple-collapsed-count[hidden] { display: none; }
+.ple.collapsed > .ple-hint,
+.ple.collapsed > .ple-selection-bar,
+.ple.collapsed > .ple-list,
+.ple.collapsed > .ple-undo-bar,
+.ple.collapsed > .ple-status { display: none; }
+.ple-title { font-size: 13px; font-weight: 600; color: var(--duties-accent); letter-spacing: 0.05em; }
+.ple-dirty { padding: 1px 8px; border: 1px solid var(--warning); border-radius: 10px; color: var(--warning); font-size: 11px; white-space: nowrap; }
+.ple-dirty[hidden] { display: none; }
+.ple-actions { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+
+.ple-hint { margin: 0; font-size: 11px; color: var(--text-muted); overflow-wrap: anywhere; }
+.ple-hint[hidden] { display: none; }
+
+.ple-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 4px 12px;
+  border: 1px solid var(--duties-border); border-radius: 6px; background: var(--bg-tertiary); color: var(--text-primary);
+  font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap;
+}
+.ple-btn:hover:not(:disabled) { border-color: var(--text-secondary); }
+.ple-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.ple-btn-primary { background: var(--accent-soft); border-color: var(--duties-accent); color: var(--text-primary); font-weight: 500; }
+.ple-btn-primary:hover:not(:disabled) { background: var(--bg-tertiary); border-color: var(--duties-accent); }
+.ple-btn-danger { color: var(--duties-danger); border-color: color-mix(in srgb, var(--duties-danger) 40%, transparent); }
+.ple-btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--duties-danger) 12%, transparent); border-color: var(--duties-danger); }
+.ple-btn-small { min-height: 26px; padding: 2px 10px; }
+.ple-btn[aria-pressed="true"] { border-color: var(--duties-accent); color: var(--duties-accent); }
+.ple-btn:focus-visible,
+.ple-collapse:focus-visible,
+.ple-icon-btn:focus-visible,
+.ple-main:focus-visible,
+.ple-handle:focus-visible,
+.ple-input:focus-visible,
+.ple-select:focus-visible,
+.ple-textarea:focus-visible,
+.ple-group-label:focus-visible,
+.ple-toggle input:focus-visible { outline: 2px solid var(--duties-accent); outline-offset: 1px; }
+
+/* ---- 列表、分组 ---- */
+.ple-list { display: flex; flex-direction: column; gap: 0; min-width: 0; border-top: 1px solid var(--duties-border); }
+.ple-stage { min-width: 0; }
+/* 程序预先构建 / 引擎固定的行（只读） */
+.ple-fixed { background: var(--ple-builtin-bg); border-bottom: 1px solid var(--duties-border); }
+/* 分组靠左侧竖排的组名区分：组名文字和右边的粗竖线同色（相邻两组交替），竖线向右带约 64px 的同色渐变。 */
+.ple-group { --ple-grp-c: var(--duties-ple-group); display: grid; grid-template-columns: 2.7em minmax(0, 1fr); gap: 0; align-items: stretch; }
+.ple-group.alt { --ple-grp-c: var(--duties-ple-group-alt); }
+/* 行少的组比竖排的组名还矮：让最后一行吃掉多出来的高度，分隔线总贴着组的底边。 */
+.ple-group-rows { min-width: 0; display: flex; flex-direction: column; background: linear-gradient(to right, color-mix(in srgb, var(--ple-grp-c) 16%, transparent), transparent 64px); }
+.ple-group-rows > :last-child { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; }
+.ple-group-label {
+  display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 0; margin: 0;
+  writing-mode: vertical-rl; font: inherit; font-size: 13px; font-weight: 700; letter-spacing: 0.16em; color: var(--ple-grp-c);
+  background: none; border: 0; border-right: 4px solid var(--ple-grp-c); border-bottom: 1px solid var(--duties-border); white-space: nowrap;
+}
+/* 组名上的拖动把手：与行首把手同字号、同字距，颜色随组名。 */
+.ple-group-grip { writing-mode: horizontal-tb; font-size: 14px; font-weight: 400; letter-spacing: -2px; line-height: 1; }
+.ple-group-label[data-ple-drag] { cursor: grab; touch-action: none; user-select: none; }
+.ple-group-label[data-ple-drag]:hover, button.ple-group-label:hover { filter: brightness(1.15); }
+button.ple-group-label { cursor: pointer; }
+/* 组折叠：组内只留一行“已折叠 N 条”。 */
+.ple-group.collapsed .ple-group-rows > :not(.ple-group-folded) { display: none; }
+.ple-group-folded { display: none; padding: 8px 10px; font-size: 12px; color: var(--text-muted); border-bottom: 1px solid var(--duties-border); }
+.ple-group.collapsed .ple-group-folded { display: flex; }
+.ple-group-note { padding: 4px 10px 6px; font-size: 11px; color: var(--text-muted); border-bottom: 1px solid var(--duties-border); overflow-wrap: anywhere; }
+.ple-group-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px; border-bottom: 1px solid var(--duties-border); }
+.ple-group-rows > .ple-group-add:last-child { flex-direction: row; justify-content: flex-start; align-items: center; }
+.ple-group.drop-into .ple-group-rows { box-shadow: inset 0 0 0 2px var(--duties-accent); }
+.ple-group.drop-blocked .ple-group-rows { box-shadow: inset 0 0 0 2px var(--duties-danger); }
+.ple-stage.dragging { opacity: 0.45; }
+.ple-stage.drop-before, .ple-row.drop-before { box-shadow: 0 -2px var(--duties-accent); position: relative; z-index: 1; }
+.ple-stage.drop-after, .ple-row.drop-after { box-shadow: 0 2px var(--duties-accent); position: relative; z-index: 1; }
+
+/* ---- 行 ---- */
+.ple-row { min-width: 0; border: 0; border-bottom: 1px solid var(--duties-border); border-radius: 0; background: transparent; }
+.ple-row:hover { background: var(--accent-soft); }
+.ple-row.expanded { background: var(--bg-secondary); }
+/* 内置块 / 片段行：能就地编辑的行另有一层淡灰底（ple-editable）。 */
+.ple-row.ple-builtin { background: var(--ple-builtin-bg); }
+.ple-row.ple-builtin:hover,
+.ple-row.ple-builtin.selected { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--ple-builtin-bg); }
+.ple-row.ple-builtin.expanded { background: var(--bg-secondary); }
+.ple-row.ple-builtin.ple-editable:not(.expanded) { background: var(--ple-editable-bg); }
+.ple-row.ple-builtin.ple-editable:not(.expanded):hover,
+.ple-row.ple-builtin.ple-editable.selected:not(.expanded) { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--ple-editable-bg); }
+.ple-row.expanded .ple-summary { display: none; }
+.ple-row.off .ple-label,
+.ple-row.off .ple-count { opacity: 0.55; text-decoration: line-through; }
+.ple-row.selected { background: var(--accent-soft); }
+.ple-row.dragging { opacity: 0.45; }
+.ple-row.invalid { box-shadow: inset 3px 0 0 var(--duties-danger); }
+.ple-row.focused { box-shadow: inset 0 0 0 2px var(--duties-accent); }
+body.ple-dragging, body.ple-dragging * { cursor: grabbing !important; user-select: none; }
+
+.ple-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; padding: 6px 6px; }
+.ple-handle {
+  flex-shrink: 0; width: 20px; padding: 0; border: 0; background: none; font: inherit; text-align: center;
+  color: var(--text-muted); cursor: grab; user-select: none; touch-action: none; letter-spacing: -2px;
+}
+.ple-handle:hover, .ple-handle:focus-visible { color: var(--text-primary); }
+.ple-handle:disabled, .ple-handle.locked { cursor: default; opacity: 0.35; }
+/* 选择框只在“多选”模式下出现。 */
+.ple-select-box { display: none; align-items: center; justify-content: center; flex-shrink: 0; min-width: 24px; min-height: 28px; cursor: pointer; }
+.ple.select-mode .ple-select-box { display: inline-flex; }
+.ple-select-box input { width: 16px; height: 16px; margin: 0; accent-color: var(--duties-accent); cursor: pointer; }
+.ple-select-box input:focus-visible { outline: 2px solid var(--duties-accent); outline-offset: 1px; }
+
+/* 角色徽标按 role 上色（文字照常保留，不只靠颜色传达）：底 / 边 / 字都由同一个 --ple-role 推出，
+   字色 = 色相与文字色各约一半，深浅主题都可读。 */
+.ple-role {
+  --ple-role: var(--duties-tertiary);
+  flex-shrink: 0; min-width: 58px; padding: 1px 6px; border: 1px solid color-mix(in srgb, var(--ple-role) 34%, transparent); border-radius: 4px;
+  font-size: 10px; font-weight: 400; text-align: center; white-space: nowrap;
+  background: color-mix(in srgb, var(--ple-role) 15%, transparent); color: color-mix(in srgb, var(--ple-role) 55%, var(--duties-text));
+}
+.ple-role.system { --ple-role: var(--duties-role-system); }
+.ple-role.user { --ple-role: var(--duties-role-user); }
+.ple-role.assistant { --ple-role: var(--duties-role-assistant); }
+.ple-role.tool { --ple-role: var(--duties-role-tool); }
+
+/* 来源 kind 着色（预览段、编辑器里的来源徽标共用）：data-kind 取预览段的 kind。 */
+.ple-src { --ple-src: var(--duties-src-runtime); }
+.ple-src[data-kind="preset_entry"] { --ple-src: var(--duties-src-preset-entry); }
+.ple-src[data-kind="fragment"] { --ple-src: var(--duties-src-fragment); }
+.ple-src[data-kind="slot_section"] { --ple-src: var(--duties-src-section); }
+.ple-src[data-kind="dynamic_section"], .ple-src[data-kind="dynamic"] { --ple-src: var(--duties-src-dynamic); }
+.ple-src[data-kind="history"] { --ple-src: var(--duties-src-history); }
+.ple-src[data-kind="turn_input"] { --ple-src: var(--duties-src-turn); }
+.ple-src[data-kind="runtime"] { --ple-src: var(--duties-src-runtime); }
+.ple-src[data-kind="separator"] { --ple-src: var(--duties-src-separator); }
+.ple-src[data-kind="unknown"] { --ple-src: var(--duties-src-unknown); }
+/* 预览原文里的段：淡底 + 下划线。 */
+.ple-seg { background: color-mix(in srgb, var(--ple-src) 16%, transparent); box-shadow: inset 0 -2px 0 var(--ple-src); }
+.ple-seg[role="button"] { cursor: pointer; }
+.ple-seg[role="button"]:hover, .ple-seg[role="button"]:focus-visible { background: color-mix(in srgb, var(--ple-src) 30%, transparent); outline: 1px solid var(--ple-src); }
+/* 来源徽标（编辑器行、图例）：描边 + 左侧色条，和实心的 role 徽标形态不同。
+   .ple-role / .ple-badge / .ple-seg 只用 --duties-*，在 .ple 容器之外（预览抽屉）也能单独使用。 */
+.ple-badge {
+  flex-shrink: 0; padding: 0 6px; border: 1px solid var(--duties-border); border-radius: 4px; font-size: 10px; line-height: 16px;
+  color: var(--duties-secondary); white-space: nowrap;
+}
+.ple-badge.ple-src { border-color: color-mix(in srgb, var(--ple-src) 50%, transparent); box-shadow: inset 3px 0 0 var(--ple-src); color: var(--duties-text); }
+.ple-badge.warn { border-color: var(--duties-warning); color: var(--duties-warning); }
+
+.ple-label { font-size: 13px; font-weight: 400; color: var(--text-primary); overflow-wrap: anywhere; }
+/* 粗体只用来强调带笔形按钮的可编辑内置行；可编辑行的标题是按钮（.ple-main 把 font 继承回去），用更高的选择器压回来。 */
+.ple-builtin.ple-editable .ple-label { font-weight: 700; }
+.ple-label.muted { font-weight: 400; color: var(--text-secondary); }
+.ple-summary { order: 10; flex: 1 1 4em; min-width: 0; font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 内置行与固定行的列：角色徽标 | 标题（固定宽度）| 摘要（吃掉剩余宽度）| 预览格 | 编辑格。 */
+.ple-builtin .ple-label, .ple-fixed .ple-label { flex: 0 1 156px; min-width: 0; }
+.ple-builtin .ple-main.ple-label { flex: 0 1 156px; min-height: 0; padding: 0; }
+.ple-slot { display: flex; align-items: center; justify-content: center; flex: 0 0 60px; min-width: 0; }
+.ple-slot:nth-last-child(2) { margin-left: auto; }
+.ple-slot .ple-btn { min-width: 52px; }
+@media (min-width: 769px) {
+  .ple-row .ple-summary, .ple-fixed .ple-summary { order: 0; }
+}
+/* 笔形图标按钮：强调色外框 + 同色图标 + 淡底。 */
+.ple-icon-btn {
+  flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 26px; padding: 0;
+  border: 1px solid var(--ple-edit); border-radius: 6px; background: var(--accent-soft); color: var(--ple-edit); cursor: pointer;
+}
+.ple-icon-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ple-icon-btn:hover { color: var(--text-primary); }
+.ple-icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.ple-count { flex-shrink: 0; margin-left: auto; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+.ple-chevron { flex-shrink: 0; width: 1em; text-align: center; color: var(--text-secondary); }
+
+.ple-toggle { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 28px; min-height: 28px; cursor: pointer; }
+.ple-toggle input { width: 16px; height: 16px; margin: 0; accent-color: var(--duties-accent); cursor: pointer; }
+.ple-toggle input:disabled { cursor: not-allowed; opacity: 0.5; }
+.ple-main {
+  display: flex; align-items: center; flex: 1 1 8em; gap: 8px; min-width: 0; min-height: 30px; padding: 4px 4px;
+  border: none; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.ple-main .ple-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+
+/* ---- 展开后的表单 ---- */
+.ple-body { display: flex; flex-direction: column; gap: 8px; padding: 4px 10px 10px; border-top: 1px solid var(--duties-border); }
+.ple-fields { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; padding-top: 8px; }
+.ple-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12px; color: var(--text-secondary); }
+.ple-builtin-editor > .ple-field { padding-top: 8px; }
+.ple-field-grow { flex: 1 1 12em; }
+.ple-input, .ple-select, .ple-textarea {
+  width: 100%; min-width: 0; padding: 6px 10px; border: 1px solid var(--duties-border); border-radius: 6px;
+  background: var(--bg-input); color: var(--text-primary); font: inherit; font-size: 13px;
+}
+.ple-input:disabled, .ple-select:disabled, .ple-textarea:disabled { opacity: 0.7; }
+.ple-textarea { min-height: 120px; resize: vertical; font-family: var(--ple-mono); font-size: 12px; line-height: 1.6; }
+.ple-builtin-editor .ple-textarea { min-height: 260px; }
+.ple-body-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 10px; }
+.ple-builtin-state { margin-right: auto; font-size: 12px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.ple-builtin-state[data-dirty="true"] { color: var(--warning); }
+.ple-radio-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; font-size: 12px; color: var(--text-secondary); }
+.ple-radio-row label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.ple-radio-row input { accent-color: var(--duties-accent); }
+.ple-issues { margin: 0; padding: 0 10px 6px 34px; font-size: 12px; color: var(--duties-danger); }
+.ple-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--warning); border-radius: 6px; font-size: 12px; color: var(--text-primary); }
+.ple-notice.danger { border-color: var(--duties-danger); color: var(--duties-danger); }
+/* 只读预览：沿用文本框外观，去掉最小高度（由内容撑高），底色略深表示不可编辑。 */
+.ple-preview { display: block; width: calc(100% - 12px); min-height: 0; max-height: 360px; margin: 0 6px 8px; background: var(--bg-tertiary); cursor: text; }
+.ple-preview[hidden] { display: none; }
+
+.ple-selection-bar, .ple-undo-bar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; min-width: 0; padding: 6px 10px;
+  border: 1px solid var(--border-focus); border-radius: 6px; background: var(--accent-soft); font-size: 12px; color: var(--text-primary);
+}
+.ple-selection-bar[hidden], .ple-undo-bar[hidden] { display: none; }
+.ple-selection-count { margin-right: 4px; font-weight: 600; }
+.ple-selection-note, .ple-undo-text { color: var(--text-secondary); overflow-wrap: anywhere; }
+.ple-undo-text { flex: 1 1 10em; color: var(--text-primary); }
+
+.ple-status { font-size: 12px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.ple-status:empty { display: none; }
+
+@media (max-width: 768px) {
+  .ple-row, .ple-line { max-width: 100%; }
+  .ple-summary { flex-basis: 100%; padding-left: 40px; white-space: nowrap; }
+  .ple-btn { min-height: 44px; }
+  .ple-main { min-height: 44px; }
+  .ple-icon-btn { width: 44px; height: 44px; }
+  .ple-handle { width: 32px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  .ple-toggle { min-width: 44px; min-height: 44px; }
+  .ple-select-box { min-width: 44px; min-height: 44px; }
+  .ple-input, .ple-select { min-height: 44px; }
+}
+@media (hover: none) and (pointer: coarse) {
+  .ple-btn, .ple-btn-small, .ple-main { min-height: 44px; }
+  .ple-icon-btn { width: 44px; height: 44px; }
+  .ple-handle { width: 32px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  .ple-toggle { min-width: 44px; min-height: 44px; }
+  .ple-select-box { min-width: 44px; min-height: 44px; }
+  .ple-input, .ple-select { min-height: 44px; }
+}

@@ -34,7 +34,7 @@ def test_default_preset_markers_order_squash_and_macros() -> None:
     assert [m["identifier"] for m in rep["skipped_markers"]] == [
         "worldInfoBefore", "personaDescription", "charDescription", "charPersonality", "scenario",
         "worldInfoAfter", "dialogueExamples"]
-    assert r.preset["merge_adjacent_roles"] is False and "缺省 false" in rep["merge_note"]
+    assert r.preset["merge_adjacent_roles"] is False and "默认 false" in rep["merge_note"]
     main = r.preset["entries"][0]
     assert main["role"] == "system" and main["content"].count("{{node_name}}") == 2 and "{{user}}" in main["content"]
     assert {"entry_id": "main", "macro": "{{char}}", "to": "{{node_name}}", "count": 2} in rep["macros_mapped"]

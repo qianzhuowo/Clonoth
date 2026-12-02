@@ -198,7 +198,7 @@ supervisor 进程（sync fire）：`on_inbound_message`、`on_schedule_tick`、`
 | `author` | 作者。 |
 | `handler_class` | 可选。hook handler 类名；配合 `hook_points` 构成自动发现模式。 |
 | `hook_points` | 可选。`[(hook点, 方法名)]` 列表，loader 自动注册。 |
-| `priority` | 可选。hook 执行优先级，缺省读实例的 `priority` 属性。 |
+| `priority` | 可选。hook 执行优先级，默认读实例的 `priority` 属性。 |
 | `wants_context` | 可选。为 true 时 handler 类构造收到 EngineContext；不声明则零参构造。 |
 | `tools` | 可选。工具声明列表，注册进 ToolRegistry。 |
 | `web` | 可选。前端贡献（panels/slots/annotators/styles），见后文。 |
@@ -414,7 +414,7 @@ PLUGIN_META = {
     ...,
     "nodes": [
         {"id": "my.node", "type": "ai", "name": "My Node"},
-        {"file": "nodes/other.yaml"},   # 包内文件引用，id 缺省取文件名
+        {"file": "nodes/other.yaml"},   # 包内文件引用，id 默认取文件名
     ],
     "prompts": [
         {"file": "prompts/my.node.yaml"},   # 提示词预设，格式同 config/prompts/<id>.yaml
@@ -448,7 +448,7 @@ if routes is not None:
 
 插件可声明前端贡献，web 前端启动时从 `/v1/plugins` 读取 manifest 消费：
 
-- `panels`：iframe 面板，`slot: "right"`（聊天右栏）或 `"settings"`（设置区独立 tab）。面板内用 `window.parent.__CLONOTH_BOOT__` 取 token/sessionId；宿主自动注入主题变量与滚动条规则。声明 `replaces: "files"` 时在同一 overlayId 上与宿主内置面板竞争，`priority` 缺省 50，高于宿主内置的 0，卸载后自动回落内置实现。
+- `panels`：iframe 面板，`slot: "right"`（聊天右栏）或 `"settings"`（设置区独立 tab）。面板内用 `window.parent.__CLONOTH_BOOT__` 取 token/sessionId；宿主自动注入主题变量与滚动条规则，以及共享的提示词结构编辑器样式（`ple-*` 类名，见 [configuration.md](configuration.md)「提示词预设」）。声明 `replaces: "files"` 时在同一 overlayId 上与宿主内置面板竞争，`priority` 默认 50，高于宿主内置的 0，卸载后自动回落内置实现。
 - `slots`：槽位脚本，`script` 为 ES module 源码（或 `{"file": "client/x.js"}` 引用文件）。上下文 `{ el, data, api, state, events }`；`mode: "replace"` 可接管整个槽位。
 - `styles`：全局 CSS（或 `{"file": ...}` 引用）。
 

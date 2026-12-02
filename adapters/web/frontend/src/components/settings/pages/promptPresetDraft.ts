@@ -1,4 +1,4 @@
-// 提示词页的纯逻辑：草稿条目的排序/启停/校验、预览段 → 着色与条目定位。
+// 提示词页的纯逻辑：草稿条目的启停/校验、预览段 → 图例与条目定位（分组与移动见 promptLayoutView.ts）。
 // 校验规则与 engine/prompt_presets.py 的 parse_preset 同义（前端只为就地提示，最终以后端 422 为准）。
 import type { PresetData, PresetEntryData, PreviewSegment, PromptTargetSpec, TargetSlotSpec } from '../../../api/supervisor/prompts';
 
@@ -29,7 +29,7 @@ export function toPresetData(base: PresetData, entries: DraftEntry[]): PresetDat
   return { ...base, entries: entries.map((entry) => entry.data) };
 }
 
-/** 判断未保存用的指纹：缺省值（enabled: true、merge_adjacent_roles: true）与未定义字段不算差异。 */
+/** 判断未保存用的指纹：默认值（enabled: true、merge_adjacent_roles: true）与未定义字段不算差异。 */
 export function presetFingerprint(data: PresetData | null | undefined): string {
   if (!data) return '';
   const { merge_adjacent_roles: merge, entries, ...rest } = data;
@@ -45,7 +45,7 @@ export function presetFingerprint(data: PresetData | null | undefined): string {
 const historyIndex = (entries: DraftEntry[]) => entries.findIndex((entry) => entry.data.slot === SLOT_HISTORY);
 
 /** 没有 target 词表时按引擎节点（node）的规则：有会话历史槽位、section 槽位。 */
-const isNodeTarget = (target?: PromptTargetSpec) => !target || target.slots.some((slot) => slot.slot === SLOT_HISTORY);
+export const isNodeTarget = (target?: PromptTargetSpec) => !target || target.slots.some((slot) => slot.slot === SLOT_HISTORY);
 
 /** 条目对应的槽位声明（section:<name> 对应 node 词表里的 section: 前缀项）。 */
 export function slotSpecOf(entry: PresetEntryData, target?: PromptTargetSpec): TargetSlotSpec | undefined {
@@ -61,23 +61,7 @@ const slotOrderOk = (entries: DraftEntry[], target?: PromptTargetSpec) => {
   return seen.every((value, index) => index === 0 || seen[index - 1] <= value);
 };
 
-/** node：section 槽位只能在 history 之前；ordered_slots 的 target：槽位相对顺序固定。违反时拒绝这次移动（返回原数组）。 */
-export function moveEntry(entries: DraftEntry[], from: number, to: number, target?: PromptTargetSpec): DraftEntry[] {
-  if (from === to || from < 0 || to < 0 || from >= entries.length || to >= entries.length) return entries;
-  const next = entries.slice();
-  const [item] = next.splice(from, 1);
-  next.splice(to, 0, item);
-  if (isNodeTarget(target)) {
-    const history = historyIndex(next);
-    if (history >= 0 && next.some((entry, index) => sectionOf(entry.data) && index > history)) return entries;
-  }
-  return slotOrderOk(next, target) ? next : entries;
-}
-
-export const canMove = (entries: DraftEntry[], from: number, to: number, target?: PromptTargetSpec) =>
-  moveEntry(entries, from, to, target) !== entries;
-
-/** 槽位能否停用看词表 can_disable（缺省不能）；文本条目随意。 */
+/** 槽位能否停用看词表 can_disable（默认不能）；文本条目随意。 */
 export const canToggle = (entry: PresetEntryData, target?: PromptTargetSpec) =>
   !isSlot(entry) || slotSpecOf(entry, target)?.can_disable === true;
 
@@ -169,25 +153,13 @@ export function nextEntryId(entries: DraftEntry[], base = 'entry'): string {
 
 // ----- 预览段 -----
 
-export interface SegmentTone {
-  /** 段背景/边框用的 --duties-* 变量。 */
-  color: string;
-  label: string;
-}
-
-const TONES: Record<string, SegmentTone> = {
-  preset_entry: { color: '--duties-accent', label: '预设条目' },
-  fragment: { color: '--duties-success', label: '片段' },
-  slot_section: { color: '--duties-info', label: 'section 槽位' },
-  dynamic_section: { color: '--duties-special', label: '动态 section' },
-  history: { color: '--duties-secondary', label: '会话历史' },
-  turn_input: { color: '--duties-warning', label: '本轮输入' },
-  runtime: { color: '--duties-tertiary', label: '运行时' },
-  separator: { color: '--duties-border', label: '分隔' },
-  unknown: { color: '--duties-danger', label: '未知来源' },
+const SEGMENT_LABELS: Record<string, string> = {
+  preset_entry: '预设条目', fragment: '片段', slot_section: 'section 槽位', dynamic_section: '动态 section',
+  history: '会话历史', turn_input: '本轮输入', runtime: '运行时', separator: '分隔', unknown: '未知来源',
 };
 
-export const segmentTone = (kind: string): SegmentTone => TONES[kind] || { color: '--duties-tertiary', label: kind };
+/** 预览段 kind 的图例文字；颜色由共享样式 .ple-src[data-kind]（styles/prompt-layout.css）给出。 */
+export const segmentLabel = (kind: string): string => SEGMENT_LABELS[kind] || kind;
 
 /** 预览段 → 当前草稿里对应条目的 key（预设条目/片段按 entry_id，section 按槽位名）；没有对应条目返回 ''。 */
 export function segmentEntryKey(segment: PreviewSegment, entries: DraftEntry[]): string {

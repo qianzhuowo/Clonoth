@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { PreviewSegment, PromptTargetSpec } from '../../../api/supervisor/prompts';
 import {
-  canDelete, canToggle, moveEntry, segmentEntryKey, segmentTone, splitMessageBySegments, toDraftEntries, toggleEntry, validateDraft,
+  canDelete, canToggle, segmentEntryKey, splitMessageBySegments, toDraftEntries, toggleEntry, validateDraft,
 } from './promptPresetDraft';
 
 const draft = () => toDraftEntries({
@@ -14,20 +14,6 @@ const draft = () => toDraftEntries({
     { slot: 'history' },
     { id: 'tail', role: 'user', content: '尾巴', depth: 1 },
   ],
-});
-
-describe('moveEntry', () => {
-  it('moves text entries freely', () => {
-    const entries = draft();
-    const moved = moveEntry(entries, 4, 0);
-    expect(moved.map((e) => e.data.id || e.data.slot)).toEqual(['tail', 'main', 'section:knowledge_static', 'persona', 'history']);
-  });
-
-  it('refuses to put a section slot after history', () => {
-    const entries = draft();
-    expect(moveEntry(entries, 1, 4)).toBe(entries);
-    expect(moveEntry(entries, 3, 0)).toBe(entries);
-  });
 });
 
 describe('toggle', () => {
@@ -71,11 +57,6 @@ describe('segments', () => {
     expect(segmentEntryKey(seg('runtime', {}), entries)).toBe('');
   });
 
-  it('colors by kind using only duties variables', () => {
-    expect(segmentTone('fragment').color).toBe('--duties-success');
-    expect(segmentTone('whatever').color.startsWith('--duties-')).toBe(true);
-  });
-
   it('splits message text by ranges and keeps gaps', () => {
     const parts = splitMessageBySegments('AAA\nBBB', [seg('fragment', {}, [4, 7]), seg('preset_entry', {}, [0, 3])]);
     expect(parts.map((p) => [p.text, p.segment?.kind || null])).toEqual([['AAA', 'preset_entry'], ['\n', null], ['BBB', 'fragment']]);
@@ -109,8 +90,6 @@ describe('plugin target (draw.planner)', () => {
     expect(canToggle(entries[0].data, target)).toBe(false);
     expect(canDelete(entries[0].data, target)).toBe(false);
     expect(canDelete(entries[1].data, target)).toBe(true);
-    expect(moveEntry(entries, 2, 0, target)).toBe(entries);           // 槽位相对顺序固定
-    expect(moveEntry(entries, 1, 3, target)).not.toBe(entries);       // 自定义消息可移到提交确认之后
   });
 
   it('flags parts, missing slots and history-only fields', () => {

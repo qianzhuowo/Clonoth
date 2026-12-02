@@ -176,7 +176,7 @@ delegate_targets:
 
 ### 提示词预设 `config/prompts/`
 
-AI 节点的提示词只来自预设文件，节点按 id 绑定（`preset` 字段，缺省为节点 id）：
+AI 节点的提示词只来自预设文件，节点按 id 绑定（`preset` 字段，默认为节点 id）：
 
 | 内容 | 位置 | 规则 |
 | --- | --- | --- |
@@ -187,7 +187,7 @@ AI 节点的提示词只来自预设文件，节点按 id 绑定（`preset` 字�
 id: qq.orchestrator
 name: QQ 综合入口
 target: node
-merge_adjacent_roles: true   # 缺省 true：相邻同角色条目合并成一条消息
+merge_adjacent_roles: true   # 默认 true：相邻同角色条目合并成一条消息
 entries:
   - {id: shared, name: 通用规则, role: system, fragment: shared}
   - {id: persona, name: 人设, role: system, fragment: persona}
@@ -203,7 +203,7 @@ entries:
 ```
 
 - 文本条目：`id`（预设内唯一，`[A-Za-z0-9_-]{1,64}`）、`name`、`role`、`enabled`（默认 true）、`content` 与 `fragment` 二选一、可选 `depth`（从末尾倒数第 N 条处插入）、可选 `scope: dynamic`（不放在前缀里，而是进本轮动态上下文，按内容去重；不能设 depth）。内容与片段都渲染 `{{变量}}`（`node_id node_name now instruction workspace_root os_name …`），片段内不再支持嵌套引用。
-- `merge_adjacent_roles`（预设级，缺省 `true`）：相邻、同角色的静态条目合并成一条消息。条目原文按顺序以**一个换行**连接，再去掉整条首尾空白；条目原文不去空白，所以片段文件末尾的换行会留下，形成空行（与旧版 `{{include}}` 内联展开的单条 system 逐字一致，也与 SillyTavern 的 squash system messages 用同一连接符）。槽位（`history`、`section:<name>`）打断合并；`scope: dynamic` 条目、停用条目、history 后带 `depth` 的条目不参与也不打断合并。设为 `false` 时每个启用的文本条目各自成一条消息（去掉自身首尾空白）。
+- `merge_adjacent_roles`（预设级，默认 `true`）：相邻、同角色的静态条目合并成一条消息。条目原文按顺序以**一个换行**连接，再去掉整条首尾空白；条目原文不去空白，所以片段文件末尾的换行会留下，形成空行（与旧版 `{{include}}` 内联展开的单条 system 逐字一致，也与 SillyTavern 的 squash system messages 用同一连接符）。槽位（`history`、`section:<name>`）打断合并；`scope: dynamic` 条目、停用条目、history 后带 `depth` 的条目不参与也不打断合并。设为 `false` 时每个启用的文本条目各自成一条消息（去掉自身首尾空白）。
 - 槽位：`history`（必须一次；其后的条目在本轮输入与动态上下文之后，带 depth 的倒插）、`section:<name>`（只能在 history 前、不能停用）。没被槽位放置的 static section 按注册 order 排在 history 前。动态 section 与本轮输入固定紧跟历史，不能放置。
 - 预设或片段缺失、校验失败时节点运行报错，`scripts/doctor.py` 用同一套解析检查（片段用模板代替报 warn）。
 
@@ -235,6 +235,19 @@ entries:
 - **链预览**：主预览接口的消息按来源段分节（自定义条目标“自定义”），最后附 `submit_scene_plan` 的字段说明与 schema；有未保存的草稿（结构或片段）时按草稿组装。
 - **工具字段说明**：`planner.field_descriptions`。
 
+「设置 · 提示词」页的条目编辑器（`PromptLayoutEditor.tsx`）与绘图「请求结构」是同一套观感：条目按发送位置分组，左侧竖排组名 + 色条，role 徽标着色。引擎节点预设的组（由条目的位置与 `slot` / `scope` / `depth` 算出，不写入文件）：
+
+| 组 | 条目 | 发送位置 |
+| --- | --- | --- |
+| 前置区 | history 之前的静态条目、`section:<name>` 槽位（未放置的 static section 作为只读行列出，可“放置”） | 消息开头，可缓存 |
+| 会话历史 | `slot: history`（锚点）、history 之后带 `depth` 的条目、「本轮输入」固定行 | 历史里按 depth 倒插；本轮输入紧跟历史 |
+| 动态区 | `scope: dynamic` 条目、插件 dynamic section（只读） | 本轮输入之后的 Dynamic 消息 |
+| 后置区 | history 之后、不带 depth 的静态条目 | Dynamic 之后 |
+
+拖动（指针事件，触屏同路径）或聚焦把手后 ↑↓ 键排序；组只由条目属性决定，拖拽不改 scope / depth：静态条目可在前置 / 后置之间移动（条目里的“位置”也能改），section 槽位只能在前置区，动态条目只在动态区内排序，会话历史槽位固定。换组后按组顺序写回条目数组（与发送顺序等价）。插件 target 的预设按槽位（阶段）分段。另有启停、就地编辑（条目字段、引用的片段、槽位片段位；片段保存 / 恢复默认）、Ctrl / Shift 多选与批量启停 / 复制 / 删除、删除后撤销、组折叠与整体折叠、“未保存”徽标。节点绑定卡只对换绑过的节点标“已换绑”并给“恢复默认”。
+
+两边的视觉规则只有一份：`adapters/web/frontend/src/styles/prompt-layout.css`（类名前缀 `ple`，颜色只取 `--duties-*`）。它在 `:root` 声明两组语义 token：`--duties-role-*`（条目 role：system / user / assistant / tool）与 `--duties-src-*`（来源 kind：预设条目、片段、section、动态、会话历史、本轮输入…）。编辑器行上的 role 徽标 / 来源徽标与预览抽屉的消息 role / 段着色用同一组 token。设置页由 `main.tsx` 引入；插件面板 iframe 不带这份样式，由 `themeBridge` 把宿主样式表里选择器含 `.ple` / `.ple-*` 的规则（连同包含它们的 `@media` / `@supports`）与 `:root` token 原文注入面板文档——插件面板要用同样的结构编辑器外观，直接用 `ple-*` 类名即可。
+
 管理接口（`supervisor/routes/prompts.py`，需管理员鉴权；写操作由配置审计记录）：
 
 | 方法 | 路径 | 说明 |
@@ -246,7 +259,7 @@ entries:
 | GET / PUT / DELETE | `/v1/admin/config/prompts/fragments/{name}` | 片段读 / 写私有文件（引用它的预设声明的占位符缺失时 422）/ 删私有文件（有模板 = 恢复默认；无模板且被引用时 409） |
 | POST | `/v1/admin/config/prompts/import` | 导入酒馆预设：`{source（JSON 对象或原文）, preset_id, name?, target?, dry_run, bind?: {node_id, revision}}`；dry_run 返回 `{ok, preset, raw, report, error, exists}`，保存时 id 已存在 409、校验失败 422（见下文「导入 SillyTavern 预设」） |
 | GET | `/v1/admin/config/prompts/targets` | 各 target（`node` 与插件注册的）的槽位词表、片段位、约束与可放置的 static section |
-| PUT | `/v1/admin/config/nodes/{id}/preset` | 换绑：只改节点 YAML 的 `preset` 行（空或等于节点 id = 缺省绑定），下一次新请求生效 |
+| PUT | `/v1/admin/config/nodes/{id}/preset` | 换绑：只改节点 YAML 的 `preset` 行（空或等于节点 id = 默认绑定），下一次新请求生效 |
 | POST | `/v1/admin/config/prompts/preview` | `{node_id, preset_id?, preset?/raw?（草稿）, fragments?（片段草稿）, session_id?, sample_input?}` → 消息、来源段、体积；`node` 走引擎唯一拼装入口，插件 target 走插件注册的 preview，不写盘 |
 
 写接口都带 `revision`（读接口返回的内容指纹；不存在为 `""`），与磁盘不一致返回 409。只写私有文件，`*.example.*` 模板与插件文件不动。预览在 supervisor 进程执行（该进程也挂 `prompt_sections`，section render 以 `preview=True` 只读运行）；工具定义只在 engine 进程生成，预览只列节点的 `tool_mode` 与 `tool_access`。
@@ -262,11 +275,11 @@ entries:
 | 酒馆 | 导入为 |
 | --- | --- |
 | `prompt_order` | 取 `character_id` 100001 的一组（酒馆 Chat Completion 的 Prompt Manager 用全局策略，dummyId 即 100001）；没有就取条目最多的一组并警告；旧格式平铺列表直接用；没有 `prompt_order` 则按 `prompts` 顺序全部启用。不在所选顺序里的条目不导入（酒馆也不发送） |
-| 文本条目（`main`、`nsfw`、`jailbreak`、`enhanceDefinitions`、自定义条目） | 文本条目：`identifier` → `id`（非法字符换成 `_`，重名加后缀）、`name`、`role`（缺省 / 非法 → system）、`enabled`（取自 prompt_order）、`content`；空内容保留（两边都不发送） |
+| 文本条目（`main`、`nsfw`、`jailbreak`、`enhanceDefinitions`、自定义条目） | 文本条目：`identifier` → `id`（非法字符换成 `_`，重名加后缀）、`name`、`role`（默认 / 非法 → system）、`enabled`（取自 prompt_order）、`content`；空内容保留（两边都不发送） |
 | `chatHistory` | `slot: history`；其后的相对条目（如 Post-History Instructions）= history 之后、本轮输入之后的条目；缺失时 history 放在末尾并警告 |
 | `injection_position: 1`（绝对位置）+ `injection_depth` / `injection_order` | history 之后带 `depth` 的条目；同深度按酒馆的时间顺序排（order 小的先，assistant → user → system）。差异：A 从整个消息列表末尾倒数，酒馆只在聊天记录里倒数；酒馆把同深度同 order 同角色的多条合成一条，A 各自一条 |
 | 标记位 `worldInfoBefore` / `worldInfoAfter` / `charDescription` / `charPersonality` / `scenario` / `personaDescription` / `dialogueExamples` 及未知标记位 | 不转换（A 没有世界书、角色卡、Persona），在报告里列出 |
-| `squash_system_messages` | `merge_adjacent_roles` 按源值写，缺省写 `false`（酒馆缺省 false）。差异：酒馆只合并相邻、无 name 的 system 消息，且包括聊天记录与注入的 system；A 合并相邻同角色的静态条目，槽位打断，带 depth 的条目不参与；两边都用一个换行连接 |
+| `squash_system_messages` | `merge_adjacent_roles` 按源值写，默认写 `false`（酒馆默认 false）。差异：酒馆只合并相邻、无 name 的 system 消息，且包括聊天记录与注入的 system；A 合并相邻同角色的静态条目，槽位打断，带 depth 的条目不参与；两边都用一个换行连接 |
 | 宏 | `{{char}}` → `{{node_name}}`、`{{input}}` → `{{instruction}}`、`{{newline}}` → 换行、`{{noop}}` → 空、`{{// 注释}}` → 删除（大小写不敏感）；其余（`{{user}}`、`{{random::…}}`、`{{setvar::…}}`、`{{time}}` 等）原样保留并逐条列出——A 不认识的 `{{…}}` 会按原文发给模型 |
 | `injection_trigger`、`forbid_overrides` | 忽略；`injection_trigger` 非空时警告（A 没有生成类型，总是发送） |
 | 其余顶层字段（采样参数、模型与接口设置、`new_chat_prompt`、`assistant_prefill` 等） | 不导入，字段名列在报告里；`new_chat_prompt` / `assistant_prefill` 非空时警告（酒馆普通生成会发送） |

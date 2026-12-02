@@ -45,6 +45,21 @@ export function collectHostCssVariables(): Record<string, string> {
 // including var()-to-var aliases) plus global chrome rules (`*` scrollbar
 // styles and ::selection) verbatim as cssText. Purpose: panel chrome is the
 // host's rule text, not a hand-copied approximation of it.
+//
+// Shared component rules: the prompt structure editor (styles/prompt-layout.css, class prefix
+// `ple`) is rendered both by the settings page and by plugin panels (draw「提示词模板」). Its rules
+// exist only in the host stylesheet; panels receive them here verbatim, including @media/@supports
+// blocks that contain them, so both sides always show the same rule text.
+const SHARED_SELECTOR = /\.ple(-[\w-]+|(?![\w-]))/;
+
+const isSharedRule = (rule: CSSRule): boolean => {
+  if (rule instanceof CSSStyleRule) return SHARED_SELECTOR.test(rule.selectorText || '');
+  if (typeof CSSGroupingRule !== 'undefined' && rule instanceof CSSGroupingRule) {
+    return Array.from(rule.cssRules).some(isSharedRule);
+  }
+  return false;
+};
+
 export function collectHostThemeCss(): string {
   const chunks: string[] = [];
   for (const sheet of Array.from(document.styleSheets)) {
@@ -55,6 +70,10 @@ export function collectHostThemeCss(): string {
       continue;
     }
     for (const rule of Array.from(rules)) {
+      if (isSharedRule(rule)) {
+        chunks.push(rule.cssText);
+        continue;
+      }
       if (!(rule instanceof CSSStyleRule)) continue;
       const selector = rule.selectorText || '';
       const isRoot = /(^|,)\s*(:root|html)\b/.test(selector);

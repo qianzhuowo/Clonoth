@@ -14,13 +14,11 @@ import { confirmDiscardUnsaved, useUnsavedChanges } from '../../../hooks/useUnsa
 import { useSettingsStore } from '../../../store/settingsStore';
 import { errorText, notify } from '../../../store/toastStore';
 import { Button, Icon, YamlEditor } from '../../common';
-import { ConflictNotice, PromptEntryList } from './PromptEntryList';
+import { ConflictNotice } from './PromptFragmentEditor';
 import { PromptImportDialog } from './PromptImportDialog';
+import { PromptLayoutEditor } from './PromptLayoutEditor';
 import { PromptPreviewDrawer } from './PromptPreviewDrawer';
-import {
-  SECTION_PREFIX, SLOT_HISTORY, isSlot, issueCount, newEntryKey, nextEntryId, presetFingerprint, sectionOf, toDraftEntries, toPresetData, validateDraft,
-  type DraftEntry,
-} from './promptPresetDraft';
+import { issueCount, presetFingerprint, toDraftEntries, toPresetData, validateDraft, type DraftEntry } from './promptPresetDraft';
 import { openPluginPanelView } from '../../plugins/panelView';
 import { readPresetParam, writePresetParam } from './promptsRoute';
 import { AuthRequired, Card, FieldLabel, PageHeader, PageShell, SelectInput, TextInput } from './settingsPagePrimitives';
@@ -217,25 +215,6 @@ export const PromptsSettingsPage = () => {
     return next;
   });
 
-  const addEntry = () => {
-    // node：放在会话历史之前；槽位顺序固定的 target：放在最后一个槽位（如提交确认）之前。
-    const anchor = isNode
-      ? entries.findIndex((entry) => entry.data.slot === SLOT_HISTORY)
-      : entries.map((entry) => isSlot(entry.data)).lastIndexOf(true);
-    const id = nextEntryId(entries);
-    const entry: DraftEntry = { key: newEntryKey(), data: { id, name: '新条目', role: isNode ? 'system' : 'user', content: '' } };
-    const at = anchor >= 0 ? anchor : entries.length;
-    setEntries([...entries.slice(0, at), entry, ...entries.slice(at)]);
-    setFocusKey(entry.key);
-  };
-
-  const placeSection = (name: string) => {
-    const history = entries.findIndex((entry) => entry.data.slot === SLOT_HISTORY);
-    const entry: DraftEntry = { key: newEntryKey(), data: { slot: `${SECTION_PREFIX}${name}` } };
-    const at = history >= 0 ? history : entries.length;
-    setEntries([...entries.slice(0, at), entry, ...entries.slice(at)]);
-  };
-
   const jumpTo = (key: string) => {
     setMode('entries');
     setFocusKey('');
@@ -244,8 +223,6 @@ export const PromptsSettingsPage = () => {
   };
 
   const bindableFor = (row: PromptBinding) => presets.filter((p) => p.target === (row.target || 'node') && !p.error);
-  const placedSections = new Set(entries.map((entry) => sectionOf(entry.data)).filter(Boolean));
-  const unplaced = (target?.sections || []).filter((section) => !placedSections.has(section.name));
   const nodesNotHere = bindings.filter((row) => row.editable && !row.error && row.preset !== detail?.id
     && (row.target || 'node') === (detail?.target || 'node'));
 
@@ -257,14 +234,17 @@ export const PromptsSettingsPage = () => {
       />
       {!isAuthenticated ? <AuthRequired /> : (
         <>
-          <Card description="每个 AI 节点使用一套预设；切换只改节点的 preset 字段，不动预设内容。" title="节点绑定">
+          <Card description="每个 AI 节点使用一套预设，默认是与节点同名的预设；切换只改节点的 preset 字段，不动预设内容。只有换绑过的节点才标出「已换绑」。" title="节点绑定">
             <div className="grid gap-1 xl:grid-cols-2">
               {bindings.map((row) => (
                 <div className="flex flex-wrap items-center gap-2 border border-[var(--duties-border)] bg-[var(--duties-bg)] p-2" key={row.node_id}>
                   <div className="min-w-[10rem] flex-1">
-                    <p className="font-mono text-xs font-semibold">{row.node_id}</p>
+                    <p className="flex flex-wrap items-center gap-1 font-mono text-xs font-semibold">
+                      {row.node_id}
+                      {row.explicit && <span className={`${BADGE_CLASS} !border-[var(--duties-accent)] !text-[var(--duties-text)]`}>已换绑</span>}
+                    </p>
                     <p className="text-[0.65rem] text-[var(--duties-tertiary)]">
-                      {row.name}{row.explicit ? '' : ' · 缺省（同名预设）'}{row.editable ? '' : ' · 插件节点，需在插件内修改'}
+                      {row.name}{row.editable ? '' : ' · 插件节点，需在插件内修改'}
                     </p>
                     {row.error && <p className="text-[0.65rem] text-[var(--duties-danger)]">{row.error}</p>}
                   </div>
@@ -276,10 +256,10 @@ export const PromptsSettingsPage = () => {
                     value={row.preset}
                   >
                     {!bindableFor(row).some((p) => p.id === row.preset) && <option value={row.preset}>{row.preset || '（无）'}</option>}
-                    {bindableFor(row).map((p) => <option key={p.id} value={p.id}>{p.id === row.node_id ? `${p.id}（缺省）` : p.id}</option>)}
+                    {bindableFor(row).map((p) => <option key={p.id} value={p.id}>{p.id === row.node_id && row.explicit ? `${p.id}（默认）` : p.id}</option>)}
                   </SelectInput>
                   <div className="flex gap-1">
-                    {row.explicit && row.editable && <Button className="h-9" onClick={() => void bind(row, '')}>恢复缺省</Button>}
+                    {row.explicit && row.editable && <Button className="h-9" onClick={() => void bind(row, '')}>恢复默认</Button>}
                     <Button className="h-9" disabled={!row.preset || row.preset === selectedId} onClick={() => select(row.preset)}>编辑</Button>
                   </div>
                 </div>
@@ -410,7 +390,8 @@ export const PromptsSettingsPage = () => {
                       })}
                     </div>
                     {issues.preset.map((text) => <p className="text-xs text-[var(--duties-danger)]" key={text}>{text}</p>)}
-                    <PromptEntryList
+                    <PromptLayoutEditor
+                      dirty={dirty}
                       entries={entries}
                       focusKey={focusKey}
                       fragments={fragments}
@@ -421,19 +402,6 @@ export const PromptsSettingsPage = () => {
                       readOnly={readOnly}
                       target={target}
                     />
-                    {!readOnly && (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Button onClick={addEntry}>+ 新增条目</Button>
-                        {unplaced.map((section) => (
-                          <Button key={section.name} onClick={() => placeSection(section.name)} title="未放置的静态 section 按 order 自动排在会话历史前；放置后可调整位置">放置 section：{section.name}</Button>
-                        ))}
-                      </div>
-                    )}
-                    {target?.implicit.length ? (
-                      <ul className="list-disc pl-5 text-[0.65rem] leading-5 text-[var(--duties-tertiary)]">
-                        {target.implicit.map((item) => <li key={item.slot}>{item.label}：{item.note}</li>)}
-                      </ul>
-                    ) : null}
                   </>
                 )}
 

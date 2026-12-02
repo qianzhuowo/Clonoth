@@ -1,14 +1,16 @@
 // 提示词预览抽屉：用当前草稿（含未保存的片段修改）调用 /prompts/preview，
 // 按来源段着色显示每条消息；点段跳到对应条目。工具定义不在预览里（由 engine 在请求时序列化）。
+// 配色与结构编辑器同一套共享 token（styles/prompt-layout.css）：消息头的 role 徽标 = 条目的 role 着色（.ple-role），
+// 段的淡底与下划线 = 来源 kind 着色（.ple-src[data-kind]，编辑器行上的来源徽标用同一组）。
 import { useEffect, useState } from 'react';
 
 import { listSessions, type SessionListItem } from '../../../api/supervisorClient';
 import {
-  PromptApiError, previewPrompt, type PreviewRequest, type PreviewResponse, type PreviewSegment, type PromptBinding,
+  PromptApiError, previewPrompt, type PreviewRequest, type PreviewResponse, type PromptBinding,
 } from '../../../api/supervisor/prompts';
 import { errorText } from '../../../store/toastStore';
 import { Button, Icon } from '../../common';
-import { segmentEntryKey, segmentTone, splitMessageBySegments, type DraftEntry } from './promptPresetDraft';
+import { segmentEntryKey, segmentLabel, splitMessageBySegments, type DraftEntry } from './promptPresetDraft';
 import { FieldLabel, SelectInput } from './settingsPagePrimitives';
 
 interface PreviewDrawerProps {
@@ -24,12 +26,6 @@ interface PreviewDrawerProps {
   presetTarget: string;
   onJump: (entryKey: string) => void;
 }
-
-const toneStyle = (segment: PreviewSegment | null) => {
-  if (!segment) return undefined;
-  const color = `var(${segmentTone(segment.kind).color})`;
-  return { backgroundColor: `color-mix(in srgb, ${color} 16%, transparent)`, boxShadow: `inset 0 -2px 0 ${color}` };
-};
 
 export const PromptPreviewDrawer = ({ open, onClose, presetId, presetTarget, draft, fragments, entries, bindings, onJump }: PreviewDrawerProps) => {
   const nodes = bindings.filter((row) => !row.error && (row.target || 'node') === presetTarget);
@@ -152,7 +148,7 @@ export const PromptPreviewDrawer = ({ open, onClose, presetId, presetTarget, dra
               </div>
               <div className="flex flex-wrap gap-2" aria-label="来源图例">
                 {kinds.map((kind) => (
-                  <span className="px-1.5 py-0.5 font-mono text-[0.6rem] text-[var(--duties-text)]" key={kind} style={toneStyle({ kind } as PreviewSegment)}>{segmentTone(kind).label}</span>
+                  <span className="ple-badge ple-src" data-kind={kind} key={kind}>{segmentLabel(kind)}</span>
                 ))}
               </div>
               <ol className="space-y-2">
@@ -161,7 +157,8 @@ export const PromptPreviewDrawer = ({ open, onClose, presetId, presetTarget, dra
                   return (
                     <li className="border border-[var(--duties-border)] bg-[var(--duties-bg)]" key={message.index}>
                       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--duties-border)] px-2 py-1 font-mono text-[0.65rem] text-[var(--duties-tertiary)]">
-                        <span className="font-semibold text-[var(--duties-text)]">#{message.index} {message.role}</span>
+                        <span className="font-semibold text-[var(--duties-text)]">#{message.index}</span>
+                        <span className={`ple-role ${message.role}`}>{message.role}</span>
                         <span>{message.chars} 字 · ~{message.tokens_est} tokens</span>
                         {message.dynamic && <span>动态区</span>}
                         {message.multimodal && <span>含图片</span>}
@@ -169,16 +166,22 @@ export const PromptPreviewDrawer = ({ open, onClose, presetId, presetTarget, dra
                       <pre className="max-h-[28rem] overflow-auto whitespace-pre-wrap break-words p-2 font-mono text-xs leading-5 text-[var(--duties-text)]">
                         {splitMessageBySegments(message.content, segments).map((part, index) => {
                           const target = part.segment ? segmentEntryKey(part.segment, entries) : '';
-                          const title = part.segment ? `${segmentTone(part.segment.kind).label}${part.segment.label ? `：${part.segment.label}` : ''}${target ? '（点击跳到条目）' : ''}` : undefined;
-                          return (
-                            <span
-                              className={target ? 'cursor-pointer hover:outline hover:outline-1 hover:outline-[var(--duties-text)]' : ''}
-                              key={index}
-                              onClick={target ? () => onJump(target) : undefined}
-                              style={toneStyle(part.segment)}
-                              title={title}
-                            >{part.text}</span>
-                          );
+                          if (!part.segment) return <span key={index}>{part.text}</span>;
+                          const title = `${segmentLabel(part.segment.kind)}${part.segment.label ? `：${part.segment.label}` : ''}${target ? '（点击跳到条目）' : ''}`;
+                          return target
+                            ? (
+                              <span
+                                className="ple-seg ple-src"
+                                data-kind={part.segment.kind}
+                                key={index}
+                                onClick={() => onJump(target)}
+                                onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onJump(target); } }}
+                                role="button"
+                                tabIndex={0}
+                                title={title}
+                              >{part.text}</span>
+                            )
+                            : <span className="ple-seg ple-src" data-kind={part.segment.kind} key={index} title={title}>{part.text}</span>;
                         })}
                       </pre>
                     </li>

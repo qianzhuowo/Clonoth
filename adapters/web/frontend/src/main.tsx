@@ -8,6 +8,8 @@ import App from './App';
 import { installStaleChunkReload } from './chunkReload';
 import { installThemeSync } from './theme';
 import './styles/index.css';
+// 提示词结构编辑器的共享样式：设置「提示词」页直接使用，插件面板经 themeBridge 注入同一份规则。
+import './styles/prompt-layout.css';
 
 // 必须先于渲染安装：首屏之后的任何懒加载都可能撞上部署后的旧 chunk。
 installStaleChunkReload();

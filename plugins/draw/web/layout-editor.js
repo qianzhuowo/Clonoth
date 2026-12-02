@@ -481,7 +481,7 @@ function createSortableList({
 
 const PREVIEW_LENGTH = 40;
 const EMPTY_TITLE = '（空消息）';
-const ROW_SELECTOR = '.lwb-ple-row';
+const ROW_SELECTOR = '.ple-row';
 const HANDLE_SELECTOR = '[data-ple-drag]';
 const ROLE_BADGE = Object.freeze({ system: '系统', user: '用户', assistant: '模型', tool: '工具返回' });
 const TOOL_ROLE_HINT = '工具返回：对上一条工具调用的回复（不是工具定义）';
@@ -634,37 +634,37 @@ function mount(container, options) {
   let collapsed = readCollapsed();
 
   // ── 外壳：只建一次，列表在里面重建，状态行（aria-live）因此不会被换掉 ──
-  const root = create('div', { className: 'lwb-ple', attrs: { 'data-ple': '' } });
-  const collapseButton = create('button', { className: 'lwb-ple-collapse', attrs: { type: 'button', 'data-ple-collapse': '', title: '折叠 / 展开' } }, [
-    create('span', { className: 'lwb-ple-collapse-icon', text: '▾', attrs: { 'aria-hidden': 'true' } }),
+  const root = create('div', { className: 'ple', attrs: { 'data-ple': '' } });
+  const collapseButton = create('button', { className: 'ple-collapse', attrs: { type: 'button', 'data-ple-collapse': '', title: '折叠 / 展开' } }, [
+    create('span', { className: 'ple-collapse-icon', text: '▾', attrs: { 'aria-hidden': 'true' } }),
   ]);
-  const collapsedCount = create('span', { className: 'lwb-ple-collapsed-count', attrs: { hidden: true, 'data-ple-collapsed-count': '' } });
-  const titleNode = create('span', { className: 'lwb-ple-title', text: '请求结构' });
-  const dirtyBadge = create('span', { className: 'lwb-ple-dirty', text: '未保存', attrs: { hidden: true, 'data-ple-dirty': '' } });
-  const addButton = create('button', { className: 'lwb-ple-btn lwb-ple-btn-primary', text: '添加消息', attrs: { type: 'button', 'data-ple-add': '', title: '在当前展开的消息下方添加一条自定义消息（没有展开项时，加在最近选中的消息下方，再没有就加在末尾）' } });
-  const selectModeButton = create('button', { className: 'lwb-ple-btn', text: '多选', attrs: { type: 'button', 'data-ple-select-mode': '', 'aria-pressed': 'false', title: '显示选择框；也可以按住 Ctrl / Shift 点击消息行选择（Shift 选范围）' } });
-  const resetButton = create('button', { className: 'lwb-ple-btn', text: '恢复默认结构', attrs: { type: 'button', 'data-ple-reset': '', title: '移除全部自定义消息，只留固定阶段（只改草稿，保存后才生效）' } });
-  const hint = create('p', { className: 'lwb-ple-hint', text: '主流程固定，自定义消息可放在最前、各环节之间或最后，也可以拖动调整。结构改动点“保存结构”后生效；内置块的文本在各自的行里单独保存。' });
-  const selectionCount = create('span', { className: 'lwb-ple-selection-count', attrs: { 'data-ple-selection-count': '' } });
-  const copyButton = create('button', { className: 'lwb-ple-btn lwb-ple-btn-small', text: '复制', attrs: { type: 'button', 'data-ple-bulk': 'copy', title: '复制选中的自定义消息，副本放在原消息下方' } });
-  const bulkDeleteButton = create('button', { className: 'lwb-ple-btn lwb-ple-btn-small lwb-ple-btn-danger', text: '删除', attrs: { type: 'button', 'data-ple-bulk': 'delete', title: '删除选中的自定义消息' } });
-  const bulkEnableButton = create('button', { className: 'lwb-ple-btn lwb-ple-btn-small', text: '停用', attrs: { type: 'button', 'data-ple-bulk': 'enable' } });
-  const clearSelectionButton = create('button', { className: 'lwb-ple-btn lwb-ple-btn-small', text: '取消选择', attrs: { type: 'button', 'data-ple-bulk': 'clear' } });
-  const selectionNote = create('span', { className: 'lwb-ple-selection-note', attrs: { 'data-ple-selection-note': '' } });
-  const selectionBar = create('div', { className: 'lwb-ple-selection-bar', attrs: { hidden: true, 'data-ple-selection-bar': '' } }, [
+  const collapsedCount = create('span', { className: 'ple-collapsed-count', attrs: { hidden: true, 'data-ple-collapsed-count': '' } });
+  const titleNode = create('span', { className: 'ple-title', text: '请求结构' });
+  const dirtyBadge = create('span', { className: 'ple-dirty', text: '未保存', attrs: { hidden: true, 'data-ple-dirty': '' } });
+  const addButton = create('button', { className: 'ple-btn ple-btn-primary', text: '添加消息', attrs: { type: 'button', 'data-ple-add': '', title: '在当前展开的消息下方添加一条自定义消息（没有展开项时，加在最近选中的消息下方，再没有就加在末尾）' } });
+  const selectModeButton = create('button', { className: 'ple-btn', text: '多选', attrs: { type: 'button', 'data-ple-select-mode': '', 'aria-pressed': 'false', title: '显示选择框；也可以按住 Ctrl / Shift 点击消息行选择（Shift 选范围）' } });
+  const resetButton = create('button', { className: 'ple-btn', text: '恢复默认结构', attrs: { type: 'button', 'data-ple-reset': '', title: '移除全部自定义消息，只留固定阶段（只改草稿，保存后才生效）' } });
+  const hint = create('p', { className: 'ple-hint', text: '主流程固定，自定义消息可放在最前、各环节之间或最后，也可以拖动调整。结构改动点“保存结构”后生效；内置块的文本在各自的行里单独保存。' });
+  const selectionCount = create('span', { className: 'ple-selection-count', attrs: { 'data-ple-selection-count': '' } });
+  const copyButton = create('button', { className: 'ple-btn ple-btn-small', text: '复制', attrs: { type: 'button', 'data-ple-bulk': 'copy', title: '复制选中的自定义消息，副本放在原消息下方' } });
+  const bulkDeleteButton = create('button', { className: 'ple-btn ple-btn-small ple-btn-danger', text: '删除', attrs: { type: 'button', 'data-ple-bulk': 'delete', title: '删除选中的自定义消息' } });
+  const bulkEnableButton = create('button', { className: 'ple-btn ple-btn-small', text: '停用', attrs: { type: 'button', 'data-ple-bulk': 'enable' } });
+  const clearSelectionButton = create('button', { className: 'ple-btn ple-btn-small', text: '取消选择', attrs: { type: 'button', 'data-ple-bulk': 'clear' } });
+  const selectionNote = create('span', { className: 'ple-selection-note', attrs: { 'data-ple-selection-note': '' } });
+  const selectionBar = create('div', { className: 'ple-selection-bar', attrs: { hidden: true, 'data-ple-selection-bar': '' } }, [
     selectionCount, copyButton, bulkDeleteButton, bulkEnableButton, clearSelectionButton, selectionNote,
   ]);
-  const list = create('div', { className: 'lwb-ple-list', attrs: { role: 'list', 'aria-label': '请求结构' } });
-  const undoText = create('span', { className: 'lwb-ple-undo-text', attrs: { 'data-ple-undo-text': '' } });
-  const undoButton = create('button', { className: 'lwb-ple-btn lwb-ple-btn-small', text: '撤销', attrs: { type: 'button', 'data-ple-undo': '' } });
-  const undoClose = create('button', { className: 'lwb-ple-btn lwb-ple-btn-small', text: '×', attrs: { type: 'button', 'data-ple-undo-close': '', 'aria-label': '关闭撤销提示' } });
-  const undoBar = create('div', { className: 'lwb-ple-undo-bar', attrs: { hidden: true, role: 'status', 'data-ple-undo-bar': '' } }, [undoText, undoButton, undoClose]);
-  const status = create('div', { className: 'lwb-ple-status', attrs: { role: 'status', 'aria-live': 'polite', 'data-ple-status': '' } });
+  const list = create('div', { className: 'ple-list', attrs: { role: 'list', 'aria-label': '请求结构' } });
+  const undoText = create('span', { className: 'ple-undo-text', attrs: { 'data-ple-undo-text': '' } });
+  const undoButton = create('button', { className: 'ple-btn ple-btn-small', text: '撤销', attrs: { type: 'button', 'data-ple-undo': '' } });
+  const undoClose = create('button', { className: 'ple-btn ple-btn-small', text: '×', attrs: { type: 'button', 'data-ple-undo-close': '', 'aria-label': '关闭撤销提示' } });
+  const undoBar = create('div', { className: 'ple-undo-bar', attrs: { hidden: true, role: 'status', 'data-ple-undo-bar': '' } }, [undoText, undoButton, undoClose]);
+  const status = create('div', { className: 'ple-status', attrs: { role: 'status', 'aria-live': 'polite', 'data-ple-status': '' } });
   // 折叠时保留内置表单节点的隐藏容器：收起、排序都不销毁输入值与事件绑定。
   const parking = create('div', { attrs: { hidden: true, 'data-ple-parking': '' } });
-  root.appendChild(create('div', { className: 'lwb-ple-head' }, [
-    create('div', { className: 'lwb-ple-headline' }, [collapseButton, titleNode, dirtyBadge, collapsedCount]),
-    create('div', { className: 'lwb-ple-actions' }, [addButton, selectModeButton, resetButton]),
+  root.appendChild(create('div', { className: 'ple-head' }, [
+    create('div', { className: 'ple-headline' }, [collapseButton, titleNode, dirtyBadge, collapsedCount]),
+    create('div', { className: 'ple-actions' }, [addButton, selectModeButton, resetButton]),
   ]));
   for (const node of [hint, selectionBar, list, undoBar, status, parking]) root.appendChild(node);
 
@@ -781,13 +781,13 @@ function mount(container, options) {
   function buildBuiltinEditor(key) {
     const label = builtinLabel(key);
     const block = BLOCK_BY_KEY.get(key);
-    const textarea = create('textarea', { className: 'lwb-ple-textarea', attrs: { rows: '12', spellcheck: 'false', 'data-ple-field': 'builtin-text', 'aria-label': `${label} 的内容` } });
-    const stateNode = create('span', { className: 'lwb-ple-builtin-state', attrs: { role: 'status' } });
-    const saveButton = create('button', { className: 'lwb-ple-btn lwb-ple-btn-primary', text: '保存', attrs: { type: 'button' } });
-    const resetBuiltinButton = create('button', { className: 'lwb-ple-btn', text: '恢复默认', attrs: { type: 'button' } });
-    const reloadButton = create('button', { className: 'lwb-ple-btn lwb-ple-btn-small', text: '重新加载', attrs: { type: 'button' } });
-    const overwriteButton = create('button', { className: 'lwb-ple-btn lwb-ple-btn-small lwb-ple-btn-danger', text: '覆盖', attrs: { type: 'button' } });
-    const conflictNode = create('div', { className: 'lwb-ple-conflict', attrs: { hidden: true, role: 'alert' } }, [
+    const textarea = create('textarea', { className: 'ple-textarea', attrs: { rows: '12', spellcheck: 'false', 'data-ple-field': 'builtin-text', 'aria-label': `${label} 的内容` } });
+    const stateNode = create('span', { className: 'ple-builtin-state', attrs: { role: 'status' } });
+    const saveButton = create('button', { className: 'ple-btn ple-btn-primary', text: '保存', attrs: { type: 'button' } });
+    const resetBuiltinButton = create('button', { className: 'ple-btn', text: '恢复默认', attrs: { type: 'button' } });
+    const reloadButton = create('button', { className: 'ple-btn ple-btn-small', text: '重新加载', attrs: { type: 'button' } });
+    const overwriteButton = create('button', { className: 'ple-btn ple-btn-small ple-btn-danger', text: '覆盖', attrs: { type: 'button' } });
+    const conflictNode = create('div', { className: 'ple-conflict', attrs: { hidden: true, role: 'alert' } }, [
       create('span', { text: '这段内容已被其他地方修改。重新加载会丢弃这里的修改；覆盖会用这里的内容替换磁盘上的新版本。' }),
       reloadButton, overwriteButton,
     ]);
@@ -801,11 +801,11 @@ function mount(container, options) {
     const contentHint = key === 'content'
       ? '必须包含 {{characterInfo}}、{{drawRequest}} 两个占位符。'
       : block.parts.length > 1 ? 'V4.5 与 V5 各有一份，这里编辑当前默认画风预设的模型实际使用的那份。' : '';
-    return create('div', { className: 'lwb-ple-body lwb-ple-builtin-editor', attrs: { 'data-ple-builtin-editor': key, 'data-ple-slot': placeholders.length ? block.slot : undefined } }, [
-      create('label', { className: 'lwb-ple-field' }, [create('span', { text: '内容' }), textarea]),
-      contentHint ? create('p', { className: 'lwb-ple-hint', text: contentHint }) : null,
+    return create('div', { className: 'ple-body ple-builtin-editor', attrs: { 'data-ple-builtin-editor': key, 'data-ple-slot': placeholders.length ? block.slot : undefined } }, [
+      create('label', { className: 'ple-field' }, [create('span', { text: '内容' }), textarea]),
+      contentHint ? create('p', { className: 'ple-hint', text: contentHint }) : null,
       conflictNode,
-      create('div', { className: 'lwb-ple-body-actions' }, [stateNode, saveButton, resetBuiltinButton]),
+      create('div', { className: 'ple-body-actions' }, [stateNode, saveButton, resetBuiltinButton]),
     ]);
   }
 
@@ -839,12 +839,12 @@ function mount(container, options) {
     previewSources.set(id, getText);
     // 预览复用可编辑消息的文本框外观（自动换行、等宽字体、可滚动、可选中复制），只是设为只读。
     const body = create('textarea', {
-      className: 'lwb-ple-textarea lwb-ple-preview',
+      className: 'ple-textarea ple-preview',
       attrs: { readonly: true, rows: '3', spellcheck: 'false', 'aria-label': `${label} 的内容（只读）`, 'data-ple-preview-body': '', hidden: !open },
     });
     body.value = open ? getText() : '';
     const button = create('button', {
-      className: 'lwb-ple-btn lwb-ple-btn-small', text: open ? '收起' : '预览',
+      className: 'ple-btn ple-btn-small', text: open ? '收起' : '预览',
       attrs: { type: 'button', 'data-ple-preview': id, 'aria-expanded': String(open), 'aria-label': `预览：${label}` },
     });
     return { button, body };
@@ -858,7 +858,7 @@ function mount(container, options) {
   }
 
   function previewBodyOf(button) {
-    const host = button.closest('.lwb-ple-row, .lwb-ple-fixed');
+    const host = button.closest('.ple-row, .ple-fixed');
     return host ? host.querySelector('[data-ple-preview-body]') : null;
   }
 
@@ -937,34 +937,34 @@ function mount(container, options) {
 
   // 固定阶段成组：左边是组名（也是整组的拖动把手，只支持鼠标 / 触摸），右边是行；自定义消息不进组。
   function buildGroup(label, rows, attrs, index) {
-    const name = create('span', { className: 'lwb-ple-group-label', attrs: { 'data-ple-drag': attrs['data-ple-sort-id'], title: '拖动整组调整位置' } }, [
-      create('span', { className: 'lwb-ple-group-grip', text: '⋮⋮', attrs: { 'aria-hidden': 'true' } }),
+    const name = create('span', { className: 'ple-group-label', attrs: { 'data-ple-drag': attrs['data-ple-sort-id'], title: '拖动整组调整位置' } }, [
+      create('span', { className: 'ple-group-grip', text: '⋮⋮', attrs: { 'aria-hidden': 'true' } }),
       create('span', { text: label }),
     ]);
-    return create('section', { className: `lwb-ple-stage lwb-ple-group${index % 2 ? ' alt' : ''}`, attrs }, [
+    return create('section', { className: `ple-stage ple-group${index % 2 ? ' alt' : ''}`, attrs }, [
       name,
-      create('div', { className: 'lwb-ple-group-rows' }, rows),
+      create('div', { className: 'ple-group-rows' }, rows),
     ]);
   }
 
   // 行尾的按钮固定占两格：第一格“预览”，第二格“编辑 / 收起”。没有的那格留空，各行按钮因此上下对齐。
   function slot(button) {
-    return create('span', { className: `lwb-ple-slot${button ? '' : ' empty'}`, attrs: button ? {} : { 'aria-hidden': 'true' } }, button ? [button] : []);
+    return create('span', { className: `ple-slot${button ? '' : ' empty'}`, attrs: button ? {} : { 'aria-hidden': 'true' } }, button ? [button] : []);
   }
 
   function roleBadge(role) {
-    return create('span', { className: `lwb-ple-role ${role}`, text: ROLE_BADGE[role], attrs: { 'data-ple-role': '', title: role === 'tool' ? TOOL_ROLE_HINT : undefined } });
+    return create('span', { className: `ple-role ${role}`, text: ROLE_BADGE[role], attrs: { 'data-ple-role': '', title: role === 'tool' ? TOOL_ROLE_HINT : undefined } });
   }
 
   // getSummary 是行里那一小段灰字；缺省取预览全文的第一行。
   function buildFixedRow({ id, role, label, getText, getSummary = getText }) {
     const { button, body } = previewControls(id, label, getText);
     fixedSummaries.set(id, getSummary);
-    return create('div', { className: 'lwb-ple-fixed', attrs: { role: 'listitem', 'data-ple-fixed': id } }, [
-      create('div', { className: 'lwb-ple-line' }, [
+    return create('div', { className: 'ple-fixed', attrs: { role: 'listitem', 'data-ple-fixed': id } }, [
+      create('div', { className: 'ple-line' }, [
         roleBadge(role),
-        create('span', { className: 'lwb-ple-label', text: label }),
-        create('span', { className: 'lwb-ple-summary', text: previewText(getSummary()) || (previewLoaded ? '' : '（加载中…）'), attrs: { 'data-ple-fixed-summary': id } }),
+        create('span', { className: 'ple-label', text: label }),
+        create('span', { className: 'ple-summary', text: previewText(getSummary()) || (previewLoaded ? '' : '（加载中…）'), attrs: { 'data-ple-fixed-summary': id } }),
         slot(button),
         slot(null),
       ]),
@@ -1001,13 +1001,13 @@ function mount(container, options) {
 
   function buildHandle(entry, label) {
     return create('span', {
-      className: 'lwb-ple-handle', text: '⋮⋮',
+      className: 'ple-handle', text: '⋮⋮',
       attrs: { role: 'button', tabindex: '0', 'data-ple-drag': entry.id, 'data-ple-field': 'handle', title: '拖动调整顺序，也可聚焦后按 ↑ / ↓', 'aria-label': `拖动调整 ${label} 的顺序` },
     });
   }
 
   function buildSelectBox(label) {
-    return create('label', { className: 'lwb-ple-select-box' }, [
+    return create('label', { className: 'ple-select-box' }, [
       create('input', { attrs: { type: 'checkbox', 'data-ple-field': 'select', 'aria-label': `选择 ${label}`, title: '选中（Shift 点击选范围）' } }),
     ]);
   }
@@ -1018,16 +1018,16 @@ function mount(container, options) {
     const editor = builtinEditors[block.key];
     const open = expanded.has(block.key);
     const row = create('div', {
-      className: `lwb-ple-row lwb-ple-builtin${editor ? ' lwb-ple-editable' : ''}${open ? ' expanded' : ''}`,
+      className: `ple-row ple-builtin${editor ? ' ple-editable' : ''}${open ? ' expanded' : ''}`,
       attrs: { role: 'listitem', 'data-block-id': block.key, 'data-builtin': 'true' },
     });
-    const line = create('div', { className: 'lwb-ple-line' }, [
+    const line = create('div', { className: 'ple-line' }, [
       roleBadge(block.role),
       create(editor ? 'button' : 'span', {
-        className: editor ? 'lwb-ple-main lwb-ple-label' : 'lwb-ple-label', text: label,
+        className: editor ? 'ple-main ple-label' : 'ple-label', text: label,
         attrs: editor ? { type: 'button', 'data-ple-field': 'main', 'aria-expanded': String(open) } : {},
       }),
-      create('span', { className: 'lwb-ple-summary', text: info.summary, attrs: { 'data-ple-summary': '' } }),
+      create('span', { className: 'ple-summary', text: info.summary, attrs: { 'data-ple-summary': '' } }),
     ]);
     let previewBody = null;
     let previewButton = null;
@@ -1041,8 +1041,8 @@ function mount(container, options) {
       const verb = open ? '收起' : '编辑';
       // 可编辑的行用笔形图标按钮；收起仍是文字按钮。
       actionButton = verb === '编辑'
-        ? create('button', { className: 'lwb-ple-icon-btn', attrs: { type: 'button', 'data-ple-field': 'edit', title: verb, 'aria-label': `${verb}：${label}` } }, [penIcon(doc)])
-        : create('button', { className: 'lwb-ple-btn lwb-ple-btn-small', text: verb, attrs: { type: 'button', 'data-ple-field': 'edit', 'aria-label': `${verb}：${label}` } });
+        ? create('button', { className: 'ple-icon-btn', attrs: { type: 'button', 'data-ple-field': 'edit', title: verb, 'aria-label': `${verb}：${label}` } }, [penIcon(doc)])
+        : create('button', { className: 'ple-btn ple-btn-small', text: verb, attrs: { type: 'button', 'data-ple-field': 'edit', 'aria-label': `${verb}：${label}` } });
     }
     line.appendChild(slot(previewButton));
     line.appendChild(slot(actionButton));
@@ -1056,29 +1056,29 @@ function mount(container, options) {
   }
 
   function buildCustomBody(entry) {
-    const roleSelect = create('select', { className: 'lwb-ple-select', attrs: { 'data-ple-field': 'role' } });
+    const roleSelect = create('select', { className: 'ple-select', attrs: { 'data-ple-field': 'role' } });
     for (const role of CUSTOM_BLOCK_ROLES) {
       const option = create('option', { text: ROLE_BADGE[role], attrs: { value: role } });
       if (role === entry.role) option.setAttribute('selected', '');
       roleSelect.appendChild(option);
     }
     const nameInput = create('input', {
-      className: 'lwb-ple-input',
+      className: 'ple-input',
       attrs: { type: 'text', 'data-ple-field': 'name', placeholder: '名称（可选，仅用于区分）', autocomplete: 'off' },
     });
     nameInput.value = entry.name || '';
     const byFragment = typeof entry.fragment === 'string';
-    const textarea = create('textarea', { className: 'lwb-ple-textarea', attrs: { rows: '6', 'data-ple-field': 'content', placeholder: '消息内容', readonly: byFragment } });
+    const textarea = create('textarea', { className: 'ple-textarea', attrs: { rows: '6', 'data-ple-field': 'content', placeholder: '消息内容', readonly: byFragment } });
     textarea.value = byFragment ? `（引用片段 ${entry.fragment}，内容在片段文件里；在预设原文中改成 content 后才能在这里编辑）` : entry.content || '';
-    return create('div', { className: 'lwb-ple-body' }, [
-      create('div', { className: 'lwb-ple-fields' }, [
-        create('label', { className: 'lwb-ple-field' }, [create('span', { text: '角色' }), roleSelect]),
-        create('label', { className: 'lwb-ple-field lwb-ple-field-grow' }, [create('span', { text: '名称' }), nameInput]),
+    return create('div', { className: 'ple-body' }, [
+      create('div', { className: 'ple-fields' }, [
+        create('label', { className: 'ple-field' }, [create('span', { text: '角色' }), roleSelect]),
+        create('label', { className: 'ple-field ple-field-grow' }, [create('span', { text: '名称' }), nameInput]),
       ]),
-      create('label', { className: 'lwb-ple-field' }, [create('span', { text: '内容' }), textarea]),
-      create('p', { className: 'lwb-ple-hint', text: '相邻且角色相同的自定义消息（中间没有固定环节）在发送时合并成一条（以换行连接，可在列表下方关闭）；内容为空或已停用的消息不发送。' }),
-      create('div', { className: 'lwb-ple-body-actions' }, [
-        create('button', { className: 'lwb-ple-btn lwb-ple-btn-danger', text: '删除此消息', attrs: { type: 'button', 'data-ple-field': 'delete' } }),
+      create('label', { className: 'ple-field' }, [create('span', { text: '内容' }), textarea]),
+      create('p', { className: 'ple-hint', text: '相邻且角色相同的自定义消息（中间没有固定环节）在发送时合并成一条（以换行连接，可在列表下方关闭）；内容为空或已停用的消息不发送。' }),
+      create('div', { className: 'ple-body-actions' }, [
+        create('button', { className: 'ple-btn ple-btn-danger', text: '删除此消息', attrs: { type: 'button', 'data-ple-field': 'delete' } }),
       ]),
     ]);
   }
@@ -1088,25 +1088,25 @@ function mount(container, options) {
     const title = customTitle(entry);
     const enabled = entry.enabled !== false;
     const row = create('div', {
-      className: `lwb-ple-row lwb-ple-custom${open ? ' expanded' : ''}${enabled ? '' : ' off'}`,
+      className: `ple-row ple-custom${open ? ' expanded' : ''}${enabled ? '' : ' off'}`,
       attrs: { role: 'listitem', 'data-block-id': entry.id, 'data-builtin': 'false', 'data-ple-sort-id': entry.id },
     });
     const toggle = create('input', { attrs: { type: 'checkbox', 'data-ple-field': 'toggle', 'aria-label': `启用 ${title}`, title: '关闭后这条消息不会发送，但内容保留' } });
     toggle.checked = enabled;
     if (enabled) toggle.setAttribute('checked', '');
     const main = create('button', {
-      className: 'lwb-ple-main',
+      className: 'ple-main',
       attrs: { type: 'button', 'data-ple-field': 'main', 'aria-expanded': open ? 'true' : 'false', title: open ? '收起' : '展开编辑' },
     }, [
-      create('span', { className: `lwb-ple-label${String(entry.name || '').trim() ? '' : ' muted'}`, text: title, attrs: { 'data-ple-title': '' } }),
-      create('span', { className: 'lwb-ple-count', text: countText(entry), attrs: { 'data-ple-count': '' } }),
-      create('span', { className: 'lwb-ple-chevron', text: open ? '▾' : '▸', attrs: { 'aria-hidden': 'true' } }),
+      create('span', { className: `ple-label${String(entry.name || '').trim() ? '' : ' muted'}`, text: title, attrs: { 'data-ple-title': '' } }),
+      create('span', { className: 'ple-count', text: countText(entry), attrs: { 'data-ple-count': '' } }),
+      create('span', { className: 'ple-chevron', text: open ? '▾' : '▸', attrs: { 'aria-hidden': 'true' } }),
     ]);
-    row.appendChild(create('div', { className: 'lwb-ple-line' }, [
+    row.appendChild(create('div', { className: 'ple-line' }, [
       buildHandle(entry, title),
       buildSelectBox(title),
       roleBadge(describeEntry(entry).role),
-      create('label', { className: 'lwb-ple-toggle' }, [toggle]),
+      create('label', { className: 'ple-toggle' }, [toggle]),
       main,
     ]));
     if (open) row.appendChild(buildCustomBody(entry));
@@ -1120,14 +1120,14 @@ function mount(container, options) {
     const titleNodeInRow = row.querySelector('[data-ple-title]');
     if (titleNodeInRow) {
       titleNodeInRow.textContent = title;
-      titleNodeInRow.setAttribute('class', `lwb-ple-label${hasName ? '' : ' muted'}`);
+      titleNodeInRow.setAttribute('class', `ple-label${hasName ? '' : ' muted'}`);
     }
     const count = row.querySelector('[data-ple-count]');
     if (count) count.textContent = countText(entry);
     const badge = row.querySelector('[data-ple-role]');
     const role = describeEntry(entry).role;
     if (badge) {
-      badge.setAttribute('class', `lwb-ple-role ${role}`);
+      badge.setAttribute('class', `ple-role ${role}`);
       badge.textContent = ROLE_BADGE[role];
     }
     row.classList.toggle('off', entry.enabled === false);
@@ -1513,7 +1513,7 @@ function mount(container, options) {
     // Ctrl / ⌘ / Shift 点击行头 = 选择（Shift 选范围），不触发展开、编辑等原有操作。
     const modifier = event.ctrlKey || event.metaKey || event.shiftKey;
     const row = target.closest(ROW_SELECTOR);
-    if (modifier && row && list.contains(row) && target.closest('.lwb-ple-line') && !target.closest(MODIFIER_IGNORE_SELECTOR)) {
+    if (modifier && row && list.contains(row) && target.closest('.ple-line') && !target.closest(MODIFIER_IGNORE_SELECTOR)) {
       event.preventDefault();
       const id = row.getAttribute('data-block-id');
       if (event.shiftKey) selectRangeTo(id); else selectOne(id);
@@ -1567,7 +1567,7 @@ function mount(container, options) {
     draggingClass: 'dragging',
     beforeClass: 'drop-before',
     afterClass: 'drop-after',
-    bodyClass: 'lwb-ple-dragging',
+    bodyClass: 'ple-dragging',
   });
   rebuildList();
 

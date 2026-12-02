@@ -47,7 +47,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from clonoth_fs import atomic_write_text  # noqa: E402
+from clonoth_fs import atomic_write_text, private_dir  # noqa: E402
 from engine.thinking_leak import Locator, find_leak, split_text  # noqa: E402
 
 _REPLY_TOOLS = ("finish", "ask", "intermediate_reply")
@@ -238,11 +238,12 @@ def render(items: list[Item], files: list[FileWork], *, located: bool) -> str:
 
 
 def apply(root: Path, files: list[FileWork]) -> Path:
-    backup = root / "data" / f"_thinking_cleanup_backup_{time.strftime('%Y%m%d-%H%M%S')}" / "conversations"
     for work in files:
         if work.path.read_bytes() != work.raw:
             raise SystemExit(f"{work.path} changed since it was read; stop the supervisor and run again")
-    backup.mkdir(parents=True, exist_ok=False)
+    # 备份含会话内容：目录 0700，内部副本不必逐个收紧。
+    backup = private_dir(root / "data" / f"_thinking_cleanup_backup_{time.strftime('%Y%m%d-%H%M%S')}") / "conversations"
+    backup.mkdir(exist_ok=False)
     for work in files:
         shutil.copy2(work.path, backup / work.path.name)
         atomic_write_text(work.path, "".join(work.lines))

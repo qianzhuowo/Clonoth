@@ -7,10 +7,16 @@ user files edited by the agent are out of scope.
 
 A write goes to a sibling ``.{name}.XXXX.tmp`` (same directory, same file
 system), is flushed and fsynced, gets the target's existing mode (or the
-process umask default for a new file), then ``os.replace`` swaps it in. The
+process umask default for a new file; ``secret=True`` always 0600), then
+``os.replace`` swaps it in. The
 directory is not fsynced. ``engine/data_cleanup.py`` removes ``.*.tmp`` under
 data/ and config/ left
 behind by a killed process.
+
+Files holding secrets (data/config.yaml and its .bak copies, data/web_auth.json,
+data/.admin_token) are written with ``secret=True``; backup directories that copy
+such files or conversations are created with ``private_dir``. Callers never chmod
+themselves. ``scripts/doctor.py`` checks the same files with ``posix_modes``.
 
 Because every state write passes here, this is also where configuration
 changes are observed: ``supervisor/config_audit.py`` installs a write observer
@@ -32,6 +38,22 @@ import yaml
 # Read once at import: os.umask can only be queried by setting it.
 _UMASK = os.umask(0o022)
 os.umask(_UMASK)
+
+SECRET_FILE_MODE = 0o600
+PRIVATE_DIR_MODE = 0o700
+
+
+def posix_modes() -> bool:
+    """权限位是否有意义：Windows 的 st_mode 不反映 ACL，只有 POSIX 平台能靠它判断可读性。"""
+    return os.name == "posix"
+
+
+def private_dir(path: str | Path) -> Path:
+    """创建（或收紧）只有属主可访问的目录，用于会复制密钥或会话内容的备份目录。"""
+    path = Path(path)
+    path.mkdir(parents=True, exist_ok=True)
+    os.chmod(path, PRIVATE_DIR_MODE)
+    return path
 
 WriteObserver = Callable[[Path, "str | None"], None]
 _observer: contextvars.ContextVar[WriteObserver | None] = contextvars.ContextVar(
@@ -83,28 +105,29 @@ def discard_temp(handle: BinaryIO, tmp: Path) -> None:
     tmp.unlink(missing_ok=True)
 
 
-def atomic_write_text(path: str | Path, text: str, *, mode: int | None = None) -> None:
+def atomic_write_text(path: str | Path, text: str, *, secret: bool = False) -> None:
     """Write UTF-8 ``text`` (newlines untranslated) atomically; creates parent dirs.
 
-    ``mode`` is for secrets (e.g. ``0o600``): the file never exists with a wider mode.
+    ``secret=True`` writes 0600 every time (also tightening an older, wider file);
+    the file never exists with a wider mode.
     """
     path = Path(path)
     _notify(path, text)
     handle, tmp = open_temp(path)
     try:
         handle.write(text.encode("utf-8"))
-        commit_temp(handle, tmp, path, mode=mode)
+        commit_temp(handle, tmp, path, mode=SECRET_FILE_MODE if secret else None)
     except BaseException:
         discard_temp(handle, tmp)
         raise
 
 
-def atomic_write_json(path: str | Path, obj: Any, *, indent: int | None = None) -> None:
-    atomic_write_text(path, json.dumps(obj, ensure_ascii=False, indent=indent))
+def atomic_write_json(path: str | Path, obj: Any, *, indent: int | None = None, secret: bool = False) -> None:
+    atomic_write_text(path, json.dumps(obj, ensure_ascii=False, indent=indent), secret=secret)
 
 
-def atomic_write_yaml(path: str | Path, obj: Any) -> None:
-    atomic_write_text(path, yaml.safe_dump(obj, sort_keys=False, allow_unicode=True))
+def atomic_write_yaml(path: str | Path, obj: Any, *, secret: bool = False) -> None:
+    atomic_write_text(path, yaml.safe_dump(obj, sort_keys=False, allow_unicode=True), secret=secret)
 
 
 def remove_file(path: str | Path) -> bool:

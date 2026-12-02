@@ -70,7 +70,7 @@ class ConfigStore:
         return data if isinstance(data, dict) else {"version": 1}
 
     def _save_raw(self, data: dict[str, Any]) -> None:
-        atomic_write_yaml(self.path, data)
+        atomic_write_yaml(self.path, data, secret=True)
 
     def reload(self) -> dict[str, Any]:
         with self._lock:
@@ -81,7 +81,7 @@ class ConfigStore:
             if audio_moved and existed:
                 bak = self.path.with_name(self.path.name + ".bak-audio")
                 if not bak.exists():
-                    atomic_write_text(bak, self.path.read_text(encoding="utf-8"))
+                    atomic_write_text(bak, self.path.read_text(encoding="utf-8"), secret=True)
             if changed or audio_moved or not existed:
                 self._save_raw(data)
             if audio_moved:

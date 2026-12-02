@@ -255,7 +255,7 @@ def main() -> None:
     # to the log: journald keeps stdout, and log readers must not get admin rights.
     from .auth import get_admin_token
     _admin_token_file = data_dir / ".admin_token"
-    atomic_write_text(_admin_token_file, get_admin_token(), mode=0o600)
+    atomic_write_text(_admin_token_file, get_admin_token(), secret=True)
     _log(f"[supervisor] initialized admin token file before worker startup: {_admin_token_file}")
 
     _ensure_web_frontend(workspace_root, _log)

@@ -10,7 +10,7 @@ import yaml
 import clonoth_fs
 from clonoth_fs import atomic_write_json, atomic_write_text, atomic_write_yaml, remove_file
 
-posix_only = pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
+posix_only = pytest.mark.skipif(not clonoth_fs.posix_modes(), reason="POSIX file modes")
 
 
 def _leftovers(directory):
@@ -37,8 +37,22 @@ def test_keeps_existing_mode_and_secret_mode(tmp_path):
     atomic_write_json(target, {"a": 1})
     assert target.stat().st_mode & 0o777 == 0o640
     secret = tmp_path / ".token"
-    atomic_write_text(secret, "t", mode=0o600)
+    atomic_write_text(secret, "t", secret=True)
     assert secret.stat().st_mode & 0o777 == 0o600
+    # 旧的宽权限密钥文件在下次写入时收紧
+    os.chmod(secret, 0o644)
+    atomic_write_yaml(secret, {"k": 1}, secret=True)
+    assert secret.stat().st_mode & 0o777 == 0o600
+
+
+@posix_only
+def test_private_dir_is_owner_only(tmp_path):
+    target = tmp_path / "data" / "_x_backup_1"
+    assert clonoth_fs.private_dir(target) == target
+    assert target.stat().st_mode & 0o777 == 0o700
+    os.chmod(target, 0o755)
+    clonoth_fs.private_dir(target)
+    assert target.stat().st_mode & 0o777 == 0o700
 
 
 def test_failed_replace_keeps_original_and_removes_temp(tmp_path, monkeypatch):
@@ -103,3 +117,11 @@ def test_remove_file(tmp_path):
     target.write_text("a: 1", encoding="utf-8")
     assert remove_file(target) is True
     assert remove_file(target) is False
+
+
+@posix_only
+def test_config_store_writes_config_as_secret(tmp_path):
+    from supervisor.config_store import ConfigStore
+
+    ConfigStore(path=tmp_path / "data" / "config.yaml")
+    assert (tmp_path / "data" / "config.yaml").stat().st_mode & 0o777 == 0o600

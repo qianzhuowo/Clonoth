@@ -43,7 +43,7 @@ class WebAuthManager:
             self._data = {}
 
     def _save(self) -> None:
-        atomic_write_json(self._path, self._data, indent=2)
+        atomic_write_json(self._path, self._data, indent=2, secret=True)
 
     @property
     def setup_completed(self) -> bool:

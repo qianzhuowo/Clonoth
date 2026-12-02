@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from clonoth_fs import atomic_write_json  # noqa: E402
+from clonoth_fs import atomic_write_json, private_dir  # noqa: E402
 
 QQ_CHANNELS = {"qq_group", "qq_private"}
 _RAW_KEY = re.compile(r"^(qq_group|qq_private):(\d+)$")
@@ -84,7 +84,8 @@ class Migrator:
         if not self.apply or not path.exists():
             return
         rel = path.relative_to(self.new_data.parent)
-        dest = self.backup_dir / rel
+        # 备份含会话与记忆：目录 0700，内部副本不必逐个收紧。
+        dest = private_dir(self.backup_dir) / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         if path.is_dir():
             shutil.copytree(path, dest, dirs_exist_ok=True)

@@ -207,7 +207,7 @@ def update_config_raw(
     workspace_root: Path = Depends(get_workspace_root),
 ) -> dict[str, Any]:
     p = workspace_root / "data" / "config.yaml"
-    atomic_write_text(p, payload.content)
+    atomic_write_text(p, payload.content, secret=True)
     return {"ok": True}
 
 # ----- Runtime -----

@@ -172,7 +172,7 @@ def no_novelai_key(monkeypatch):
 
 def test_gating_hides_everything_when_no_channel_configured(tmp_path, no_novelai_key):
     hidden = image_gen_visibility(_vis_ctx(tmp_path))
-    assert hidden == {"tools": {"gpt_image_2", "gemini_image", *NAI_TOOLS}, "delegate_targets": {"draw.image_gen"}}
+    assert hidden == {"tools": {"gpt_image_2", "gemini_image", *NAI_TOOLS}, "delegate_targets": {"draw.image_gen", "draw.novelai_planner"}}
 
 
 def test_gating_reads_image_channels_and_keeps_draw_node(tmp_path, monkeypatch):
@@ -184,7 +184,7 @@ def test_gating_reads_image_channels_and_keeps_draw_node(tmp_path, monkeypatch):
 
 def test_gating_hides_novelai_tools_without_key(tmp_path, no_novelai_key):
     _image_slots(tmp_path, "image", "image_gpt")
-    assert image_gen_visibility(_vis_ctx(tmp_path)) == {"tools": NAI_TOOLS, "delegate_targets": set()}
+    assert image_gen_visibility(_vis_ctx(tmp_path)) == {"tools": NAI_TOOLS, "delegate_targets": {"draw.novelai_planner"}}
 
 
 def test_gating_hides_nothing_when_both_configured(tmp_path, monkeypatch):

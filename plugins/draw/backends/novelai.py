@@ -10,8 +10,9 @@ nai_generate 工具（tools/drawtools/nai_generate.py 只做参数读取与输�
 - V5（移自 LWB novel-v5-request.js）：质量词和负面预设的文字由这里拼进提示词（已有的词不重复，`Text:` 段保留在最后）；
   只有 V5 Full 且负面预设不是 none 时在负向前加 nsfw；Full Medium 强制 14 步 / Euler Ancestral / 重缩放 0 / Heavy；
   每图最多 10 个角色；请求走 multipart，响应是 4 字节大端长度 + MessagePack 帧的流，取 event_type == final 的 image。
-- 画幅：预设的 override_size 为 auto 时按 orientation 取 portrait 832x1216 / landscape 1216x832；
+- 画幅：预设的 override_size 为 auto 时按每张图的 orientation 取 ORIENTATION_SIZES（竖 832x1216 / 横 1216x832 / 方 1024x1024）；
   为 default 时用预设 params 里的 width / height。调用方另传 override_size 时以它为准（auto 或五种标准尺寸，其它值忽略）。
+  即：调用方指定 > 预设固定尺寸 > 规划给的 orientation，只在 compile_task 里决定一次。
 执行（异步，subprocess 放线程）：本地队列锁串行、普通重试与并发锁重试分开计数、
 2xx 响应解 zip / 裸 PNG、落盘 data/attachments/novelai/nai_<本地时间 YYYYMMDDHHMMSS>.png（改图为 nai_edit_…，
 同名时追加 _2、_3…，见 reserve_output_path）。文件里 NovelAI 自带的 PNG 文本元数据就是这张图的生成记录（面板「图片详情」只读它）。
@@ -33,14 +34,15 @@ import zipfile
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from ..planner.contract import find_known_character, to_scene_character_prompt_tag
+from ..planner.contract import find_known_character, normalize_orientation, to_scene_character_prompt_tag
 from ..presets import V5_MAX_CHARACTERS, V5_QUALITY_TEXT, V5_UC_TEXT, is_v5_model, locked_params
 from ..taglint import TagRules, lint_text
 
 logger = logging.getLogger(__name__)
 
 MAX_SEED = 0xFFFFFFFF
-AUTO_ORIENTATION_SIZE = {"portrait": "832x1216", "landscape": "1216x832"}
+# orientation → 宽高（auto 画幅与 nai_generate 的 size_label 共用这一张表）。
+ORIENTATION_SIZES = {"portrait": (832, 1216), "landscape": (1216, 832), "square": (1024, 1024)}
 _SIZE_RE = re.compile(r"^(832x1216|1216x832|1024x1024|768x1280|1280x768)$", re.IGNORECASE)
 _WEIGHT_SYNTAX = re.compile(r"-?\d*\.?\d+::|::|[(){}\[\]]")
 _WEIGHT_PREFIX = re.compile(r"-?\d*\.?\d+::|::")
@@ -170,7 +172,7 @@ def assemble_character_prompts(scene_characters: Sequence[Mapping[str, Any]] | N
 def apply_size_override(params: Mapping[str, Any], override_size: Any, orientation: Any) -> dict[str, Any]:
     size = str(override_size or "").strip()
     if size.lower() == "auto":
-        size = AUTO_ORIENTATION_SIZE.get(str(orientation or "").strip().lower(), "")
+        size = "%dx%d" % ORIENTATION_SIZES[normalize_orientation(orientation)]
     match = _SIZE_RE.match(size)
     merged = dict(params)
     if match:
@@ -385,10 +387,11 @@ def compile_task(task: Mapping[str, Any], *, preset: Mapping[str, Any], known_ch
     if size_mode != "auto" and not _SIZE_RE.match(size_mode):
         size_mode = str(preset.get("override_size") or "auto").strip().lower()
     params = dict(preset.get("params") or {})
+    orientation = normalize_orientation(task.get("orientation"))
     if size_mode != "default":  # default = 用预设 params 里的 width / height
-        params = apply_size_override(params, size_mode, task.get("orientation"))
+        params = apply_size_override(params, size_mode, orientation)
     if "width" not in params or "height" not in params:
-        params = apply_size_override(params, "auto", task.get("orientation") or "portrait")
+        params = apply_size_override(params, "auto", orientation)
     # 种子：调用方 > 任务 > 预设；都没给（或预设是 -1）就随机。
     chosen_seed = seed if seed is not None else task.get("seed")
     resolved_seed = normalize_seed(chosen_seed if chosen_seed is not None else params.get("seed", -1))
@@ -397,7 +400,7 @@ def compile_task(task: Mapping[str, Any], *, preset: Mapping[str, Any], known_ch
     return {
         "payload": payload, "prompt": scene, "negative_prompt": negative, "character_prompts": character_prompts,
         "seed": resolved_seed, "width": payload["parameters"]["width"], "height": payload["parameters"]["height"],
-        "model": payload["model"], "title": str(task.get("title") or ""), "orientation": task.get("orientation") or "portrait",
+        "model": payload["model"], "title": str(task.get("title") or ""), "orientation": orientation,
         "index": task.get("index"), "transport": "v5" if is_v5_model(payload["model"]) else "json",
         "taglint": findings,
     }
@@ -406,7 +409,7 @@ def compile_task(task: Mapping[str, Any], *, preset: Mapping[str, Any], known_ch
 # nai_generate 工具允许直接覆盖的底层参数（其余走 params 对象）。
 _TOOL_VALUE_PARAMS = ("model", "sampler", "scheduler", "steps", "scale", "ucPreset", "cfg_rescale")
 _TOOL_BOOL_PARAMS = ("qualityToggle", "autoSmea", "variety_boost", "sm", "sm_dyn", "decrisper")
-SIZE_LABELS = {"横图": (1216, 832), "竖图": (832, 1216), "方图": (1024, 1024)}
+SIZE_LABELS = {"横图": "landscape", "竖图": "portrait", "方图": "square"}
 
 
 def _size_label(label: Any, settings: Mapping[str, Any]) -> tuple[str, int, int]:
@@ -416,7 +419,7 @@ def _size_label(label: Any, settings: Mapping[str, Any]) -> tuple[str, int, int]
     params = settings.get("params") if isinstance(settings.get("params"), Mapping) else {}
     options = params.get("size_options") if isinstance(params.get("size_options"), Mapping) else {}
     opt = options.get(name) if isinstance(options.get(name), Mapping) else {}
-    width, height = SIZE_LABELS[name]
+    width, height = ORIENTATION_SIZES[SIZE_LABELS[name]]
     return name, int(opt.get("width") or width), int(opt.get("height") or height)
 
 

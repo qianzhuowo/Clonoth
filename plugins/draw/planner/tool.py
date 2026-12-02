@@ -8,7 +8,7 @@ from __future__ import annotations
 import copy
 from typing import Any, Mapping, Sequence
 
-from .contract import SCENE_TITLE_MAX_LENGTH, SUBMIT_SCENE_PLAN_TOOL_NAME
+from .contract import ORIENTATIONS, SCENE_TITLE_MAX_LENGTH, SUBMIT_SCENE_PLAN_TOOL_NAME
 from .profile import PlannerProfile, normalize_profile
 
 CHARACTER_TYPES: tuple[str, ...] = ("girl", "boy", "woman", "man", "other", "no_humans")
@@ -47,9 +47,12 @@ TITLE_DESCRIPTION = (
 )
 
 ORIENTATION_DESCRIPTION = (
-    "本图画幅方向，先定景别与主体排布再决定，人数只作参考。"
-    "portrait（竖幅）：单人、直立站姿、close-up / upper body 等近景、双人贴近构图；"
-    "landscape（横幅）：三人及以上群像、wide shot / 全景远景、开阔环境、左右展开的互动与站位。"
+    "本图画幅：portrait 竖图、landscape 横图、square 方图（1:1）。"
+    "用户或委派指令明确要了画幅（竖图 / 横图 / 方图、正方形、1:1、头像尺寸等）时照它填，不再按构图改。"
+    "没要求时先定景别与主体排布再决定，人数只作参考："
+    "portrait：单人、直立站姿、close-up / upper body 等近景、双人贴近构图；"
+    "landscape：三人及以上群像、wide shot / 全景远景、开阔环境、左右展开的互动与站位；"
+    "square：头像、表情包、居中的单体特写。"
     "两人同框不必然横幅；方向须与景别一致。拿不准时填 portrait。"
 )
 
@@ -227,7 +230,7 @@ def create_submit_scene_plan_tool(*, max_images: Any = 0, max_plan_images: Any =
     image_properties: dict[str, Any] = {
         "index": {"type": "integer", "minimum": 1, "description": "本图序号，从 1 起。"},
         "title": _string_schema(TITLE_DESCRIPTION, min_length=1, max_length=SCENE_TITLE_MAX_LENGTH),
-        "orientation": {"type": "string", "enum": ["portrait", "landscape"], "description": ORIENTATION_DESCRIPTION},
+        "orientation": {"type": "string", "enum": list(ORIENTATIONS), "description": ORIENTATION_DESCRIPTION},
         "scene": _string_schema(SCENE_DESCRIPTION, min_length=1),
         "characters": characters_schema,
     }

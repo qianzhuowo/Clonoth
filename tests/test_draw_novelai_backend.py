@@ -82,6 +82,9 @@ def test_compile_task_size_and_seed_follow_the_preset():
     # 预设是自动尺寸：按构图方向，不看预设里留着的宽高
     auto = {**fixed, "override_size": "auto"}
     assert run(auto)[:2] == (1216, 832) and run(auto, {**task, "orientation": "portrait"})[:2] == (832, 1216)
+    assert run(auto, {**task, "orientation": "square"})[:2] == (1024, 1024)
+    # 预设固定尺寸时不看构图方向（含 square）
+    assert run(fixed, {**task, "orientation": "square"})[:2] == (1088, 1920)
     # 选了固定尺寸却没有宽高（手改配置）：退回按构图方向
     assert run({**PRESET, "override_size": "default"})[:2] == (1216, 832)
     # 种子：调用方 > 任务 > 预设

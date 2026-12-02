@@ -369,8 +369,13 @@ def normalize_character(value: Any, path: str, present_characters: Sequence[Mapp
     }
 
 
+# 每张图的画幅：竖幅 / 横幅 / 方图。具体宽高见 backends/novelai.ORIENTATION_SIZES。
+ORIENTATIONS = ("portrait", "landscape", "square")
+
+
 def normalize_orientation(value: Any) -> str:
-    return "landscape" if str(value or "").strip().lower() == "landscape" else "portrait"
+    orientation = str(value or "").strip().lower()
+    return orientation if orientation in ORIENTATIONS else "portrait"
 
 
 def normalize_images(images: Any, *, max_images: Any = 0, max_plan_images: Any = 0,

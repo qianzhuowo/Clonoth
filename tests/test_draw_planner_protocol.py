@@ -70,10 +70,12 @@ def test_exact_and_cap_limits():
 
 def test_title_truncated_and_orientation_fallback():
     result = contract.parse_submitted_scene_plan(
-        _plan([_image(title="一二三四五六七八九十一二三四五六", orientation="square")]), present_characters=PRESENT)
+        _plan([_image(title="一二三四五六七八九十一二三四五六", orientation="diagonal"), _image(orientation="Square")]),
+        present_characters=PRESENT)
     task = result["tasks"][0]
     assert task["title"] == "一二三四五六七八九十一二三四"
     assert task["orientation"] == "portrait"
+    assert result["tasks"][1]["orientation"] == "square"
 
 
 def test_tool_call_protocol_errors():

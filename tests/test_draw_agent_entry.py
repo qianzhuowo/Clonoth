@@ -134,8 +134,8 @@ def _ctx(root: Path, provider: Any, http: FakeHttp, store: FakeStore | None = No
                            extra={"instruction_text": instruction, "history": history or [], "is_resume": False})
 
 
-def _plan_response() -> ProviderResponse:
-    return ProviderResponse(ok=True, text="", tool_calls=[ToolCall(id="c1", name="submit_scene_plan", arguments=PLAN)],
+def _plan_response(plan: dict | None = None) -> ProviderResponse:
+    return ProviderResponse(ok=True, text="", tool_calls=[ToolCall(id="c1", name="submit_scene_plan", arguments=plan or PLAN)],
                             usage={"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2})
 
 
@@ -343,6 +343,26 @@ def test_entry_image_size_follows_the_preset(tmp_path: Path, monkeypatch):
     assert sizes() == [(1024, 1024), (1024, 1024)]
     assert sizes(override_size="auto") == [(832, 1216), (1216, 832)]
     assert sizes(override_size="default", params={"width": 768, "height": 1280}) == [(768, 1280), (768, 1280)]
+
+
+def test_entry_square_request_reaches_novelai_as_1024(tmp_path: Path, monkeypatch):
+    """用户要方图：规划工具提供 square，规划填 square → 发给 NovelAI 的是 1024x1024；没要求的那张按预设（auto）走构图。"""
+    root = _workspace(tmp_path, monkeypatch)
+    seen: list[tuple[int, int]] = []
+
+    async def capture(compiled, **kw):
+        seen.append((compiled["payload"]["parameters"]["width"], compiled["payload"]["parameters"]["height"]))
+        raise entry_mod.novelai.NovelAIError("stop here", code="TEST_STOP")
+
+    monkeypatch.setattr(entry_mod.novelai, "generate_image", capture)
+    plan = {"images": [{**PLAN["images"][0], "orientation": "square"}, PLAN["images"][1]]}
+    provider = FakeProvider([_plan_response(plan)])
+    asyncio.run(DrawAgentEntry(registry=None).handle(
+        _ctx(root, provider, FakeHttp(), instruction="画小艾在窗边，要方图")))
+    orientation = provider.requests[0]["tools"][0]["function"]["parameters"]["properties"]["images"]["items"][
+        "properties"]["orientation"]
+    assert "square" in orientation["enum"] and "方图" in orientation["description"]
+    assert seen == [(1024, 1024), (1216, 832)]
 
 
 def test_entry_ignores_other_nodes_and_empty_request(tmp_path: Path, monkeypatch):

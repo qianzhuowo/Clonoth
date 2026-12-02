@@ -58,7 +58,7 @@ params:
       signature, watermark, username, blurry
     max_images: 0
     max_characters_per_image: 4
-    # 画幅：auto = 按每张图的构图方向取 832x1216（竖）或 1216x832（横）；default = 用 params 里的 width / height
+    # 画幅：auto = 按每张图的 orientation 取 832x1216（竖）、1216x832（横）或 1024x1024（方）；default = 用 params 里的 width / height
     override_size: auto
     params:
       model: nai-diffusion-4-5-full

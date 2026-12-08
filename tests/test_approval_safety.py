@@ -185,6 +185,21 @@ def test_expired_approval_cannot_be_resubmitted(tmp_path, decision):
     assert sum(event["type"] == "approval_decided" for event in events) == 1
 
 
+def test_stale_pending_approval_is_auto_denied(tmp_path):
+    from datetime import timedelta
+
+    state = _state(tmp_path)
+    stale = state.create_approval(session_id="s", operation="tool_call", details={"a": 1})
+    fresh = state.create_approval(session_id="s", operation="tool_call", details={"a": 2})
+    stale.requested_at -= timedelta(days=2)
+    assert state.expire_stale_approvals_locked(0) == []
+    assert state.expire_stale_approvals_locked(1800) == [stale.approval_id]
+    assert stale.status.value == "denied" and "timed out" in stale.comment
+    assert fresh.status.value == "pending"
+    events = state.eventlog.list_events(session_id="s", after_seq=0)
+    assert sum(event["type"] == "approval_decided" for event in events) == 1
+
+
 def test_failed_decision_never_reports_success(runtime, monkeypatch):
     runtime.state.BOOK.pending[APPROVAL_ID] = {"operation": "execute_command"}
     monkeypatch.setattr(runtime.state, "_client", SimpleNamespace(approve=AsyncMock(return_value=False)))

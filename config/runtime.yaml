@@ -179,6 +179,7 @@ shell:
   entry_node_id: ""
 
 supervisor:
+  approval_timeout_sec: 1800     # 审批无人处理超过此秒数自动拒绝（0 = 永不过期），由后台 reaper 每分钟检查
   process_manager:
     stop_wait_timeout_sec: 5.0
     engine_workers: 2

@@ -289,13 +289,20 @@ def main() -> None:
         """
         from datetime import datetime, timedelta, timezone
         from .types import ApprovalStatus
+        from clonoth_runtime import get_float, load_runtime_config
         _REAP_INTERVAL = 60.0
         _GRACE = timedelta(seconds=60)
         while True:
             time.sleep(_REAP_INTERVAL)
             try:
                 now = datetime.now(timezone.utc)
+                _approval_timeout = get_float(load_runtime_config(workspace_root),
+                                              "supervisor.approval_timeout_sec", 1800.0, min_value=0.0)
                 with state._lock:
+                    # Unanswered approvals are denied first, so their tasks are no
+                    # longer exempt from reaping below and the tools stop waiting.
+                    for _aid in state.expire_stale_approvals_locked(_approval_timeout):
+                        _log(f"[approval-expiry] auto-denied approval {_aid[:12]} after {_approval_timeout:.0f}s")
                     # 预先收集有 pending approval 的 session 集合
                     _sessions_with_pending_approval: set[str] = set()
                     for a in state.approvals.values():

@@ -133,6 +133,8 @@ DEFAULT_RUNTIME_CONFIG: dict[str, Any] = {
         "events_poll_interval_sec": 0.5,
     },
     "supervisor": {
+        # Pending approvals older than this are auto-denied (0 = never expire).
+        "approval_timeout_sec": 1800.0,
         "process_manager": {
             "stop_wait_timeout_sec": 5.0,
             "engine_workers": 2,

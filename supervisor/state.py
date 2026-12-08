@@ -1490,6 +1490,32 @@ class SupervisorState(SessionMixin, TaskStoreMixin, TaskRouterMixin):
             )
             return a
 
+    def expire_stale_approvals_locked(self, timeout_sec: float) -> list[str]:
+        """Deny every approval pending longer than ``timeout_sec`` (0 = never).
+
+        Nothing else ends an unanswered approval: the tool waits on it forever
+        (renewing its lease) and the zombie reaper skips its session, so one
+        forgotten QQ/web approval kept a task and its session blocked for days.
+        The deny goes through decide_approval, so the waiting tool returns, the
+        approval_decided event reaches the adapters and replay sees it as decided.
+        """
+        if timeout_sec <= 0:
+            return []
+        cutoff = _now() - timedelta(seconds=timeout_sec)
+        expired: list[str] = []
+        for a in list(self.approvals.values()):
+            if a.status != ApprovalStatus.pending:
+                continue
+            requested = a.requested_at if a.requested_at.tzinfo else a.requested_at.replace(tzinfo=timezone.utc)
+            if requested >= cutoff:
+                continue
+            self.decide_approval(
+                approval_id=a.approval_id, decision="deny",
+                comment=f"auto-denied: approval timed out ({int(timeout_sec)}s)",
+            )
+            expired.append(a.approval_id)
+        return expired
+
     _QQ_PLATFORMS = frozenset({"qq", "onebot", "onebot11"})
     _QQ_NON_ADMIN_SENSITIVE_READ_PREFIXES = ("config/", "engine/builtin/nodes/", "data/", ".env")
 

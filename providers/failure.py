@@ -51,7 +51,7 @@ class Failure:
 
 # Status codes on which body text may still reveal quota / rate limiting
 # (proxies and key pools wrap them in arbitrary statuses).
-_QUOTA_STATUSES = frozenset({0, 200, 400, 402, 403, 429, 500, 502, 503})
+_QUOTA_STATUSES = frozenset({0, 200, 400, 402, 403, 422, 429, 500, 502, 503})
 _RATE_STATUSES = frozenset({0, 200, 400, 403, 500, 502, 503, 529})
 _TIMEOUT_STATUSES = frozenset({408, 504, 522, 524})
 
@@ -62,7 +62,9 @@ _DAILY_RE = re.compile(
 )
 _BILLING_RE = re.compile(
     r"insufficient[\s_-]*(?:quota|balance|credits?|funds)|credits?[\s_-]*(?:exhausted|depleted)"
-    r"|balance[\s_-]*(?:insufficient|exhausted|not enough)|payment[\s_-]*required|余额不足|欠费",
+    r"|balance[\s_-]*(?:insufficient|exhausted|not enough)|payment[\s_-]*required|余额不足|欠费"
+    # Spend caps of key-management gateways (LiteLLM: "ExceededBudget: ... over budget").
+    r"|exceeded[\s_-]*budget|budget[\s_-]*(?:has[\s_-]*been[\s_-]*)?(?:exceeded|exhausted)|over[\s_-]*budget|预算(?:不足|超|耗尽|用尽)",
     re.IGNORECASE,
 )
 _RATE_RE = re.compile(

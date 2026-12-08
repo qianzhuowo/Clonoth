@@ -33,6 +33,10 @@ def _fail(status, error="", **meta):
     (_fail(429, "You exceeded your current quota (insufficient_quota)"), "billing", False, True),
     (_fail(402, "Payment Required"), "billing", False, True),
     (_fail(403, "insufficient balance"), "billing", False, True),
+    # Gateway spend cap (production 2026-12: 422 from a LiteLLM-style key budget).
+    (_fail(422, "All relay-c/gemini-x error: ExceededBudget: User=u over budget. Spend=407.0, Budget=407.0"),
+     "billing", False, True),
+    (_fail(400, "Budget has been exceeded! Current cost: 10.2, Max budget: 10.0"), "billing", False, True),
     (_fail(429, "x", failure_kind="cooldown"), "cooldown", False, True),
     (_fail(401, "invalid api key"), "auth", False, True),
     (_fail(404, "All relay-c/gemini-x error: Not Found"), "not_found", False, True),

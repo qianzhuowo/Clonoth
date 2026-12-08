@@ -12,6 +12,7 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .pyre/
+.pyright/
 .pytype/
 .dmypy.json
 .ipynb_checkpoints/
@@ -51,6 +52,12 @@ pnpm-debug.log*
 *.secrets
 *.pem
 *.key
+*.crt
+*.pfx
+*.p12
+id_rsa*
+id_ed25519*
+id_ecdsa*
 .admin_token
 web_auth.json
 
@@ -66,6 +73,8 @@ llm_audits/
 *.log
 *.pid
 *.sock
+core
+core.[0-9]*
 *.sqlite3
 *.sqlite3-journal
 *.db
@@ -96,6 +105,14 @@ test-results/
 test-reports/
 test-output/
 playwright-report/
+blob-report/
+# scratch output of local test runs (fixtures stay in tests/data/, tests/support/)
+/tests/output/
+/tests/tmp/
+/tests/results/
+/tests/artifacts/
+/tests/local/
+/tests/_*/
 # scripts write local check/scan reports here
 /outputs/
 /reports/
@@ -123,6 +140,9 @@ profile*.out
 /*.webp
 /*.out
 /*.har
+# plans and dumps written by scripts (e.g. clean_thinking_leaks.py --plan)
+/*plan*.md
+/*dump*.json
 /py-spy*.svg
 /flamegraph*.svg
 /stop-diag-*.txt
@@ -147,6 +167,11 @@ profile*.out
 .limcode/
 .claude/
 .codex/
+.cursor/
+.windsurf/
+.aider*
+.history/
+.fleet/
 secret_skills/
 docs/dev/
 docs/migration/

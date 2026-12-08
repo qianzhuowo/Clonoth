@@ -8,3 +8,9 @@ dist.*/
 *.tsbuildinfo
 .eslintcache
 vite.config.*.timestamp-*
+.turbo/
+.parcel-cache/
+# bundle analyzer report, Playwright login state and screenshots of local runs
+stats.html
+playwright/.auth/
+/screenshots/

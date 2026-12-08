@@ -55,6 +55,8 @@ _BOT_LINE_RE = re.compile(r"^(\[\d{1,2}:\d{2}\] Bot: )(.*)$")
 _HEADER_HINT_RE = re.compile(
     r"\A\s*[*#>_ ]*(?:[\U0001F9E0\U0001F4AD]"
     r"|(?:思维链过程|思维链|思维过程|思考过程)(?:\s*[（(][^）)]{1,20}[）)])?\s*(?:[:：]|\s)"  # compacted: "思维链 草，…"
+    r"|(?:大脑\S{0,4})?思考中\s*(?:[:：]|\.{2,}|…)"
+    r"|\S{0,6}\[?thought(?:\s*\]|\s)"  # gateway "지어thought", as copied: "?[thought ]?"
     r"|(?:思考|思路|推理过程|thinking|thoughts?)(?:\s*process)?\s*[*_]*\s*[:：])", re.IGNORECASE)
 _ANCHOR_STOP_RE = re.compile(r"[\[\]*`\n]")
 # A Bot line opening with only markers, no header word, then text.
@@ -250,7 +252,7 @@ def apply(root: Path, files: list[FileWork]) -> Path:
     return backup.parent
 
 
-def _main_channel_locator(root: Path) -> Locator:
+def _main_channel_locator(root: Path, channel_id: str = "") -> Locator:
     import httpx
     import yaml
 
@@ -260,14 +262,14 @@ def _main_channel_locator(root: Path) -> Locator:
 
     runtime_path = root / "config" / "runtime.yaml"
     runtime_cfg = yaml.safe_load(runtime_path.read_text(encoding="utf-8")) if runtime_path.exists() else {}
-    rp = channel_provider(chn.get_channel(chn.load_config(root), root=root))
+    rp = channel_provider(chn.get_channel(chn.load_config(root), channel_id, root=root))
     http = httpx.AsyncClient(timeout=httpx.Timeout(120.0))
     return provider_locator(create_provider(rp, llm_http=http, provider_options=provider_options_for(runtime_cfg or {}, rp)))
 
 
 async def _run(args: argparse.Namespace) -> None:
     root = Path(args.root).resolve()
-    locate = _main_channel_locator(root) if args.locate else None
+    locate = _main_channel_locator(root, args.channel) if args.locate else None
     files, items = await plan(root, locate)
     text = render(items, files, located=locate is not None)
     if args.plan:
@@ -283,6 +285,7 @@ def main() -> None:
     ap.add_argument("--root", default=str(ROOT))
     ap.add_argument("--plan", default="", help="write the Markdown plan here instead of stdout")
     ap.add_argument("--locate", action="store_true", help="ask the main channel where unbounded replies start")
+    ap.add_argument("--channel", default="", help="channel id for --locate (default: main)")
     ap.add_argument("--apply", action="store_true", help="back up and rewrite the files")
     asyncio.run(_run(ap.parse_args()))
 

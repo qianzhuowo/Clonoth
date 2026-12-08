@@ -163,6 +163,36 @@ def test_inline_header_whose_reply_starts_at_the_colon_is_kept():
     assert _run(split_text(text, locate=_snippet("就是让模型一步步"))) is None
 
 
+# Production 2026-12 (gateway relay): header word + space, "thought"
+# relay line, "思考中…" header. None has a separator: the locator names the reply.
+SPACED = ("思考过程 Let's reply cleanly to UserR without outputting any \"思考过程...\" in the text!]]>\n"
+          "[at:UserR] 你要的紫色主题出炉啦[SPLIT]这波够顶了吧")
+THOUGHT_RELAY = ("\uc9c0\uc5b4thought\n Let's make sure no internal thought text is leaked!"
+                 "怪不得前几天二少你又是额头冒痘[表情:摸摸头]")
+THINKING_NOW = "思考中... 用户纠正说是火腿扒。搞笑认错。草，我一眼瞄到大脆鸡扒[表情:思考失败]"
+
+
+@pytest.mark.parametrize("text,answer,reply", [
+    (SPACED, "[at:UserR] 你要的紫色", "[at:UserR] 你要的紫色主题出炉啦[SPLIT]这波够顶了吧"),
+    (THOUGHT_RELAY, "怪不得前几天二少", "怪不得前几天二少你又是额头冒痘[表情:摸摸头]"),
+    (THINKING_NOW, "草，我一眼瞄到", "草，我一眼瞄到大脆鸡扒[表情:思考失败]"),
+    ("大脑飞速旋转思考中... 选第二张！", "选第二张！", "选第二张！"),
+])
+def test_spaced_relay_and_ellipsis_headers(text, answer, reply):
+    thought, got = _run(split_text(text, locate=_snippet(answer)))
+    assert got == reply and text.endswith(got)
+    # without a locator only the header goes, never the reply
+    assert _run(split_text(text))[1].endswith(reply)
+
+
+@pytest.mark.parametrize("text", [
+    "思考一下 再告诉你", "思考... 我想想", "Thinking about it, the answer is 42.",
+    "thought so", "思维链很重要",
+])
+def test_new_shapes_leave_ordinary_replies(text):
+    assert find_leak(text) is None
+
+
 # ── one response: text and reply tool texts, into reasoning ──
 
 def test_clean_response_moves_thought_into_reasoning():

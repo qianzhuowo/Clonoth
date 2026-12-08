@@ -10,11 +10,16 @@ Shapes (production samples, see tests/test_thinking_leak.py):
 * Gateway relay: first line ``thinking`` / ``<thinking>`` (optionally after a few
   non-ASCII garbage chars), thought closed by ``</body>`` or ``</thinking>`` outside
   code. Cut at the marker; with no marker the whole text is thought.
+* Gateway relay, ``thought`` variant: first line ``지어thought`` (garbage chars, then
+  ``thought``). The thought runs straight into the reply with no separator, so the
+  boundary is left to the locator below (or the ``</body>`` marker when present).
 * Model-written header, first line such as ``思考过程：``, ``思考: …``, ``思维链``,
   ``思维链过程：``, ``思维过程（不要写进正文）：…``, ``🧠 **Thought Process:**``,
-  ``🧠Thinking Process:``, or a bare ``🧠💭``. The word must open the text and be
-  followed by a colon (an optional short parenthetical before it) or end its line;
-  a header with nothing after it is all thought:
+  ``🧠Thinking Process:``, ``思考中...``, or a bare ``🧠💭``. The word must open the text
+  and be followed by a colon or an ellipsis (an optional short parenthetical before
+  it) or end its line; a compound header word (``思考过程``, ``思维链`` …) may also
+  be followed by a space (``思考过程 Let's reply cleanly…``). A header with nothing
+  after it is all thought:
     - leading markers without words (``🧠💭`` on its own line, or ``💭得嘞…`` glued
       to the text): the markers are all the thought and are removed, the rest is
       the reply;
@@ -46,6 +51,7 @@ log = logging.getLogger(__name__)
 # ── gateway relay shape ─────────────────────────────────────────────
 
 _OPEN_RE = re.compile(r"^\s*(?:[^\x00-\x7f]{0,6}|<)thinking>?[ \t]*\r?\n", re.IGNORECASE)
+_OPEN_THOUGHT_RE = re.compile(r"^\s*[^\x00-\x7f]{0,6}thought[ \t]*\r?\n", re.IGNORECASE)
 _CLOSE_RE = re.compile(r"</body>|</thinking>", re.IGNORECASE)
 _CODE_RE = re.compile(r"```.*?(?:```|$)|`[^`\n]*`", re.DOTALL)
 
@@ -53,15 +59,18 @@ _CODE_RE = re.compile(r"```.*?(?:```|$)|`[^`\n]*`", re.DOTALL)
 
 _DECOR = r"[ \t*#>_]*"
 _MARK = r"[\U0001F9E0\U0001F4AD]"  # 🧠 💭
-_WORD = (r"(?:思维链过程|思维链|思维过程|思考过程|思考|思路|推理过程"
-         r"|thinking(?:[ \t]+process)?|thoughts?(?:[ \t]+process)?)")
+# Compound header words: never open an ordinary reply when followed by a space.
+_STRONG = (r"(?:思维链过程|思维链|思维过程|思考过程|推理过程"
+           r"|thinking[ \t]+process|thoughts?[ \t]+process)")
+_WORD = (rf"(?:{_STRONG}|(?:大脑[^\s:：.…]{{0,4}})?思考中|思考|思路|thinking|thoughts?)")
 # 「思维过程（不要写进正文）：」: a short parenthetical between the word and the colon.
 _NOTE = r"[（(][^）)\n]{1,20}[）)]"
 _HEADER_RE = re.compile(
     rf"\A\s*{_DECOR}(?P<mark>(?:{_MARK}{_DECOR})*)"
-    rf"(?:(?P<word>{_WORD}){_DECOR}(?P<note>{_NOTE}{_DECOR})?(?P<colon>[:：]{_DECOR})?)?",
+    rf"(?:(?P<word>{_WORD}){_DECOR}(?P<note>{_NOTE}{_DECOR})?(?P<colon>(?:[:：]|\.{{2,}}|…+){_DECOR})?)?",
     re.IGNORECASE,
 )
+_STRONG_RE = re.compile(rf"{_STRONG}\Z", re.IGNORECASE)
 
 Locator = Callable[[str], Awaitable["str | None"]]
 
@@ -108,6 +117,15 @@ def find_leak(text: str | None, *, has_calls: bool = False) -> Leak | None:
         if close is None:
             return Leak(body.strip(), "")
         return Leak(body[:close.start()].strip(), body[close.end():].lstrip())
+    opened = _OPEN_THOUGHT_RE.match(text)
+    if opened:
+        body = text[opened.end():]
+        close = _first_close_outside_code(body)
+        if close is not None:
+            return Leak(body[:close.start()].strip(), body[close.end():].lstrip())
+        if has_calls or not body.strip():
+            return Leak(body.strip(), "")
+        return Leak("", None, body)
 
     header = _HEADER_RE.match(text)
     if header is None or not (header.group("mark") or header.group("word")):
@@ -120,12 +138,20 @@ def find_leak(text: str | None, *, has_calls: bool = False) -> Leak | None:
         if first_line.strip():
             return Leak(rest.strip(), "") if has_calls else Leak("", rest.lstrip())
         return Leak("", rest.split("\n", 1)[1].lstrip() if "\n" in rest else "")
-    if not header.group("colon") and (first_line.strip() or header.group("note")):
+    word, colon = header.group("word"), header.group("colon") or ""
+    if colon and colon[0] not in ":：" and "思考中" not in word:
+        colon = ""  # an ellipsis only marks "思考中…"; "思考…我想想" stays a reply
+    spaced = (not colon and not header.group("note")
+              and text[header.end("word"):header.end("word") + 1] in (" ", "\t")
+              and _STRONG_RE.match(word) is not None)
+    if not colon and not spaced and (first_line.strip() or header.group("note")):
         return None  # "思考一下…", "思维链很重要", "Thinking about it, …": a word, not a header
     body = rest.lstrip()
     if has_calls or not body.strip():
         return Leak(body.strip(), "")
-    return Leak("", None, body, inline=bool(first_line.strip()))
+    # Only "思维链：就是…" can be an ordinary reply starting at the colon.
+    inline = bool(first_line.strip()) and colon[:1] in (":", "：") and "思考中" not in word
+    return Leak("", None, body, inline=inline)
 
 
 def apply_snippet(leak: Leak, snippet: str | None) -> tuple[str, str] | None:

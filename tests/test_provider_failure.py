@@ -37,6 +37,10 @@ def _fail(status, error="", **meta):
     (_fail(422, "All relay-c/gemini-x error: ExceededBudget: User=u over budget. Spend=407.0, Budget=407.0"),
      "billing", False, True),
     (_fail(400, "Budget has been exceeded! Current cost: 10.2, Max budget: 10.0"), "billing", False, True),
+    # Gateway relaying Vertex AI on an unbilled project (production 2026-12).
+    (_fail(403, 'Vertex_aiException BadRequestError - {"error": {"code": 403, "message": "Access requires an '
+                'eligible paid billing account in a supported region", "status": "PERMISSION_DENIED"}}'),
+     "billing", False, True),
     (_fail(429, "x", failure_kind="cooldown"), "cooldown", False, True),
     (_fail(401, "invalid api key"), "auth", False, True),
     (_fail(404, "All relay-c/gemini-x error: Not Found"), "not_found", False, True),

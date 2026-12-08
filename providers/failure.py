@@ -63,6 +63,8 @@ _DAILY_RE = re.compile(
 _BILLING_RE = re.compile(
     r"insufficient[\s_-]*(?:quota|balance|credits?|funds)|credits?[\s_-]*(?:exhausted|depleted)"
     r"|balance[\s_-]*(?:insufficient|exhausted|not enough)|payment[\s_-]*required|余额不足|欠费"
+    # Vertex AI / Gemini on a project without paid billing (403 PERMISSION_DENIED).
+    r"|(?:paid|eligible)[\s_-]*billing[\s_-]*account|billing[\s_-]*(?:account|is)[\s_-]*(?:not|disabled|required)"
     # Spend caps of key-management gateways (LiteLLM: "ExceededBudget: ... over budget").
     r"|exceeded[\s_-]*budget|budget[\s_-]*(?:has[\s_-]*been[\s_-]*)?(?:exceeded|exhausted)|over[\s_-]*budget|预算(?:不足|超|耗尽|用尽)",
     re.IGNORECASE,

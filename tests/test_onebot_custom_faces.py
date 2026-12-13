@@ -150,6 +150,29 @@ def _image(tmp, data=PNG):
     return [{"type": "image", "path": "data/attachments/x/a.png"}]
 
 
+@pytest.mark.parametrize('saved', [True, False])
+def test_add_timeout_checks_md5_before_naming(setup, saved):
+    faces, bot, run, tmp = setup
+    bot.ignore_add = not saved
+    original = bot.call_api
+
+    async def timeout_after_add(api, **kw):
+        result = await original(api, **kw)
+        if api == 'add_custom_face':
+            raise TimeoutError('WebSocket call api add_custom_face timeout')
+        return result
+
+    bot.call_api = timeout_after_add
+    reply = run('收藏表情 好耶', current=_image(tmp))
+    assert sum(api == 'add_custom_face' for api, _ in bot.calls) == 1
+    renamed = [kw['res_id'] for api, kw in bot.calls if api == 'set_custom_face_desc']
+    if saved:
+        assert renamed == ['r9'] and '好耶' in faces.current_names()
+        assert reply.startswith('已收藏表情：好耶')
+    else:
+        assert not renamed and '无法确认收藏结果' in reply
+
+
 def test_add_existing_image_renames_instead_of_duplicating(setup):
     faces, bot, run, tmp = setup
     md5 = hashlib.md5(PNG).hexdigest()

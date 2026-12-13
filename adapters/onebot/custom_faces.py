@@ -263,22 +263,22 @@ class CustomFaces:
             target = existing
             head = f"这张图片已在收藏中（原名「{previous or '未命名'}」），已改名为：{alias}"
         else:
+            add_failed = False
             try:
                 await bot.call_api("add_custom_face", file=str(path), md5=md5, file_name=path.name, is_origin=True)
             except Exception:
-                logger.warning("add_custom_face failed", exc_info=True)
-                return False, (
-                    "收藏表情失败：NapCat add_custom_face 调用失败。\n"
-                    "提示：NapCat 要求 file 是 NapCat 运行环境可访问的本地路径；"
-                    "如果 NoneBot 和 NapCat 分容器部署，请把 Clonoth data/attachments 挂载到相同路径。"
-                )
+                # NapCat may commit the image even if the WebSocket reply times out.
+                add_failed = True
+                logger.warning("add_custom_face raised; checking favourites by md5", exc_info=True)
             try:
                 faces, found = await self._wait_until(bot, lambda fs: _find_face(fs, md5=md5) is not None)
             except Exception:
                 logger.warning("re-read favourites after add_custom_face failed", exc_info=True)
-                return False, "NapCat 已接受收藏请求，但重新读取收藏列表失败，无法确认是否收藏成功。"
+                return False, "发送收藏请求后，重新读取收藏列表失败，无法确认是否收藏成功。"
             target = _find_face(faces, md5=md5)
             if not found or target is None:
+                if add_failed:
+                    return False, "收藏请求异常，回查时暂未找到这张图片，无法确认收藏结果。请稍后用同一张图片重试，已收藏的图片会直接补命名。"
                 return False, (
                     f"收藏表情失败：NapCat 返回成功，但收藏列表里找不到这张图片（md5 {md5[:8]}）。\n"
                     "可能是 QQ 收藏已满、图片格式不被接受，或 NapCat 无法读取该文件路径。"
